@@ -268,7 +268,7 @@ class FlyPatchWorkflowView {
         let html = '<div class="flypatch-wf-body">';
         let names = Object.keys(inputs);
         if (names.length > 0) {
-            html += '<div class="flypatch-wf-subtitle">Inputs</div>';
+            html += '<div class="flypatch-wf-subtitle fp-subtitle-in">Inputs</div>';
         }
         for (let name of names) {
             let value = inputs[name];
@@ -295,7 +295,7 @@ class FlyPatchWorkflowView {
         let info = classes[node.class_type];
         let outputCount = info ? info.o.length : Math.max(-1, ...Object.keys(byIndex).map(k => parseInt(k))) + 1;
         if (outputCount > 0) {
-            html += '<div class="flypatch-wf-subtitle">Outputs</div>';
+            html += '<div class="flypatch-wf-subtitle fp-subtitle-out">Outputs</div>';
         }
         for (let i = 0; i < outputCount; i++) {
             let users = byIndex[i] || [];

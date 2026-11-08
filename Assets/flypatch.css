@@ -457,9 +457,19 @@
 }
 .flypatch-wf-subtitle {
     color: var(--text-soft);
-    font-size: 0.75rem;
-    text-transform: uppercase;
-    margin-top: 4px;
+    font-family: system-ui, "Segoe UI", Roboto, sans-serif;
+    font-size: 0.8rem;
+    font-weight: 700;
+    font-variant: small-caps;
+    text-transform: lowercase;
+    letter-spacing: 0.12em;
+    margin-top: 6px;
+}
+.flypatch-wf-subtitle.fp-subtitle-in {
+    color: #61afef;
+}
+.flypatch-wf-subtitle.fp-subtitle-out {
+    color: #d19a66;
 }
 .flypatch-wf-row {
     display: flex;
