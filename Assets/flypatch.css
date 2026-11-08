@@ -312,6 +312,21 @@
 .fp-arc-out {
     stroke: #d19a66;
 }
+.fp-arc-ghost {
+    stroke: var(--text-soft);
+    stroke-width: 1.2;
+    opacity: 0.5;
+}
+.fp-arrow-ghost {
+    fill: var(--text-soft);
+    opacity: 0.5;
+}
+.fp-ghosts {
+    transition: opacity 0.15s;
+}
+.fp-ghosts.fp-ghosts-dim {
+    opacity: 0.4;
+}
 .fp-arrow-in {
     fill: #61afef;
 }

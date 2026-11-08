@@ -13,7 +13,19 @@ class FlyPatchWorkflowView {
         this.list = createDiv(null, 'flypatch-wf-list');
         container.appendChild(this.list);
         /** Width of the left gutter where link arcs are drawn. */
-        this.gutter = 44;
+        this.gutter = 56;
+        /** Nodes with more outgoing links than this don't get always-on (ghost) arcs for their outputs, to avoid clutter. */
+        this.maxGhostOutputs = 2;
+        /** How far (px) a link attaching to a collapsed header shifts up (inputs) or down (outputs) from its middle. */
+        this.headerPortOffset = 4;
+        /** Cached SVG markup of the ghost arcs, or null when the layout changed. */
+        this.ghostCache = null;
+        if (typeof ResizeObserver != 'undefined') {
+            new ResizeObserver(() => {
+                this.ghostCache = null;
+                this.drawLinks();
+            }).observe(this.list);
+        }
         /** Last preview response from the server. */
         this.data = null;
         /** 'patched' or 'original'. */
@@ -281,6 +293,7 @@ class FlyPatchWorkflowView {
 
     /** Hides rows that don't match the filter. */
     applyFilter() {
+        this.ghostCache = null;
         for (let row of this.list.querySelectorAll('.flypatch-wf-node')) {
             let show = this.filter.length == 0 || row.querySelector('.flypatch-wf-head').textContent.toLowerCase().includes(this.filter);
             row.style.display = show ? '' : 'none';
@@ -303,8 +316,9 @@ class FlyPatchWorkflowView {
      * Returns {x, y, sub} in list coordinates (x is the gutter edge for headers, or just left of the port name for expanded lines), or null if the row is hidden.
      * @param row The node row element.
      * @param selector CSS selector of the port line inside the expanded body (eg [data-input="model"]), or null.
+     * @param role 'in' or 'out': on a collapsed header, inputs attach slightly above the middle and outputs slightly below, so links look like they go into the node and come out of it.
      */
-    anchorFor(row, selector) {
+    anchorFor(row, selector, role) {
         if (!row || row.style.display == 'none') {
             return null;
         }
@@ -317,32 +331,80 @@ class FlyPatchWorkflowView {
         }
         let head = row.querySelector('.flypatch-wf-head');
         let rect = head.getBoundingClientRect();
-        return { x: this.gutter - 2, y: rect.top - listRect.top + rect.height / 2, sub: null };
+        let shift = role == 'in' ? -this.headerPortOffset : (role == 'out' ? this.headerPortOffset : 0);
+        return { x: this.gutter - 2, y: rect.top - listRect.top + rect.height / 2 + shift, sub: null };
     }
 
     /**
-     * Builds an SVG path from one anchor to another: out to the gutter, a curve down/up the gutter, and back in.
-     * When the end is a header (at the gutter edge), the curve's last control point is tilted so the line - and the arrowhead, which follows its direction - enters at an angle.
+     * Builds an SVG path from one anchor to another along the left gutter.
+     * Expanded port lines get a straight horizontal segment between the gutter and the port. Header ends get a tilted control point,
+     * so the line leaves/enters the header at an angle (and the arrowhead, which follows the line's direction, tilts with it).
      */
     arcPath(start, end) {
         let g = this.gutter - 2;
         let dy = end.y - start.y;
         let bulge = Math.min(g - 6, 10 + Math.abs(dy) * 0.12);
+        let tilt = Math.min(bulge * 0.8, Math.abs(dy) / 3) * Math.sign(dy);
+        let startIsPort = start.x > g + 0.5;
+        let endIsPort = end.x > g + 0.5;
+        let c1 = startIsPort ? `${g - bulge} ${start.y}` : `${g - bulge * 0.7} ${start.y + tilt}`;
+        let c2 = endIsPort ? `${g - bulge} ${end.y}` : `${g - bulge * 0.7} ${end.y - tilt}`;
         let d = `M ${start.x} ${start.y}`;
-        if (start.x > g + 0.5) {
+        if (startIsPort) {
             d += ` L ${g} ${start.y}`;
         }
-        if (end.x > g + 0.5) {
-            d += ` C ${g - bulge} ${start.y}, ${g - bulge} ${end.y}, ${g} ${end.y} L ${end.x} ${end.y}`;
-        }
-        else {
-            let tilt = Math.min(bulge * 0.8, Math.abs(dy) / 3) * Math.sign(dy);
-            d += ` C ${g - bulge} ${start.y}, ${g - bulge * 0.7} ${end.y - tilt}, ${end.x} ${end.y}`;
+        d += ` C ${c1}, ${c2}, ${g} ${end.y}`;
+        if (endIsPort) {
+            d += ` L ${end.x} ${end.y}`;
         }
         return d;
     }
 
-    /** Draws link arcs for the hovered node: from its sources (blue) and to its consumers (orange), attached to the exact input/output lines of expanded nodes. */
+    /** Works out the endpoints of one link (output 'outIndex' of fromId into input 'inputName' of toId). Returns null if either end isn't visible. */
+    linkGeometry(fromId, outIndex, toId, inputName) {
+        if (fromId == toId) {
+            return null;
+        }
+        let fromRow = this.rowFor(fromId);
+        let toRow = this.rowFor(toId);
+        let start = this.anchorFor(fromRow, `[data-output="${outIndex}"]`, 'out');
+        let end = this.anchorFor(toRow, `[data-input="${CSS.escape(inputName)}"]`, 'in');
+        if (!start || !end) {
+            return null;
+        }
+        return { start: start, end: end, fromRow: fromRow, toRow: toRow };
+    }
+
+    /** SVG markup for the faint always-on arcs that show the rough flow. Outputs of nodes with many links are skipped to keep it readable. Cached until the layout changes. */
+    ghostPaths() {
+        if (this.ghostCache != null) {
+            return this.ghostCache;
+        }
+        let paths = '';
+        let drawn = new Set();
+        for (let id of this.graph.order) {
+            let consumers = this.graph.consumers[id] || [];
+            if (consumers.length > this.maxGhostOutputs) {
+                continue;
+            }
+            for (let c of consumers) {
+                let link = this.linkGeometry(id, c.index, c.dst, c.input);
+                if (!link) {
+                    continue;
+                }
+                let d = this.arcPath(link.start, link.end);
+                if (drawn.has(d)) {
+                    continue;
+                }
+                drawn.add(d);
+                paths += `<path class="flypatch-wf-arc fp-arc-ghost" d="${d}" marker-end="url(#flypatch-arrow-ghost)"/>`;
+            }
+        }
+        this.ghostCache = paths;
+        return paths;
+    }
+
+    /** Draws the ghost arcs, plus highlighted arcs for the hovered node: from its sources (blue) and to its consumers (orange), attached to the exact input/output lines of expanded nodes. */
     drawLinks() {
         let svg = this.list.querySelector('.flypatch-wf-arcs');
         for (let elem of this.list.querySelectorAll('.fp-rel-in, .fp-rel-out, .fp-hovered, .fp-port-in, .fp-port-out')) {
@@ -351,43 +413,41 @@ class FlyPatchWorkflowView {
         if (!svg) {
             return;
         }
-        svg.innerHTML = '';
         svg.setAttribute('height', `${this.list.scrollHeight}`);
         svg.setAttribute('width', `${this.list.clientWidth}`);
-        if (!this.hovered || !this.graph) {
+        let marker = kind => `<marker id="flypatch-arrow-${kind}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0.5 L8,4 L0,7.5 z" class="fp-arrow-${kind}"/></marker>`;
+        let defs = `<defs>${marker('in')}${marker('out')}${marker('ghost')}</defs>`;
+        if (!this.graph) {
+            svg.innerHTML = '';
             return;
         }
-        let hoveredRow = this.rowFor(this.hovered);
+        let ghosts = `<g class="fp-ghosts${this.hovered ? ' fp-ghosts-dim' : ''}">${this.ghostPaths()}</g>`;
+        let hoveredRow = this.hovered ? this.rowFor(this.hovered) : null;
         if (!hoveredRow) {
+            svg.innerHTML = defs + ghosts;
             return;
         }
         hoveredRow.classList.add('fp-hovered');
         let paths = '';
         let drawn = new Set();
         let addArc = (kind, fromId, outIndex, toId, inputName) => {
-            if (fromId == toId) {
+            let link = this.linkGeometry(fromId, outIndex, toId, inputName);
+            if (!link) {
                 return;
             }
-            let fromRow = this.rowFor(fromId);
-            let toRow = this.rowFor(toId);
-            let start = this.anchorFor(fromRow, `[data-output="${outIndex}"]`);
-            let end = this.anchorFor(toRow, `[data-input="${CSS.escape(inputName)}"]`);
-            if (!start || !end) {
-                return;
-            }
-            let otherRow = kind == 'in' ? fromRow : toRow;
+            let otherRow = kind == 'in' ? link.fromRow : link.toRow;
             otherRow.classList.add(kind == 'in' ? 'fp-rel-in' : 'fp-rel-out');
-            for (let anchor of [start, end]) {
+            for (let anchor of [link.start, link.end]) {
                 if (anchor.sub) {
                     anchor.sub.classList.add(kind == 'in' ? 'fp-port-in' : 'fp-port-out');
                 }
             }
-            let key = `${Math.round(start.x)},${Math.round(start.y)}>${Math.round(end.x)},${Math.round(end.y)}`;
-            if (drawn.has(key)) {
+            let d = this.arcPath(link.start, link.end);
+            if (drawn.has(d)) {
                 return;
             }
-            drawn.add(key);
-            paths += `<path class="flypatch-wf-arc fp-arc-${kind}" d="${this.arcPath(start, end)}" marker-end="url(#flypatch-arrow-${kind})"/>`;
+            drawn.add(d);
+            paths += `<path class="flypatch-wf-arc fp-arc-${kind}" d="${d}" marker-end="url(#flypatch-arrow-${kind})"/>`;
         };
         for (let s of this.graph.sources[this.hovered] || []) {
             addArc('in', s.src, s.index, this.hovered, s.input);
@@ -395,8 +455,7 @@ class FlyPatchWorkflowView {
         for (let c of this.graph.consumers[this.hovered] || []) {
             addArc('out', this.hovered, c.index, c.dst, c.input);
         }
-        let marker = kind => `<marker id="flypatch-arrow-${kind}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0.5 L8,4 L0,7.5 z" class="fp-arrow-${kind}"/></marker>`;
-        svg.innerHTML = `<defs>${marker('in')}${marker('out')}</defs>${paths}`;
+        svg.innerHTML = defs + ghosts + paths;
     }
 
     /** Handles clicks: expand/collapse on the header, jump on links. */
