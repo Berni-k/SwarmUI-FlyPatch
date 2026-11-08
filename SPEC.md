@@ -531,10 +531,10 @@ on raw:
 - **Scope:** only workflows built by Swarm's workflow generator. Custom workflows run from the Comfy Workflow tab aren't patched.
 - **Saved scripts:** stored as `Data/FlyPatch/<name>.flyp` (subfolders allowed) and shared by everyone with the permission.
 - **Editor:** the parameter has syntax highlighting, a dropdown that loads saved scripts, and an **Edit** button that opens the full editor:
-  - a code area with line numbers, indentation help and autocomplete (Ctrl+Space),
+  - a code area with line numbers, indentation help and autocomplete (Ctrl+Space), with a description of the highlighted suggestion (statements, hooks and their slots, built-ins, functions, node signatures, input types/defaults/choices),
   - load / save / save-as / delete for saved scripts (Ctrl+S saves),
-  - a live view of the original or patched workflow for the current Generate-tab parameters (Ctrl+Enter refreshes), where:
-    - new, changed and removed nodes are colored, and nodes show your script's names for them,
+  - a live view of the original or patched workflow for the current Generate-tab parameters (Ctrl+Enter refreshes). While you type, it keeps showing the last working version until the script works again. In it:
+    - new, changed and removed nodes are colored, and nodes show your script's names for them (and `save` labels),
     - hovering a node lights up its links, colored by data type,
     - the nodes the cursor's line affects are highlighted,
     - wrench buttons insert patch lines, copy buttons copy a node's script reference, and **+ Add node** inserts a new-node template.

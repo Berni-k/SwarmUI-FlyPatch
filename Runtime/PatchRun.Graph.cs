@@ -459,14 +459,14 @@ public partial class PatchRun
                     }
                 }
             }
-            throw new FlyPatchException($"bypass: #{id} ({className}) has no connected input of type {outType} to pass through; use 'bypass ... via inputname'");
+            throw new FlyPatchException($"bypass: #{id} ({className}) has no connected input of type {outType} to pass through; name the input to use: 'bypass {className}.inputname'");
         }
         List<JProperty> links = [.. inputs.Properties().Where(p => FlyValue.IsLinkArray(p.Value, G.Workflow))];
         if (links.Count == 1)
         {
             return (JArray)links[0].Value;
         }
-        throw new FlyPatchException($"bypass: can't tell which input of #{id} ({className}) to pass through; use 'bypass ... via inputname'");
+        throw new FlyPatchException($"bypass: can't tell which input of #{id} ({className}) to pass through; name the input to use: 'bypass {className}.inputname'");
     }
 
     /// <summary>Adds an extra output (save node) for an image or latent.</summary>
