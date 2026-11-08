@@ -1,3 +1,26 @@
+/** Link colors per Comfy data type (ComfyUI's default dark palette), plus the hover in/out colors. '*' is the fallback. */
+flyPatchTypeColors = {
+    'CLIP': '#FFD500',
+    'CLIP_VISION': '#A8DADC',
+    'CLIP_VISION_OUTPUT': '#AD7452',
+    'CONDITIONING': '#FFA931',
+    'CONTROL_NET': '#6EE7B7',
+    'IMAGE': '#64B5F6',
+    'LATENT': '#FF9CF9',
+    'MASK': '#81C784',
+    'MODEL': '#B39DDB',
+    'STYLE_MODEL': '#C2FFAE',
+    'VAE': '#FF6E6E',
+    'NOISE': '#B0B0B0',
+    'GUIDER': '#66FFFF',
+    'SAMPLER': '#ECB4B4',
+    'SIGMAS': '#CDFFCD',
+    'TAESD': '#DCC274',
+    '*': '#99AA99',
+    hoverIn: '#61AFEF',
+    hoverOut: '#D19A66'
+};
+
 /** Read-only list view of a ComfyUI API-format workflow, ordered roughly by execution, with link arcs on hover and a patch diff overlay. */
 class FlyPatchWorkflowView {
     /**
@@ -252,7 +275,7 @@ class FlyPatchWorkflowView {
             let valueHtml;
             if (this.isLink(value, graph.workflow)) {
                 let src = `${value[0]}`;
-                valueHtml = `← ${this.linkHtml(graph.workflow, src, this.outputName(graph.workflow[src].class_type, value[1]))}`;
+                valueHtml = `${this.typeDot(this.linkType(src, value[1], id, name))}← ${this.linkHtml(graph.workflow, src, this.outputName(graph.workflow[src].class_type, value[1]))}`;
             }
             else {
                 valueHtml = `<span class="flypatch-wf-value">${escapeHtmlNoBr(this.formatValue(value, 0))}</span>`;
@@ -278,7 +301,8 @@ class FlyPatchWorkflowView {
             let users = byIndex[i] || [];
             let label = this.outputName(node.class_type, i) + (info ? ` (${info.o[i][1]})` : '');
             let usersHtml = users.length == 0 ? '<i>unused</i>' : users.map(u => `→ ${this.linkHtml(graph.workflow, u.dst, u.input)}`).join('<br>');
-            html += `<div class="flypatch-wf-row" data-output="${i}"><span class="flypatch-wf-name">${escapeHtmlNoBr(label)}</span><span class="flypatch-wf-val">${usersHtml}</span></div>`;
+            let dot = this.typeDot(info ? info.o[i][1] : (users.length > 0 ? this.linkType(id, i, users[0].dst, users[0].input) : null));
+            html += `<div class="flypatch-wf-row" data-output="${i}"><span class="flypatch-wf-name">${dot}${escapeHtmlNoBr(label)}</span><span class="flypatch-wf-val">${usersHtml}</span></div>`;
         }
         html += '</div>';
         return html;
@@ -375,12 +399,42 @@ class FlyPatchWorkflowView {
         return { start: start, end: end, fromRow: fromRow, toRow: toRow };
     }
 
-    /** SVG markup for the faint always-on arcs that show the rough flow. Outputs of nodes with many links are skipped to keep it readable. Cached until the layout changes. */
+    /** The Comfy data type carried by a link: the source's output type, else the destination's input type, else null. */
+    linkType(fromId, outIndex, toId, inputName) {
+        let classes = this.getClasses() || {};
+        let workflow = this.graph.workflow;
+        let fromInfo = workflow[fromId] ? classes[workflow[fromId].class_type] : null;
+        if (fromInfo && fromInfo.o[outIndex]) {
+            return fromInfo.o[outIndex][1];
+        }
+        let toInfo = workflow[toId] ? classes[workflow[toId].class_type] : null;
+        let input = toInfo ? toInfo.i.find(i => i[0] == inputName) : null;
+        return input ? input[1] : null;
+    }
+
+    /** A small dot in a data type's color, with the type as tooltip. */
+    typeDot(type) {
+        return `<span class="flypatch-wf-type-dot" style="background: ${this.typeColor(type)}" title="${escapeHtmlNoBr(type || 'unknown type')}"></span>`;
+    }
+
+    /** Line color for a Comfy data type (ComfyUI's default link colors), with a neutral fallback for unknown types. */
+    typeColor(type) {
+        return flyPatchTypeColors[type] || flyPatchTypeColors['*'];
+    }
+
+    /** Returns the ID of an arrowhead marker in the given color, remembering it so drawLinks can define it. */
+    markerFor(color, used) {
+        used.add(color);
+        return `flypatch-arrow-${color.replace('#', '')}`;
+    }
+
+    /** SVG markup for the faint always-on arcs that show the rough flow, one color per data type. Outputs of nodes with more than one link are skipped to keep it readable. Cached until the layout changes. */
     ghostPaths() {
         if (this.ghostCache != null) {
             return this.ghostCache;
         }
         let paths = '';
+        let colors = new Set();
         let drawn = new Set();
         for (let id of this.graph.order) {
             let consumers = this.graph.consumers[id] || [];
@@ -397,18 +451,15 @@ class FlyPatchWorkflowView {
                     continue;
                 }
                 drawn.add(d);
-                // Fade from the output color at the source to the input color at the destination, like the hover colors.
-                let gradientId = `flypatch-ghost-grad-${drawn.size}`;
-                let x = this.gutter - 2;
-                paths += `<linearGradient id="${gradientId}" gradientUnits="userSpaceOnUse" x1="${x}" y1="${link.start.y}" x2="${x}" y2="${link.end.y}"><stop offset="0" class="fp-ghost-stop-out"/><stop offset="1" class="fp-ghost-stop-in"/></linearGradient>`;
-                paths += `<path class="flypatch-wf-arc fp-arc-ghost" d="${d}" stroke="url(#${gradientId})" marker-end="url(#flypatch-arrow-ghost)"/>`;
+                let color = this.typeColor(this.linkType(id, c.index, c.dst, c.input));
+                paths += `<path class="flypatch-wf-arc fp-arc-ghost" d="${d}" style="stroke: ${color}" marker-end="url(#${this.markerFor(color, colors)})"/>`;
             }
         }
-        this.ghostCache = paths;
-        return paths;
+        this.ghostCache = { paths: paths, colors: colors };
+        return this.ghostCache;
     }
 
-    /** Draws the ghost arcs, plus highlighted arcs for the hovered node: from its sources (blue) and to its consumers (orange), attached to the exact input/output lines of expanded nodes. */
+    /** Draws the ghost arcs, plus highlighted arcs for the hovered node: each fades from its data type color to blue where it enters the hovered node, or from orange where it leaves it. Links attach to the exact input/output lines of expanded nodes. */
     drawLinks() {
         let svg = this.list.querySelector('.flypatch-wf-arcs');
         for (let elem of this.list.querySelectorAll('.fp-rel-in, .fp-rel-out, .fp-hovered, .fp-port-in, .fp-port-out')) {
@@ -419,47 +470,56 @@ class FlyPatchWorkflowView {
         }
         svg.setAttribute('height', `${this.list.scrollHeight}`);
         svg.setAttribute('width', `${this.list.clientWidth}`);
-        let marker = kind => `<marker id="flypatch-arrow-${kind}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0.5 L8,4 L0,7.5 z" class="fp-arrow-${kind}"/></marker>`;
-        let defs = `<defs>${marker('in')}${marker('out')}${marker('ghost')}</defs>`;
         if (!this.graph) {
             svg.innerHTML = '';
             return;
         }
-        let ghosts = `<g class="fp-ghosts${this.hovered ? ' fp-ghosts-dim' : ''}">${this.ghostPaths()}</g>`;
+        let ghost = this.ghostPaths();
+        let colors = new Set(ghost.colors);
+        let ghosts = `<g class="fp-ghosts${this.hovered ? ' fp-ghosts-dim' : ''}">${ghost.paths}</g>`;
         let hoveredRow = this.hovered ? this.rowFor(this.hovered) : null;
-        if (!hoveredRow) {
-            svg.innerHTML = defs + ghosts;
-            return;
-        }
-        hoveredRow.classList.add('fp-hovered');
         let paths = '';
-        let drawn = new Set();
-        let addArc = (kind, fromId, outIndex, toId, inputName) => {
-            let link = this.linkGeometry(fromId, outIndex, toId, inputName);
-            if (!link) {
-                return;
-            }
-            let otherRow = kind == 'in' ? link.fromRow : link.toRow;
-            otherRow.classList.add(kind == 'in' ? 'fp-rel-in' : 'fp-rel-out');
-            for (let anchor of [link.start, link.end]) {
-                if (anchor.sub) {
-                    anchor.sub.classList.add(kind == 'in' ? 'fp-port-in' : 'fp-port-out');
+        if (hoveredRow) {
+            hoveredRow.classList.add('fp-hovered');
+            let drawn = new Set();
+            let addArc = (kind, fromId, outIndex, toId, inputName) => {
+                let link = this.linkGeometry(fromId, outIndex, toId, inputName);
+                if (!link) {
+                    return;
                 }
+                let otherRow = kind == 'in' ? link.fromRow : link.toRow;
+                otherRow.classList.add(kind == 'in' ? 'fp-rel-in' : 'fp-rel-out');
+                for (let anchor of [link.start, link.end]) {
+                    if (anchor.sub) {
+                        anchor.sub.classList.add(kind == 'in' ? 'fp-port-in' : 'fp-port-out');
+                    }
+                }
+                let d = this.arcPath(link.start, link.end);
+                if (drawn.has(d)) {
+                    return;
+                }
+                drawn.add(d);
+                // The end touching the hovered node is blue (in) / orange (out), the other end is the data type color.
+                let typeColor = this.typeColor(this.linkType(fromId, outIndex, toId, inputName));
+                let startColor = kind == 'out' ? flyPatchTypeColors.hoverOut : typeColor;
+                let endColor = kind == 'in' ? flyPatchTypeColors.hoverIn : typeColor;
+                let gradientId = `flypatch-hover-grad-${drawn.size}`;
+                let x = this.gutter - 2;
+                paths += `<linearGradient id="${gradientId}" gradientUnits="userSpaceOnUse" x1="${x}" y1="${link.start.y}" x2="${x}" y2="${link.end.y}"><stop offset="0.1" stop-color="${startColor}"/><stop offset="0.9" stop-color="${endColor}"/></linearGradient>`;
+                paths += `<path class="flypatch-wf-arc fp-arc-hot" d="${d}" style="stroke: url(#${gradientId})" marker-end="url(#${this.markerFor(endColor, colors)})"/>`;
+            };
+            for (let s of this.graph.sources[this.hovered] || []) {
+                addArc('in', s.src, s.index, this.hovered, s.input);
             }
-            let d = this.arcPath(link.start, link.end);
-            if (drawn.has(d)) {
-                return;
+            for (let c of this.graph.consumers[this.hovered] || []) {
+                addArc('out', this.hovered, c.index, c.dst, c.input);
             }
-            drawn.add(d);
-            paths += `<path class="flypatch-wf-arc fp-arc-${kind}" d="${d}" marker-end="url(#flypatch-arrow-${kind})"/>`;
-        };
-        for (let s of this.graph.sources[this.hovered] || []) {
-            addArc('in', s.src, s.index, this.hovered, s.input);
         }
-        for (let c of this.graph.consumers[this.hovered] || []) {
-            addArc('out', this.hovered, c.index, c.dst, c.input);
+        let markers = '';
+        for (let color of colors) {
+            markers += `<marker id="flypatch-arrow-${color.replace('#', '')}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0.5 L8,4 L0,7.5 z" style="fill: ${color}"/></marker>`;
         }
-        svg.innerHTML = defs + ghosts + paths;
+        svg.innerHTML = `<defs>${markers}</defs>${ghosts}${paths}`;
     }
 
     /** Handles clicks: expand/collapse on the header, jump on links. */

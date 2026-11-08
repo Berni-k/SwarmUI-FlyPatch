@@ -306,36 +306,26 @@
     fill: none;
     stroke-width: 1.6;
 }
-.fp-arc-in {
-    stroke: #61afef;
-}
-.fp-arc-out {
-    stroke: #d19a66;
-}
 .fp-arc-ghost {
     stroke-width: 1.3;
-    opacity: 0.28;
+    opacity: 0.3;
 }
-.fp-ghost-stop-out {
-    stop-color: #d19a66;
+.fp-arc-hot {
+    stroke-width: 1.8;
 }
-.fp-ghost-stop-in {
-    stop-color: #61afef;
-}
-.fp-arrow-ghost {
-    fill: #61afef;
+.flypatch-wf-type-dot {
+    display: inline-block;
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    margin-right: 0.35rem;
+    vertical-align: middle;
 }
 .fp-ghosts {
     transition: opacity 0.15s;
 }
 .fp-ghosts.fp-ghosts-dim {
     opacity: 0.4;
-}
-.fp-arrow-in {
-    fill: #61afef;
-}
-.fp-arrow-out {
-    fill: #d19a66;
 }
 .flypatch-wf-empty {
     padding: 1rem;
