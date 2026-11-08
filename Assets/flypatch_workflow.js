@@ -476,7 +476,7 @@ class FlyPatchWorkflowView {
         return `flypatch-arrow-${color.replace('#', '')}`;
     }
 
-    /** SVG markup for the faint always-on arcs that show the rough flow, one color per data type. Outputs of nodes with more than one link are skipped to keep it readable. Cached until the layout changes. */
+    /** SVG markup for the faint always-on arcs that show the rough flow, one color per data type. Outputs of nodes with more than one link are skipped to keep it readable, except links to the very next node down. Cached until the layout changes. */
     ghostPaths() {
         if (this.ghostCache != null) {
             return this.ghostCache;
@@ -484,12 +484,25 @@ class FlyPatchWorkflowView {
         let paths = '';
         let colors = new Set();
         let drawn = new Set();
+        // The next visible node down for each node: links to it are always shown, since they're short and common in serial chains.
+        let nextVisible = {};
+        let previous = null;
+        for (let id of this.graph.order) {
+            let row = this.rowFor(id);
+            if (row && row.style.display != 'none') {
+                if (previous != null) {
+                    nextVisible[previous] = id;
+                }
+                previous = id;
+            }
+        }
         for (let id of this.graph.order) {
             let consumers = this.graph.consumers[id] || [];
-            if (consumers.length > this.maxGhostOutputs) {
-                continue;
-            }
+            let busy = consumers.length > this.maxGhostOutputs;
             for (let c of consumers) {
+                if (busy && c.dst != nextVisible[id]) {
+                    continue;
+                }
                 let link = this.linkGeometry(id, c.index, c.dst, c.input);
                 if (!link) {
                     continue;
