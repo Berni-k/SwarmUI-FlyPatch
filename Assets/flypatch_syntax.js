@@ -27,6 +27,101 @@ class FlyPatchSyntax {
         this.builtins = ['seed', 'steps', 'cfg', 'width', 'height', 'prompt', 'negative', 'features', 'model.name', 'model.class', 'model.compat', 'load.type', 'param.', 'in', 'prev'];
         /** Built-in function names. */
         this.functions = ['min', 'max', 'round', 'floor', 'ceil', 'abs', 'int', 'float', 'str', 'lower', 'upper', 'exists', 'count', 'model', 'has_model', 'has_node', 'id'];
+        /** Slots each hook can read / write, for autocomplete descriptions. */
+        this.hookSlotDocs = {
+            model: 'read/write: @model @clip @vae (the base model, after its LoRAs)',
+            every_model: 'read/write: @model @clip @vae for each model load; $load.type says which ("Base", "Refiner", ...)',
+            pre_sample: 'read: @model @clip @vae @positive @negative @latent @init_image @mask\nwrite: @model @positive @negative @latent',
+            post_sample: 'read: @latent @model @vae @positive @negative\nwrite: @latent',
+            pre_decode: 'read/write: @latent @vae',
+            image: 'read: @image @vae @init_image @mask\nwrite: @image',
+            final_image: 'read: @media @image @vae\nwrite: @media @image',
+            final: 'No slots: works on the finished graph (top-level statements also run here)',
+            raw: 'No slots: the very last step, after Swarm\'s own cleanup'
+        };
+        /** Autocomplete descriptions for keywords. */
+        this.keywordDocs = {
+            on: 'on <hook>:  run the block at a point in Swarm\'s build (model, pre_sample, image, final, ...)',
+            set: 'set Node.input = value   or   set Node { a: 1, b: 2 }\nChanges inputs on every matching node.',
+            unset: 'unset Node.input\nRemoves an input (back to its default, or disconnected).',
+            reroute: 'reroute old -> new\nEverything that used output "old" now uses "new" instead.',
+            splice: 'splice after Node:   or   splice before Node.input:\nInserts a chain of nodes; lines use $in (original) and $prev (previous line).',
+            remove: 'remove Node\nDeletes nodes (only if nothing still uses them).',
+            bypass: 'bypass Node [via input]\nDeletes nodes, connecting their users straight to their matching input.',
+            save: 'save value [as "label"]\nAdds an extra output image (latents are decoded).',
+            if: 'if condition:  (elif / else optional)\nTop-level conditions can only use $ built-ins; inside an "on" block they can test nodes too.',
+            elif: 'elif condition:  another branch of the "if" above',
+            else: 'else:  runs when no "if"/"elif" branch matched',
+            for: 'for name in Node:\nRuns the block once per matching node (collected before the first pass).',
+            require: 'require node "Class", ...   or   require expression\nStops early with a clear message if something is missing.',
+            log: 'log value\nWrites to the server log and the editor messages.',
+            dump: 'dump [Node]\nWrites the workflow (or just the matching nodes) as JSON to the messages.',
+            fail: 'fail "message"\nStops the generation with that error.',
+            and: 'both sides true', or: 'either side true', not: 'negates the value',
+            in: 'for name in Node:',
+            after: 'splice after Node.output:  replace everything that used that output',
+            before: 'splice before Node.input:  only that input gets the chain',
+            via: 'bypass Node via input:  choose which input passes through',
+            as: 'save value as "label"',
+            first: 'Node[first]: the first match, in the order Swarm built the graph',
+            last: 'Node[last]: the last match',
+            new: 'Node(new): only nodes this patch created; Node(not new) for Swarm\'s own',
+            has: 'Node(has input): only nodes that have that input set',
+            from: 'Node(from Other): only nodes that take an input from Other',
+            to: 'Node(to Other): only nodes that feed into Other',
+            true: 'boolean true', false: 'boolean false', null: 'no value; assigning null to an input removes it'
+        };
+        /** Autocomplete descriptions for slots. */
+        this.slotDocs = {
+            model: 'The current model (MODEL). Write it in "on model"/"on every_model"/"on pre_sample" to patch what the sampler uses.',
+            clip: 'The current text encoder (CLIP). Writable in "on model"/"on every_model".',
+            vae: 'The current VAE. Writable in "on model", "on every_model", "on pre_decode".',
+            positive: 'Positive prompt conditioning going into the main sampler (CONDITIONING). Writable in "on pre_sample".',
+            negative: 'Negative prompt conditioning going into the main sampler (CONDITIONING). Writable in "on pre_sample".',
+            latent: 'The current media as a LATENT (an image is encoded with @vae). Writable in pre_sample, post_sample, pre_decode.',
+            image: 'The current media as an IMAGE (a latent is decoded with @vae). Writable in "on image", "on final_image".',
+            media: 'The current media as-is, never converted (image, video, latent, ...). Writable in "on final_image".',
+            init_image: 'The user\'s init image (read-only, null if none). Readable in pre_sample and image.',
+            mask: 'The user\'s mask (read-only, null if none). Readable in pre_sample and image.'
+        };
+        /** Autocomplete descriptions for built-ins. */
+        this.builtinDocs = {
+            'seed': 'The generation seed (integer)',
+            'steps': 'The step count',
+            'cfg': 'The CFG scale',
+            'width': 'The output width in pixels',
+            'height': 'The output height in pixels',
+            'prompt': 'The positive prompt text',
+            'negative': 'The negative prompt text',
+            'features': 'The backend\'s feature flags (a list of strings)',
+            'model.name': 'The main model file, eg "Flux/flux1-dev.safetensors"',
+            'model.class': 'The main model\'s architecture ID, eg "flux-1-dev", "stable-diffusion-xl-v1-base"',
+            'model.compat': 'The main model\'s family, eg "flux-1", "stable-diffusion-xl-v1". Best for "is this any Flux model" checks.',
+            'load.type': 'In "on every_model": which model is loading ("Base", "Refiner", "Video", ...)',
+            'param.': 'Any Swarm parameter by ID, eg $param.refinerupscale, $param.loras (null if unset)',
+            'in': 'In a splice block: the original value being spliced',
+            'prev': 'In a splice block: the previous line\'s result ($in on the first line)'
+        };
+        /** Autocomplete descriptions (with signatures) for functions. */
+        this.functionDocs = {
+            min: 'min(a, b, ...): the smallest number',
+            max: 'max(a, b, ...): the largest number',
+            round: 'round(x) or round(x, digits): rounded (integer without digits)',
+            floor: 'floor(x): rounded down to an integer',
+            ceil: 'ceil(x): rounded up to an integer',
+            abs: 'abs(x): absolute value',
+            int: 'int(x): convert to an integer (truncates)',
+            float: 'float(x): convert to a number',
+            str: 'str(x): convert to text',
+            lower: 'lower(s): lowercase text',
+            upper: 'upper(s): uppercase text',
+            exists: 'exists(Node): true if any node matches (never errors)',
+            count: 'count(Node): how many nodes match; count(*) counts all',
+            model: 'model("name", folder: "loras", any: true)\nFinds the exact model file ComfyUI expects from a loose name, path or *glob*. Inside a node input it searches that input\'s dropdown; elsewhere pass folder:.',
+            has_model: 'has_model("name", folder: "..."): true if model() would find exactly one match (never errors)',
+            has_node: 'has_node("Class"): true if that node class is installed',
+            id: 'id(9): the node with that exact ID (escape hatch; IDs change between generations)'
+        };
         /** Token matcher. Groups: 1 comment, 2 string, 3 builtin, 4 slot, 5 number, 6 identifier, 7 operator, 8 whitespace, 9 anything else. */
         this.tokenRegex = /(#[^\n]*)|("""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?)|(\$[A-Za-z_]\w*)|(@[A-Za-z_]\w*)|(0x[0-9a-fA-F]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|([A-Za-z_]\w*)|(->|==|!=|<=|>=|~=|\/\/|[{}()\[\],:.=<>+\-*\/%~?|])|(\s+)|([\s\S])/g;
     }

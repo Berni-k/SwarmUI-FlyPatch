@@ -15,8 +15,14 @@ class FlyPatchAutocomplete {
         /** The popup element. */
         this.popup = createDiv(null, 'flypatch-ac-popup');
         this.popup.style.display = 'none';
+        /** The scrolling suggestion list. */
+        this.list = createDiv(null, 'flypatch-ac-list');
+        /** The description of the highlighted suggestion. */
+        this.docElem = createDiv(null, 'flypatch-ac-doc');
+        this.popup.appendChild(this.list);
+        this.popup.appendChild(this.docElem);
         host.appendChild(this.popup);
-        /** Current suggestions: {label, detail, insert}. */
+        /** Current suggestions: {label, detail, insert, doc}, where doc is optional text or a function returning text. */
         this.items = [];
         /** Index of the highlighted suggestion. */
         this.selected = 0;
@@ -113,19 +119,23 @@ class FlyPatchAutocomplete {
         this.position();
     }
 
-    /** Draws the suggestion list. */
+    /** Draws the suggestion list, plus the description of the highlighted suggestion (if it has one). */
     render() {
         let html = '';
         for (let i = 0; i < this.items.length; i++) {
             let item = this.items[i];
             html += `<div class="flypatch-ac-item${i == this.selected ? ' flypatch-ac-selected' : ''}" data-index="${i}"><span class="flypatch-ac-label">${escapeHtmlNoBr(item.label)}</span><span class="flypatch-ac-detail">${escapeHtmlNoBr(item.detail || '')}</span></div>`;
         }
-        this.popup.innerHTML = html;
+        this.list.innerHTML = html;
         this.popup.style.display = 'block';
-        let selectedElem = this.popup.querySelector('.flypatch-ac-selected');
+        let selectedElem = this.list.querySelector('.flypatch-ac-selected');
         if (selectedElem) {
             selectedElem.scrollIntoView({ block: 'nearest' });
         }
+        let item = this.items[this.selected];
+        let doc = item ? (typeof item.doc == 'function' ? item.doc() : item.doc) : null;
+        this.docElem.textContent = doc || '';
+        this.docElem.style.display = doc ? '' : 'none';
     }
 
     /** Places the popup under the caret (assumes a monospace, non-wrapping textarea). */
@@ -260,6 +270,44 @@ class FlyPatchAutocomplete {
         return starts.concat(contains);
     }
 
+    /** Describes a node input from node info: type, required or optional, default, and the first few dropdown choices. */
+    inputDoc(input) {
+        let parts = [`${input[0]}: ${input[1]}`, input[2] ? 'required' : 'optional'];
+        if (input.length > 4 && input[4] != null) {
+            parts.push(`default ${JSON.stringify(input[4])}`);
+        }
+        let text = parts.join(', ');
+        let options = input[3];
+        if (options && options.length > 0) {
+            let shown = options.slice(0, 6).map(o => JSON.stringify(o)).join(', ');
+            text += `\nchoices: ${shown}${options.length > 6 ? `, ... (${options.length} total)` : ''}`;
+            if (/_name$|ckpt|lora|vae|model/i.test(input[0])) {
+                text += '\ntip: model("partial name") finds the right file';
+            }
+        }
+        return text;
+    }
+
+    /** Describes a node class from node info as a signature: required inputs, then outputs. */
+    classDoc(name) {
+        let info = (this.getClasses() || {})[name];
+        if (!info) {
+            return null;
+        }
+        let required = info.i.filter(i => i[2]).map(i => `${i[0]}: ${i[1]}`);
+        let optional = info.i.filter(i => !i[2]).map(i => i[0]);
+        let outputs = info.o.map(o => o[0] == o[1] ? o[1] : `${o[0]} (${o[1]})`);
+        let text = `${name} { ${required.join(', ')} }`;
+        if (optional.length > 0) {
+            text += `\noptional: ${optional.join(', ')}`;
+        }
+        text += `\n-> ${outputs.length > 0 ? outputs.join(', ') : 'no outputs'}`;
+        if (info.c) {
+            text += `\ncategory: ${info.c}`;
+        }
+        return text;
+    }
+
     /** Quotes a class name if it isn't a plain identifier. */
     classInsertText(name) {
         return /^[A-Za-z_]\w*$/.test(name) ? name : `"${name}"`;
@@ -281,17 +329,17 @@ class FlyPatchAutocomplete {
         }
         let match = lineBefore.match(/^\s*on\s+(\w*)$/);
         if (match) {
-            let items = flyPatchSyntax.hooks.map(h => ({ label: h, detail: flyPatchSyntax.hookDocs[h], insert: `${h}:` }));
+            let items = flyPatchSyntax.hooks.map(h => ({ label: h, detail: flyPatchSyntax.hookDocs[h], insert: `${h}:`, doc: flyPatchSyntax.hookSlotDocs[h] }));
             return { start: pos - match[1].length, items: this.rank(items, match[1]) };
         }
         match = before.match(/@(\w*)$/);
         if (match) {
-            let items = flyPatchSyntax.slots.map(s => ({ label: `@${s}`, detail: 'slot', insert: `@${s}` }));
+            let items = flyPatchSyntax.slots.map(s => ({ label: `@${s}`, detail: 'slot', insert: `@${s}`, doc: flyPatchSyntax.slotDocs[s] }));
             return { start: pos - match[0].length, items: this.rank(items, match[0]) };
         }
         match = before.match(/\$([\w.]*)$/);
         if (match) {
-            let items = flyPatchSyntax.builtins.map(b => ({ label: `$${b}`, detail: 'built-in', insert: `$${b}` }));
+            let items = flyPatchSyntax.builtins.map(b => ({ label: `$${b}`, detail: 'built-in', insert: `$${b}`, doc: flyPatchSyntax.builtinDocs[b] }));
             return { start: pos - match[0].length, items: this.rank(items, match[0]) };
         }
         match = before.match(/(?:"([^"\n]+)"|([A-Za-z_]\w*))(?:\([^()\n]*\))?(?:\[[^\]\n]*\])?\??\.(\w*)$/);
@@ -302,11 +350,12 @@ class FlyPatchAutocomplete {
                 return null;
             }
             let items = [];
-            for (let output of info.o) {
-                items.push({ label: output[0], detail: `output: ${output[1]}`, insert: output[0] });
+            for (let i = 0; i < info.o.length; i++) {
+                let output = info.o[i];
+                items.push({ label: output[0], detail: `output: ${output[1]}`, insert: output[0], doc: `Output ${i} (${output[1]}) of ${className}: a link you can connect to another node's input.` });
             }
             for (let input of info.i) {
-                items.push({ label: input[0], detail: `input: ${input[1]}`, insert: input[0] });
+                items.push({ label: input[0], detail: `input: ${input[1]}`, insert: input[0], doc: () => `Input of ${className}: reads its current value (or the link it holds).\n${this.inputDoc(input)}` });
             }
             return { start: pos - match[3].length, items: this.rank(items, match[3]) };
         }
@@ -327,7 +376,7 @@ class FlyPatchAutocomplete {
             let items = [];
             for (let input of info.i) {
                 if (!used.has(input[0])) {
-                    items.push({ label: input[0], detail: `${input[1]}${input[2] ? '' : ' (optional)'}`, insert: `${input[0]}: ` });
+                    items.push({ label: input[0], detail: `${input[1]}${input[2] ? '' : ' (optional)'}`, insert: `${input[0]}: `, doc: () => this.inputDoc(input) });
                 }
             }
             return { start: pos - word.length, items: this.rank(items, word) };
@@ -339,14 +388,14 @@ class FlyPatchAutocomplete {
         let atLineStart = /^\s*[A-Za-z_]*$/.test(lineBefore);
         if (atLineStart) {
             for (let k of flyPatchSyntax.statementKeywords) {
-                items.push({ label: k, detail: 'keyword', insert: `${k} ` });
+                items.push({ label: k, detail: 'keyword', insert: `${k} `, doc: flyPatchSyntax.keywordDocs[k] });
             }
         }
         for (let k of flyPatchSyntax.wordKeywords.concat(flyPatchSyntax.constants)) {
-            items.push({ label: k, detail: 'keyword', insert: k });
+            items.push({ label: k, detail: 'keyword', insert: k, doc: flyPatchSyntax.keywordDocs[k] });
         }
         for (let f of flyPatchSyntax.functions) {
-            items.push({ label: f, detail: 'function', insert: `${f}(` });
+            items.push({ label: f, detail: 'function', insert: `${f}(`, doc: flyPatchSyntax.functionDocs[f] });
         }
         for (let v of this.scriptVariables()) {
             items.push({ label: v, detail: 'variable', insert: v });
@@ -354,7 +403,7 @@ class FlyPatchAutocomplete {
         let ranked = this.rank(items, word);
         let classItems = [];
         for (let name of Object.keys(classes)) {
-            classItems.push({ label: name, detail: classes[name].c || 'node', insert: this.classInsertText(name) });
+            classItems.push({ label: name, detail: classes[name].c || 'node', insert: this.classInsertText(name), doc: () => this.classDoc(name) });
         }
         ranked = ranked.concat(this.rank(classItems, word).slice(0, this.maxItems));
         return { start: pos - word.length, items: ranked };
