@@ -300,7 +300,7 @@ save @image
 save big as "upscaled"
 ```
 
-Adds an extra output through Swarm's own save node, so it shows up in the UI and history like any other image. Latents are decoded with the current VAE. The label only goes to the log.
+Adds an extra output through Swarm's own save node, so it shows up in the UI and history like any other image. Latents are decoded with the current VAE. The label is shown on the save node in the editor's workflow view (eg `save "upscaled"`) and written to the server log; it doesn't change the image, its file name or its metadata.
 
 ### 9.6 `if` / `elif` / `else`
 

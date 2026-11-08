@@ -255,8 +255,9 @@ class FlyPatchWorkflowView {
         let nameHtml = '';
         if (names && names.length > 0) {
             let labelHtml = n => {
-                let split = n.lastIndexOf(': ');
-                return split < 0 ? escapeHtmlNoBr(n) : `<span class="flypatch-wf-varname-ctx">${escapeHtmlNoBr(n.substring(0, split + 2))}</span>${escapeHtmlNoBr(n.substring(split + 2))}`;
+                // Dim the block context ('on model: ', 'for dec: ', 'splice: '); match only those, since save labels may contain ': ' themselves.
+                let context = n.match(/^(?:(?:on \w+|for \w+|splice): )*/)[0];
+                return context.length == 0 ? escapeHtmlNoBr(n) : `<span class="flypatch-wf-varname-ctx">${escapeHtmlNoBr(context)}</span>${escapeHtmlNoBr(n.substring(context.length))}`;
             };
             let shown = names.slice(0, 3).map(labelHtml).join('<span class="flypatch-wf-varname-sep">·</span>');
             let more = names.length > 3 ? ` <span class="flypatch-wf-varname-sep">+${names.length - 3}</span>` : '';
