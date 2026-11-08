@@ -367,7 +367,7 @@ class FlyPatchNodePicker {
         this.selected = 0;
         let html = '';
         if (Object.keys(classes).length == 0) {
-            html = `<div class="flypatch-menu-empty">No node info available (is a ComfyUI backend running?)</div>`;
+            html = this.snippets.editor.nodeInfoPending ? `<div class="flypatch-menu-empty">Loading node info...</div>` : `<div class="flypatch-menu-empty">No node info available yet (is a ComfyUI backend running? It may still be starting - try again in a moment)</div>`;
         }
         for (let i = 0; i < this.results.length; i++) {
             let name = this.results[i];

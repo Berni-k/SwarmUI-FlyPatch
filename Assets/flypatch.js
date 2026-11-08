@@ -17,6 +17,8 @@ class FlyPatchEditor {
         this.previewSeq = 0;
         /** Line of the current error, or 0. */
         this.errorLine = 0;
+        /** Fingerprints of big input values (images, videos) the server already has from earlier previews. */
+        this.sentFingerprints = new Set();
     }
 
     /** Builds the modal DOM. */
@@ -98,6 +100,13 @@ class FlyPatchEditor {
                 this.picker.close();
                 return;
             }
+            if (!this.hasNodeInfo()) {
+                this.loadNodeInfo(() => {
+                    if (this.picker.isOpen()) {
+                        this.picker.update();
+                    }
+                });
+            }
             this.picker.show(e.currentTarget, code => this.insertSnippet(code));
         });
         /** True once the user has placed the caret in the editor (otherwise snippets go at the end). */
@@ -159,7 +168,7 @@ class FlyPatchEditor {
         this.currentFile = loaded && flyPatchHelper.loadedText == this.textarea.value ? loaded : '';
         this.fileText = this.currentFile ? this.textarea.value : '';
         this.refreshFileList();
-        if (!this.nodeClasses) {
+        if (!this.hasNodeInfo()) {
             this.loadNodeInfo();
         }
         $(this.modal).modal('show');
@@ -394,13 +403,37 @@ class FlyPatchEditor {
         this.textarea.scrollTop = Math.max(0, (line - 4) * lineHeight);
     }
 
-    /** Loads node info for autocomplete and output names. */
-    loadNodeInfo() {
+    /** True if node info has been loaded and isn't empty (it's empty while ComfyUI is still starting). */
+    hasNodeInfo() {
+        return this.nodeClasses != null && Object.keys(this.nodeClasses).length > 0;
+    }
+
+    /** Loads node info for autocomplete, output names and the node picker. Safe to call again; an empty result (backend still starting) is retried next time. */
+    loadNodeInfo(then = null) {
+        if (this.nodeInfoPending) {
+            if (then) {
+                this.nodeInfoCallbacks.push(then);
+            }
+            return;
+        }
+        this.nodeInfoPending = true;
+        this.nodeInfoCallbacks = then ? [then] : [];
+        let finish = () => {
+            this.nodeInfoPending = false;
+            for (let callback of this.nodeInfoCallbacks) {
+                callback();
+            }
+            this.nodeInfoCallbacks = [];
+        };
         genericRequest('FlyPatchNodeInfo', {}, data => {
             this.nodeClasses = data.classes;
             this.view.render();
             this.highlight.update();
-        }, 0, e => console.log(`FlyPatch: couldn't load node info: ${e}`));
+            finish();
+        }, 0, e => {
+            console.log(`FlyPatch: couldn't load node info: ${e}`);
+            finish();
+        });
     }
 
     /** Reloads the saved-script dropdown, keeping (or setting) the current selection. */
@@ -511,6 +544,51 @@ class FlyPatchEditor {
         });
     }
 
+    /** A quick fingerprint of a long string (length plus a hash of evenly spaced samples and the tail), used to recognize unchanged big inputs. */
+    fingerprint(text) {
+        let hash = 2166136261;
+        let step = Math.max(1, Math.floor(text.length / 8192));
+        for (let i = 0; i < text.length; i += step) {
+            hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+        }
+        for (let i = Math.max(0, text.length - 512); i < text.length; i++) {
+            hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+        }
+        return `${text.length.toString(36)}-${(hash >>> 0).toString(36)}`;
+    }
+
+    /**
+     * Prepares the generate input for a preview request: big values (images, videos) the server already has from an earlier preview
+     * are replaced by a short reference, so they aren't uploaded and parsed again on every keystroke.
+     * Returns {input, newFingerprints}, where newFingerprints maps input paths ("key" or "key.index") of big values sent in full to their fingerprints.
+     */
+    prepareUpload(input, sendEverything) {
+        let minLength = 32768;
+        let result = {};
+        let newFingerprints = {};
+        let handle = (path, value) => {
+            if (typeof value != 'string' || value.length < minLength) {
+                return value;
+            }
+            let fingerprint = this.fingerprint(value);
+            if (!sendEverything && this.sentFingerprints.has(fingerprint)) {
+                return `flypatch-cached:${fingerprint}`;
+            }
+            newFingerprints[path] = fingerprint;
+            return value;
+        };
+        for (let key of Object.keys(input)) {
+            let value = input[key];
+            if (Array.isArray(value)) {
+                result[key] = value.map((v, i) => handle(`${key}.${i}`, v));
+            }
+            else {
+                result[key] = handle(key, value);
+            }
+        }
+        return { input: result, newFingerprints: newFingerprints };
+    }
+
     /** Shows a short status message in the top bar. */
     showStatus(text, isError) {
         this.fileStatus.textContent = text;
@@ -543,8 +621,9 @@ class FlyPatchEditor {
     /**
      * Asks the server for the original and patched workflows for the current generate-tab parameters.
      * @param manual True for explicit refreshes (button, Ctrl+Enter, opening, loading). Automatic (live) refreshes keep showing the last working preview while the script has an error, since it's usually just half-typed.
+     * @param retried True when re-sending after the server asked for the full input (see prepareUpload).
      */
-    runPreview(manual = true) {
+    runPreview(manual = true, retried = false) {
         clearTimeout(this.previewTimer);
         let input;
         try {
@@ -556,9 +635,21 @@ class FlyPatchEditor {
         }
         let seq = ++this.previewSeq;
         this.statsElem.textContent = 'generating preview...';
-        genericRequest('FlyPatchPreview', { input: input, script: this.textarea.value }, data => {
+        let upload = this.prepareUpload(input, retried);
+        genericRequest('FlyPatchPreview', { input: upload.input, new_fingerprints: upload.newFingerprints, script: this.textarea.value }, data => {
             if (seq != this.previewSeq) {
                 return;
+            }
+            if (data.need_full) {
+                // The server dropped a big value we referred to: send everything once more.
+                this.sentFingerprints.clear();
+                if (!retried) {
+                    this.runPreview(manual, true);
+                }
+                return;
+            }
+            for (let fingerprint of Object.values(upload.newFingerprints)) {
+                this.sentFingerprints.add(fingerprint);
             }
             let keepOld = !manual && data.patch_error && this.lastGoodPreview;
             if (keepOld) {

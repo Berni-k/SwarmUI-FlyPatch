@@ -522,7 +522,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                     if (dump.Target is null)
                     {
                         Logs.Info($"{header}:\n{G.Workflow}");
-                        AddMessage("dump", G.Workflow.ToString());
+                        AddMessage("dump", FlyPatchAPI.StripLargeStrings(G.Workflow).ToString());
                         return;
                     }
                     JObject subset = [];
@@ -531,7 +531,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                         subset[id] = G.Workflow[id].DeepClone();
                     }
                     Logs.Info($"{header}:\n{subset}");
-                    AddMessage("dump", subset.ToString());
+                    AddMessage("dump", FlyPatchAPI.StripLargeStrings(subset).ToString());
                     return;
                 }
         }
