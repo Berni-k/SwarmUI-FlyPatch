@@ -218,10 +218,11 @@ public class Parser
                         Next();
                         Expr target = ParseExpr();
                         string via = null;
-                        if (Peek.IsIdent("via"))
+                        // 'bypass Node.input' picks which input passes through.
+                        if (target is MemberExpr member && member.Mode != MemberMode.Out && !member.IsIndex)
                         {
-                            Next();
-                            via = ExpectName("an input name after 'via'");
+                            via = member.Member;
+                            target = member.Target;
                         }
                         ExpectStatementEnd();
                         return new BypassStmt() { Line = line, Target = target, Via = via };
@@ -293,17 +294,6 @@ public class Parser
                         ExpectStatementEnd();
                         return new FailStmt() { Line = line, Message = msg };
                     }
-                case "dump":
-                    {
-                        Next();
-                        Expr target = null;
-                        if (Peek.Type != TokenType.Newline && Peek.Type != TokenType.EOF && Peek.Type != TokenType.Dedent)
-                        {
-                            target = ParseExpr();
-                        }
-                        ExpectStatementEnd();
-                        return new DumpStmt() { Line = line, Target = target };
-                    }
             }
         }
         Expr expr = ParseExpr();
@@ -372,22 +362,25 @@ public class Parser
     {
         Token spliceTok = Next();
         SpliceStmt result = new() { Line = spliceTok.Line };
-        if (Peek.IsIdent("after"))
+        if (Peek.IsIdent("after") && !PeekNext.IsOp(":"))
         {
             Next();
-            result.After = true;
+            result.Direction = SpliceDirection.After;
             result.Target = ParseExpr();
         }
-        else if (Peek.IsIdent("before"))
+        else if (Peek.IsIdent("before") && !PeekNext.IsOp(":"))
         {
             Next();
             MemberExpr member = ParseInputTarget("splice before");
+            result.Direction = SpliceDirection.Before;
             result.Target = member.Target;
             result.Input = member.Member;
         }
         else
         {
-            throw Error(Peek, "expected 'after' or 'before' after 'splice'");
+            // No direction given: decided when the patch runs, from whether the target is an input or an output.
+            result.Direction = SpliceDirection.Auto;
+            result.Target = ParseExpr();
         }
         result.Body = ParseBlock("splice");
         foreach (Stmt stmt in result.Body)

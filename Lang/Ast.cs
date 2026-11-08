@@ -264,13 +264,19 @@ public class RerouteStmt : Stmt
     public Expr To;
 }
 
-/// <summary>'splice after X:' or 'splice before X.input:'.</summary>
+/// <summary>Which side of the target a splice goes on.</summary>
+public enum SpliceDirection
+{
+    After, Before, Auto
+}
+
+/// <summary>'splice [after|before] X:'.</summary>
 public class SpliceStmt : Stmt
 {
-    /// <summary>True for 'after', false for 'before'.</summary>
-    public bool After;
+    /// <summary>After an output, before an input, or Auto (decided at run time from what the target is).</summary>
+    public SpliceDirection Direction;
 
-    /// <summary>For 'after': the output(s). For 'before': the node(s) whose input is targeted.</summary>
+    /// <summary>For 'after': the output(s). For 'before': the node(s) whose input is targeted. For Auto: the whole target expression.</summary>
     public Expr Target;
 
     /// <summary>For 'before': the input name.</summary>
@@ -287,7 +293,7 @@ public class RemoveStmt : Stmt
     public Expr Target;
 }
 
-/// <summary>'bypass SEL [via input]'.</summary>
+/// <summary>'bypass SEL' or 'bypass SEL.input'.</summary>
 public class BypassStmt : Stmt
 {
     /// <summary>Nodes to bypass.</summary>
@@ -355,13 +361,6 @@ public class LogStmt : Stmt
 {
     /// <summary>Message.</summary>
     public Expr Message;
-}
-
-/// <summary>'dump [SEL]'.</summary>
-public class DumpStmt : Stmt
-{
-    /// <summary>Nodes to dump, or null for the whole workflow.</summary>
-    public Expr Target;
 }
 
 /// <summary>'fail expr'.</summary>

@@ -31,7 +31,7 @@ on final_image:
     @image = ImageScaleBy { image: big, upscale_method: "lanczos", scale_by: 0.5 }
 
 # Insert a chain of nodes after an existing output
-splice after VAEDecode[last]:
+splice VAEDecode[last]:
     ImageSharpen { image: $in, sharpen_radius: 1, sigma: 0.5, alpha: 0.3 }
 
 # Flow control
@@ -122,15 +122,15 @@ Statements outside any `on` block run as part of `on final`.
 | `Sel.input = value` | Sets an input on every matching node (`null` removes it) |
 | `set Sel { a: 1, b: 2 }` | Sets several inputs at once |
 | `reroute old -> new` | Moves everything that used output `old` over to `new` |
-| `splice after Sel:` / `splice before Sel.input:` | Inserts a chain of nodes (block lines use `$in`, `$prev`) |
+| `splice Sel.output:` / `splice Sel.input:` | Inserts a chain of nodes after an output or before an input (block lines use `$in`, `$prev`) |
 | `remove Sel` | Deletes nodes (only if nothing still uses them) |
-| `bypass Sel [via input]` | Deletes nodes, connecting their users straight to their input |
+| `bypass Sel` / `bypass Sel.input` | Deletes nodes, connecting their users straight to their (matching or given) input |
 | `save value [as "label"]` | Adds an extra output image |
 | `if cond:` / `elif cond:` / `else:` | Conditional blocks |
 | `for name in Sel:` | Runs the block once per matching node |
 | `on hook:` | Runs the block at that hook (section 4) |
 | `require node "A", "B"` / `require expr` | Fails early with a clear message if something is missing |
-| `log value` / `dump [Sel]` / `fail "message"` | Debug output, or stop the generation with an error |
+| `log value` / `fail "message"` | Debug output (nodes are logged as JSON, `log *` logs the whole workflow), or stop the generation with an error |
 
 That's the whole language. Part 2 has the exact rules, and section 14 has ready-made recipes.
 
@@ -146,8 +146,8 @@ That's the whole language. Part 2 has the exact rules, and section 14 has ready-
 - **Identifiers:** `[A-Za-z_][A-Za-z0-9_]*`. Names that aren't valid identifiers (common in custom node packs) can be quoted: `"Image Blend (WAS)" { ... }`, `"CR Upscale Image"."rescale_factor" = 2`.
 - **Keywords** (case-sensitive):
   - Always reserved: `and or not true false null in elif else`.
-  - Only at the start of a statement: `on set reroute splice remove bypass save if for require log dump fail`.
-  - Only in their spot: `after before via as first last`, and the filter words `new has from to`.
+  - Only at the start of a statement: `on set reroute splice remove bypass save if for require log fail`.
+  - Only in their spot: `after before as first last`, and the filter words `new has from to`.
 
   A class whose name collides with a keyword must be quoted.
 
@@ -187,7 +187,7 @@ In a value position, `node.X` is resolved in this order:
 
 If `X` exactly matches both an output and an input, it's an error; write `node.out.X` or `node.in.X`. Since exact case is tried first, `lora.model` is the input and `lora.MODEL` the output.
 
-On the left of `=` and after `splice before`, `node.X` always means **input** `X`.
+On the left of `=`, in `bypass node.X` and in `splice before node.X:`, `node.X` always means **input** `X`. In `splice node.X:` without a direction, `X` is looked up as an input or an output (section 9.3).
 
 ### 7.4 Names
 
@@ -269,18 +269,19 @@ Every input that links to output `old` is changed to link to output `new`, **exc
 
 ```
 # After an output: everything that used it now gets the chain's result
-splice after VAEDecode[last]:
+splice VAEDecode[last].IMAGE:
     sharp = ImageSharpen { image: $in, sharpen_radius: 1, sigma: 0.5, alpha: 0.3 }
     ImageScaleBy { image: $prev, upscale_method: "lanczos", scale_by: 1.5 }
 
 # Before one input: only that input gets the chain's result
-splice before SwarmKSampler[first].model:
+splice SwarmKSampler[first].model:
     PerturbedAttentionGuidance { model: $in, scale: 3 }
 ```
 
+- **Direction:** a node on its own (`splice VAEDecode:`, meaning its first output) or one of its outputs goes **after**: everything that used that output gets the chain's result. One of its inputs goes **before**: only that input gets the result. You can write `splice after X:` or `splice before X.input:` to be explicit, and must when a name is both an input and an output of the node.
 - Each line is a node literal, optionally named.
-- `$in` is the original value: the output (`after`) or the input's current value (`before`). `$prev` is the previous line's result, which equals `$in` on the first line.
-- The **last** line's output is the result. `after` reroutes `$in` to it; `before` sets the input to it.
+- `$in` is the original value: the output (after) or the input's current value (before). `$prev` is the previous line's result; on the first line it's the same as `$in`.
+- The **last** line's output is the result.
 - With several matches, the chain is built once per match.
 
 ### 9.4 `remove` and `bypass`
@@ -288,11 +289,11 @@ splice before SwarmKSampler[first].model:
 ```
 remove PreviewImage?             # delete; error if something still uses it
 bypass ImageSharpen              # delete, wiring its users to its matching input
-bypass SomeNode via image        # choose the input to pass through
+bypass SomeNode.image            # choose the input to pass through
 ```
 
 - `remove` fails if a remaining node still links to a removed one, or (before `on final`) if Swarm still tracks it as current data.
-- `bypass` connects each used output to the first connected input of the same type, or to the `via` input. If none fits, it's an error.
+- `bypass` connects each used output to the first connected input of the same type, or to the given input. If none fits, it's an error.
 
 ### 9.5 `save`
 
@@ -322,24 +323,25 @@ else:
 
 ```
 for dec in VAEDecode:
-    splice after dec:
+    splice dec:
         ImageSharpen { image: $in, sharpen_radius: 1, sigma: 0.5, alpha: 0.2 }
 ```
 
 Runs the block once per matching node, in node order (section 11.3). The matches are collected before the first pass, so nodes created inside the loop aren't visited.
 
-### 9.8 `require`, `log`, `dump`, `fail`
+### 9.8 `require`, `log`, `fail`
 
 ```
 require node "Image Blend (WAS)", "ColorMatch"
 require model("4x-UltraSharp", folder: "upscale_models")
 log "steps are " + $steps
-dump SwarmKSampler
+log SwarmKSampler
+log *
 fail "This patch needs a refiner model"
 ```
 
 - `require` stops with a clear message if a node class is missing or an expression is falsy. At top level it's checked before anything else runs.
-- `log` and `dump` write to the server log and the editor's message panel. `dump` with no selector writes the whole workflow; in the editor, embedded image data is shortened to a placeholder.
+- `log` writes to the server log and the editor's message panel. Nodes are written as their workflow JSON, and `log *` writes the whole workflow; in the editor, embedded image data is shortened to a placeholder.
 - `fail` stops the generation with that message.
 
 ## 10. Expressions and functions
@@ -519,7 +521,7 @@ set SwarmKSampler(not new) { sigma_max: 14.6, sigma_min: 0.03, rho: 7 }
 **Debugging**
 ```
 on raw:
-    dump SwarmKSampler
+    log SwarmKSampler
     log "nodes: " + count(*)
 ```
 

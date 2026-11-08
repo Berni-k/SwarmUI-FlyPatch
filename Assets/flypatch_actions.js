@@ -109,7 +109,7 @@ class FlyPatchSnippets {
         }
         items.push({ label: 'Bypass it (connect its users to its input)', code: `bypass ${sel}` });
         items.push({ label: 'Remove it', code: `remove ${sel}` });
-        items.push({ label: 'Log it (dump its JSON to the messages)', code: `dump ${sel}` });
+        items.push({ label: 'Log it (its JSON goes to the messages)', code: `log ${sel}` });
         return { title: `${node.class_type} #${id}`, items: items };
     }
 

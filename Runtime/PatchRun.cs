@@ -547,32 +547,26 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                 return;
             case LogStmt log:
                 {
-                    string text = Eval(log.Message, env).ToDisplay();
+                    FlyValue value = Eval(log.Message, env);
+                    if (value.Kind == ValueKind.Node || value.Kind == ValueKind.NodeSet)
+                    {
+                        // Nodes are logged as their workflow JSON ('log *' logs the whole workflow).
+                        JObject subset = [];
+                        foreach (string id in value.Kind == ValueKind.Node ? [value.NodeId] : value.NodeIds)
+                        {
+                            subset[id] = G.Workflow[id].DeepClone();
+                        }
+                        Logs.Info($"FlyPatch log (line {log.Line}, on {HookInfo.Name(CurrentHook ?? HookKind.Final)}):\n{subset}");
+                        AddMessage("dump", FlyPatchAPI.StripLargeStrings(subset).ToString());
+                        return;
+                    }
+                    string text = value.ToDisplay();
                     Logs.Info($"FlyPatch: {text}");
                     AddMessage("log", text);
                     return;
                 }
             case FailStmt fail:
                 throw new FlyPatchException(Eval(fail.Message, env).ToDisplay());
-            case DumpStmt dump:
-                {
-                    RequireGraph();
-                    string header = $"FlyPatch dump (line {dump.Line}, on {HookInfo.Name(CurrentHook ?? HookKind.Final)})";
-                    if (dump.Target is null)
-                    {
-                        Logs.Info($"{header}:\n{G.Workflow}");
-                        AddMessage("dump", FlyPatchAPI.StripLargeStrings(G.Workflow).ToString());
-                        return;
-                    }
-                    JObject subset = [];
-                    foreach (string id in EvalNodeIds(dump.Target, env, true))
-                    {
-                        subset[id] = G.Workflow[id].DeepClone();
-                    }
-                    Logs.Info($"{header}:\n{subset}");
-                    AddMessage("dump", FlyPatchAPI.StripLargeStrings(subset).ToString());
-                    return;
-                }
         }
         throw new FlyPatchException($"unsupported statement {stmt.GetType().Name}");
     }
@@ -607,9 +601,16 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     /// <summary>Executes a 'splice' statement.</summary>
     public void ExecSplice(SpliceStmt splice, Env env)
     {
-        if (splice.After)
+        SpliceDirection direction = splice.Direction;
+        Expr targetExpr = splice.Target;
+        string input = splice.Input;
+        if (direction == SpliceDirection.Auto)
         {
-            FlyValue target = Eval(splice.Target, env);
+            (direction, targetExpr, input) = ResolveSpliceDirection(splice.Target, env);
+        }
+        if (direction == SpliceDirection.After)
+        {
+            FlyValue target = Eval(targetExpr, env);
             List<FlyValue> starts = [];
             if (target.Kind == ValueKind.NodeSet)
             {
@@ -636,20 +637,67 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
             }
             return;
         }
-        foreach (string id in EvalNodeIds(splice.Target, env))
+        foreach (string id in EvalNodeIds(targetExpr, env))
         {
             JObject inputs = Inputs(id);
             NodeDef def = Info.Get(ClassOf(id));
-            if (def is not null && !def.Inputs.ContainsKey(splice.Input) && !inputs.ContainsKey(splice.Input))
+            if (def is not null && !def.Inputs.ContainsKey(input) && !inputs.ContainsKey(input))
             {
-                throw UnknownInputError(id, splice.Input, def);
+                throw UnknownInputError(id, input, def);
             }
-            FlyValue start = FlyValue.FromJson(inputs[splice.Input], G.Workflow);
+            FlyValue start = FlyValue.FromJson(inputs[input], G.Workflow);
             FlyValue result = RunSpliceChain(splice, env, start);
             CurrentLine = splice.Line;
-            SetInput(id, splice.Input, result);
+            SetInput(id, input, result);
         }
         G.UsedInputs = null;
+    }
+
+    /// <summary>
+    /// For 'splice X:' without 'after'/'before': a node or one of its outputs means after, one of its inputs means before.
+    /// Returns the direction and, for 'before', the node expression and the input name.
+    /// </summary>
+    public (SpliceDirection, Expr, string) ResolveSpliceDirection(Expr target, Env env)
+    {
+        if (target is not MemberExpr member || member.IsIndex || member.Mode == MemberMode.Out)
+        {
+            return (SpliceDirection.After, target, null);
+        }
+        if (member.Mode == MemberMode.In)
+        {
+            return (SpliceDirection.Before, member.Target, member.Member);
+        }
+        FlyValue owner = Eval(member.Target, env);
+        if (owner.Kind == ValueKind.Map)
+        {
+            return (SpliceDirection.After, target, null);
+        }
+        List<string> ids = owner.Kind == ValueKind.NodeSet ? owner.NodeIds : (owner.IsGraphRef ? [owner.NodeId] : []);
+        if (ids.Count == 0)
+        {
+            return (SpliceDirection.After, target, null);
+        }
+        string id = ids[0];
+        NodeDef def = Info.Get(ClassOf(id));
+        bool isInput = Inputs(id).ContainsKey(member.Member) || (def is not null && def.Inputs.ContainsKey(member.Member));
+        bool isOutput = FindOutput(def, member.Member, false) >= 0 || (!isInput && FindOutput(def, member.Member, true) >= 0);
+        if (isInput && isOutput)
+        {
+            throw new FlyPatchException($"'{member.Member}' is both an input and an output of {ClassOf(id)}; write 'splice after' (output) or 'splice before' (input)");
+        }
+        if (isInput)
+        {
+            return (SpliceDirection.Before, member.Target, member.Member);
+        }
+        if (isOutput)
+        {
+            return (SpliceDirection.After, target, null);
+        }
+        if (def is null)
+        {
+            throw new FlyPatchException($"can't tell whether '{member.Member}' is an input or an output of {ClassOf(id)} (no ComfyUI node info); write 'splice after' or 'splice before'");
+        }
+        throw UnknownOutputError(id, member.Member, def);
     }
 
     /// <summary>Runs a splice block's chain with '$in' bound to the start value, and returns the last line's output.</summary>

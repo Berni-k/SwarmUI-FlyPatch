@@ -2,9 +2,9 @@
 class FlyPatchSyntax {
     constructor() {
         /** Keywords that only count at the start of a statement. */
-        this.statementKeywords = ['on', 'set', 'reroute', 'splice', 'remove', 'bypass', 'save', 'if', 'elif', 'else', 'for', 'require', 'log', 'dump', 'fail'];
+        this.statementKeywords = ['on', 'set', 'reroute', 'splice', 'remove', 'bypass', 'save', 'if', 'elif', 'else', 'for', 'require', 'log', 'fail'];
         /** Keywords that count anywhere. */
-        this.wordKeywords = ['and', 'or', 'not', 'in', 'after', 'before', 'via', 'as', 'first', 'last', 'new', 'has', 'from', 'to'];
+        this.wordKeywords = ['and', 'or', 'not', 'in', 'after', 'before', 'as', 'first', 'last', 'new', 'has', 'from', 'to'];
         /** Literal constants. */
         this.constants = ['true', 'false', 'null'];
         /** Hook names, as written after 'on'. */
@@ -44,23 +44,21 @@ class FlyPatchSyntax {
             on: 'on <hook>:  run the block at a point in Swarm\'s build (model, pre_sample, image, final, ...)',
             set: 'set Node { a: 1, b: 2 }\nChanges several inputs on every matching node. A single input is written Node.input = value; null removes an input.',
             reroute: 'reroute old -> new\nEverything that used output "old" now uses "new" instead.',
-            splice: 'splice after Node:   or   splice before Node.input:\nInserts a chain of nodes; lines use $in (original) and $prev (previous line).',
+            splice: 'splice Node.output:   or   splice Node.input:\nInserts a chain of nodes after an output (or a whole node) or before an input; "after"/"before" can be written to be explicit.\nLines use $in (original) and $prev (previous line).',
             remove: 'remove Node\nDeletes nodes (only if nothing still uses them).',
-            bypass: 'bypass Node [via input]\nDeletes nodes, connecting their users straight to their matching input.',
+            bypass: 'bypass Node   or   bypass Node.input\nDeletes nodes, connecting their users straight to their matching input (or the given one).',
             save: 'save value [as "label"]\nAdds an extra output image (latents are decoded).',
             if: 'if condition:  (elif / else optional)\nTop-level conditions can only use $ built-ins; inside an "on" block they can test nodes too.',
             elif: 'elif condition:  another branch of the "if" above',
             else: 'else:  runs when no "if"/"elif" branch matched',
             for: 'for name in Node:\nRuns the block once per matching node (collected before the first pass).',
             require: 'require node "Class", ...   or   require expression\nStops early with a clear message if something is missing.',
-            log: 'log value\nWrites to the server log and the editor messages.',
-            dump: 'dump [Node]\nWrites the workflow (or just the matching nodes) as JSON to the messages.',
+            log: 'log value\nWrites to the server log and the editor messages. Nodes are written as their JSON: log VAEDecode, or log * for the whole workflow.',
             fail: 'fail "message"\nStops the generation with that error.',
             and: 'both sides true', or: 'either side true', not: 'negates the value',
             in: 'for name in Node:',
             after: 'splice after Node.output:  replace everything that used that output',
             before: 'splice before Node.input:  only that input gets the chain',
-            via: 'bypass Node via input:  choose which input passes through',
             as: 'save value as "label"',
             first: 'Node[first]: the first match, in the order Swarm built the graph',
             last: 'Node[last]: the last match',

@@ -755,7 +755,7 @@ class FlyPatchEditor {
         for (let msg of data.messages || []) {
             let line = msg.line ? `<span class="flypatch-msg-line">line ${msg.line}</span>` : '';
             if (msg.kind == 'dump') {
-                html += `<details class="flypatch-msg flypatch-msg-dump" data-line="${msg.line}"><summary>${line} dump</summary><pre>${escapeHtmlNoBr(msg.text)}</pre></details>`;
+                html += `<details class="flypatch-msg flypatch-msg-dump" data-line="${msg.line}"><summary>${line} log (nodes)</summary><pre>${escapeHtmlNoBr(msg.text)}</pre></details>`;
             }
             else {
                 html += `<div class="flypatch-msg flypatch-msg-${msg.kind}" data-line="${msg.line}">${line} ${escapeHtmlNoBr(msg.text)}</div>`;
