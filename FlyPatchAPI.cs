@@ -214,7 +214,7 @@ public static class FlyPatchAPI
     public const int MaxOptions = 400;
 
     [API.APIDescription("Gets compact ComfyUI node info for the FlyPatch editor's autocomplete and workflow view.",
-        "\"classes\": {\"Class\": {\"i\": [[name, type, required, options?]], \"o\": [[name, type]], \"c\": \"category\"}}")]
+        "\"classes\": {\"Class\": {\"i\": [[name, type, required, options-or-null, default?]], \"o\": [[name, type]], \"c\": \"category\"}}")]
     public static async Task<JObject> FlyPatchNodeInfo(Session session)
     {
         ObjectInfo info = ObjectInfo.Current();
@@ -226,9 +226,10 @@ public static class FlyPatchAPI
             foreach (InputDef input in def.InputList)
             {
                 JArray entry = [input.Name, input.Type, input.Required ? 1 : 0];
-                if (input.Options is not null && input.Options.Count > 0)
+                entry.Add(input.Options is not null && input.Options.Count > 0 ? new JArray(input.Options.Take(MaxOptions).ToArray()) : null);
+                if (input.Default is not null && !input.IsLinkType)
                 {
-                    entry.Add(new JArray(input.Options.Take(MaxOptions).ToArray()));
+                    entry.Add(input.Default.DeepClone());
                 }
                 inputs.Add(entry);
             }

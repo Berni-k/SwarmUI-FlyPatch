@@ -253,7 +253,7 @@ class FlyPatchWorkflowView {
         let badge = state == 'created' ? '<span class="flypatch-wf-badge fp-badge-created">new</span>' : (state == 'changed' ? '<span class="flypatch-wf-badge fp-badge-changed">changed</span>' : '');
         let expanded = this.expanded.has(id);
         let html = `<div class="flypatch-wf-node fp-state-${state}${expanded ? ' fp-expanded' : ''}" data-id="${escapeHtmlNoBr(id)}">`;
-        html += `<div class="flypatch-wf-head"><span class="flypatch-wf-caret">${expanded ? '▾' : '▸'}</span><span class="flypatch-wf-index">${index}</span><span class="flypatch-wf-class">${escapeHtmlNoBr(node.class_type)}</span><span class="flypatch-wf-id">#${escapeHtmlNoBr(id)}</span>${badge}<span class="flypatch-wf-summary">${escapeHtmlNoBr(summary.join('  '))}</span></div>`;
+        html += `<div class="flypatch-wf-head"><span class="flypatch-wf-caret">${expanded ? '▾' : '▸'}</span><span class="flypatch-wf-index">${index}</span><span class="flypatch-wf-class">${escapeHtmlNoBr(node.class_type)}</span><span class="flypatch-wf-id">#${escapeHtmlNoBr(id)}</span>${badge}<span class="flypatch-wf-summary">${escapeHtmlNoBr(summary.join('  '))}</span>${this.wrenchHtml('node', '')}</div>`;
         if (expanded) {
             html += this.bodyHtml(graph, id, changedInputs);
         }
@@ -280,7 +280,7 @@ class FlyPatchWorkflowView {
             else {
                 valueHtml = `<span class="flypatch-wf-value">${escapeHtmlNoBr(this.formatValue(value, 0))}</span>`;
             }
-            html += `<div class="flypatch-wf-row${changedInputs.has(name) ? ' fp-input-changed' : ''}" data-input="${escapeHtmlNoBr(name)}"><span class="flypatch-wf-name">${escapeHtmlNoBr(name)}</span><span class="flypatch-wf-val">${valueHtml}</span></div>`;
+            html += `<div class="flypatch-wf-row${changedInputs.has(name) ? ' fp-input-changed' : ''}" data-input="${escapeHtmlNoBr(name)}"><span class="flypatch-wf-name">${escapeHtmlNoBr(name)}</span><span class="flypatch-wf-val">${valueHtml}</span>${this.wrenchHtml('input', `data-name="${escapeHtmlNoBr(name)}"`)}</div>`;
         }
         for (let name of changedInputs) {
             if (!(name in inputs)) {
@@ -302,10 +302,58 @@ class FlyPatchWorkflowView {
             let label = this.outputName(node.class_type, i) + (info ? ` (${info.o[i][1]})` : '');
             let usersHtml = users.length == 0 ? '<i>unused</i>' : users.map(u => `→ ${this.linkHtml(graph.workflow, u.dst, u.input)}`).join('<br>');
             let dot = this.typeDot(info ? info.o[i][1] : (users.length > 0 ? this.linkType(id, i, users[0].dst, users[0].input) : null));
-            html += `<div class="flypatch-wf-row" data-output="${i}"><span class="flypatch-wf-name">${dot}${escapeHtmlNoBr(label)}</span><span class="flypatch-wf-val">${usersHtml}</span></div>`;
+            html += `<div class="flypatch-wf-row" data-output="${i}"><span class="flypatch-wf-name">${dot}${escapeHtmlNoBr(label)}</span><span class="flypatch-wf-val">${usersHtml}</span>${this.wrenchHtml('output', `data-index="${i}"`)}</div>`;
         }
         html += '</div>';
         return html;
+    }
+
+    /** HTML for a wrench button that opens the patch-action menu for a node, input or output. */
+    wrenchHtml(kind, attrs) {
+        return `<button class="flypatch-wf-wrench" data-kind="${kind}" ${attrs} title="Patch actions: insert a line into the script"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z"/></svg></button>`;
+    }
+
+    /** A FlyPatch class name, quoted if it isn't a plain identifier. */
+    classText(className) {
+        return /^[A-Za-z_]\w*$/.test(className) ? className : `"${className}"`;
+    }
+
+    /**
+     * A FlyPatch selector that finds the given node by class and position (which survives Swarm's dynamic node IDs).
+     * Uses FlyPatch's node order (Swarm's fixed IDs, then dynamic IDs; patch-created nodes last) and adds (new)/(not new) only when it's needed to tell them apart.
+     */
+    selectorFor(id) {
+        let workflow = this.graph.workflow;
+        let className = workflow[id].class_type;
+        let created = new Set(this.mode == 'patched' && this.data ? (this.data.created || []) : []);
+        let isNew = created.has(id);
+        let sameClass = Object.keys(workflow).filter(n => workflow[n].class_type == className);
+        let mixed = sameClass.some(n => created.has(n) != isNew);
+        let candidates = sameClass.filter(n => !mixed || created.has(n) == isNew).sort((a, b) => this.compareIds(a, b));
+        let selector = this.classText(className);
+        if (mixed) {
+            selector += isNew ? '(new)' : '(not new)';
+        }
+        if (candidates.length > 1) {
+            let position = candidates.indexOf(id);
+            selector += position == 0 ? '[first]' : (position == candidates.length - 1 ? '[last]' : `[${position}]`);
+        }
+        return selector;
+    }
+
+    /** The '.member' text for an output of a node: its name when that's a plain identifier, otherwise its index. */
+    outputMember(id, index) {
+        let classes = this.getClasses() || {};
+        let info = classes[this.graph.workflow[id].class_type];
+        let name = info && info.o[index] ? info.o[index][0] : null;
+        return name && /^[A-Za-z_]\w*$/.test(name) ? name : `${index}`;
+    }
+
+    /** The Comfy type of a node's output, or null if unknown. */
+    outputType(id, index) {
+        let classes = this.getClasses() || {};
+        let info = classes[this.graph.workflow[id].class_type];
+        return info && info.o[index] ? info.o[index][1] : null;
     }
 
     /** HTML for a node the patch removed. */
@@ -524,6 +572,16 @@ class FlyPatchWorkflowView {
 
     /** Handles clicks: expand/collapse on the header, jump on links. */
     onClick(e) {
+        let wrench = e.target.closest('.flypatch-wf-wrench');
+        if (wrench) {
+            e.preventDefault();
+            e.stopPropagation();
+            let row = wrench.closest('.flypatch-wf-node');
+            if (this.onWrench && row) {
+                this.onWrench({ kind: wrench.dataset.kind, id: row.dataset.id, input: wrench.dataset.name, index: wrench.dataset.index == null ? null : parseInt(wrench.dataset.index) }, wrench);
+            }
+            return;
+        }
         let link = e.target.closest('.flypatch-wf-link');
         if (link) {
             e.preventDefault();

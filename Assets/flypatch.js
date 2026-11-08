@@ -56,6 +56,10 @@ class FlyPatchEditor {
                                 <span class="flypatch-wf-stats"></span>
                             </div>
                             <div class="flypatch-wf-scroll"></div>
+                            <div class="flypatch-wf-footer">
+                                <button class="basic-button flypatch-add-node-button" title="Search for a node class and insert a line that creates it">+ Add node</button>
+                                <span class="flypatch-wf-hint">Tip: the wrench on a node, input or output inserts a patch line for it at the cursor.</span>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -80,6 +84,28 @@ class FlyPatchEditor {
         this.highlight.wrap.appendChild(this.autocomplete.popup);
         this.codeKeys = new FlyPatchCodeKeys(this.textarea, () => this.autocomplete.isOpen());
         this.view = new FlyPatchWorkflowView(q('.flypatch-wf-scroll'), () => this.nodeClasses);
+        this.snippets = new FlyPatchSnippets(this);
+        this.menu = new FlyPatchMenu(this.modal);
+        this.picker = new FlyPatchNodePicker(this.modal, this.snippets);
+        this.view.onWrench = (target, button) => {
+            this.picker.close();
+            this.menu.show(button, this.snippets.actionsFor(target), code => this.insertSnippet(code));
+        };
+        q('.flypatch-add-node-button').addEventListener('click', e => {
+            this.menu.close();
+            if (this.picker.isOpen()) {
+                this.picker.close();
+                return;
+            }
+            this.picker.show(e.currentTarget, code => this.insertSnippet(code));
+        });
+        /** True once the user has placed the caret in the editor (otherwise snippets go at the end). */
+        this.caretKnown = false;
+        for (let eventName of ['mouseup', 'keyup']) {
+            this.textarea.addEventListener(eventName, () => {
+                this.caretKnown = true;
+            });
+        }
         this.textarea.addEventListener('scroll', () => {
             this.gutterInner.style.transform = `translateY(${-this.textarea.scrollTop}px)`;
         });
@@ -130,8 +156,54 @@ class FlyPatchEditor {
         this.runPreview();
     }
 
+    /**
+     * Inserts a code snippet as new line(s) at the cursor: after the cursor's line (or replacing it, if it's blank), matching its indentation
+     * (one level deeper after a line ending in ':'). Without a known cursor position, it goes at the end of the script.
+     */
+    insertSnippet(code) {
+        let ta = this.textarea;
+        let value = ta.value;
+        let pos = this.caretKnown ? ta.selectionEnd : value.length;
+        let lineStart = value.lastIndexOf('\n', pos - 1) + 1;
+        let lineEnd = value.indexOf('\n', pos);
+        if (lineEnd < 0) {
+            lineEnd = value.length;
+        }
+        let line = value.substring(lineStart, lineEnd);
+        let indent = line.match(/^[ \t]*/)[0];
+        if (line.replace(/#.*$/, '').trimEnd().endsWith(':')) {
+            indent += this.codeKeys.indent;
+        }
+        let body = code.split('\n').map(l => l.length > 0 ? indent + l : l).join('\n');
+        let insertAt;
+        let text;
+        if (line.trim().length == 0) {
+            ta.focus();
+            ta.setSelectionRange(lineStart, lineEnd);
+            insertAt = lineStart;
+            text = body;
+        }
+        else {
+            ta.focus();
+            ta.setSelectionRange(lineEnd, lineEnd);
+            insertAt = lineEnd;
+            text = '\n' + body;
+        }
+        this.codeKeys.insertText(text);
+        let end = insertAt + text.length;
+        ta.setSelectionRange(end, end);
+        this.caretKnown = true;
+        let lineNumber = value.substring(0, insertAt).split('\n').length + (text.startsWith('\n') ? 1 : 0);
+        let lineHeight = parseFloat(window.getComputedStyle(ta).lineHeight) || 19;
+        let wantedTop = (lineNumber - 1) * lineHeight;
+        if (wantedTop < ta.scrollTop || wantedTop > ta.scrollTop + ta.clientHeight - lineHeight * 3) {
+            ta.scrollTop = Math.max(0, wantedTop - ta.clientHeight / 3);
+        }
+    }
+
     /** Replaces the editor text. */
     setText(text) {
+        this.caretKnown = false;
         this.textarea.value = text;
         this.textarea.scrollTop = 0;
         this.textarea.scrollLeft = 0;
