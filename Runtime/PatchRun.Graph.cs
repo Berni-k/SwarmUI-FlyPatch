@@ -491,8 +491,15 @@ public partial class PatchRun
             throw new FlyPatchException($"save needs an IMAGE or LATENT output, got {type}");
         }
         int lastId = G.LastID;
+        // Always give the save node a fresh ID. Without an explicit ID, Swarm's CreateNode reuses any node with identical inputs,
+        // eg its own early save of the decoded image as "9", which its final save later overwrites, so the extra output would vanish.
+        string freshId = $"{G.LastID++}";
+        while (G.Workflow.ContainsKey(freshId))
+        {
+            freshId = $"{G.LastID++}";
+        }
         WGNodeData data = new(output.ToPath(), G, dataType, G.CurrentCompat());
-        string saveId = data.SaveOutput(G.CurrentVae, G.CurrentAudioVae, null);
+        string saveId = data.SaveOutput(G.CurrentVae, G.CurrentAudioVae, freshId);
         for (int i = lastId; i < G.LastID; i++)
         {
             string newId = $"{i}";
