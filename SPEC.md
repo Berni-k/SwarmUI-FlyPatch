@@ -1,6 +1,6 @@
 # FlyPatch Language Specification
 
-**Status:** Draft v0.1. Nothing is implemented yet, and anything here may change.
+**Status:** v0.1, implemented. Anything here may still change.
 
 FlyPatch is a SwarmUI extension. It lets the user write a short, human-readable script (a *patch*) in a generation parameter. The patch then modifies the ComfyUI workflow that Swarm generates for that generation, on the fly.
 
@@ -53,7 +53,11 @@ on image:
 - **Line continuation:** a statement continues across lines while a `{`, `[` or `(` is still open, so node literals can be written vertically.
 - **Identifiers:** `[A-Za-z_][A-Za-z0-9_]*`.
 - **Quoted identifiers:** class names and input names that aren't valid identifiers (very common in custom node packs) can be written as strings: `"Image Blend (WAS)" { ... }`, `set "CR Upscale Image"."rescale_factor" = 2`.
-- **Keywords:** `on`, `set`, `unset`, `reroute`, `splice`, `after`, `before`, `remove`, `bypass`, `save`, `if`, `elif`, `else`, `for`, `in`, `require`, `log`, `dump`, `fail`, `and`, `or`, `not`, `true`, `false`, `null`. Keywords are case-sensitive. A class with a keyword's name must be quoted.
+- **Keywords:** keywords are case-sensitive.
+  - Always reserved: `and`, `or`, `not`, `true`, `false`, `null`, `in`, `elif`, `else`.
+  - Keywords only at the start of a statement: `on`, `set`, `unset`, `reroute`, `splice`, `remove`, `bypass`, `save`, `if`, `for`, `require`, `log`, `dump`, `fail`.
+  - Contextual: `after`, `before`, `via`, `as`, `first`, `last`, plus the filter words `new`, `has`, `from` and `to`.
+  - A class whose name collides with one of these must be quoted.
 
 ### 3.1 Literals
 
@@ -107,7 +111,8 @@ ClassName { input: value, input2: value2 }
   2. Else if `X` is one of the node's **output names** (from `object_info.output_name`): that output (`loader.VAE`).
   3. Else if `X` is one of the node's **output types**: the first output of that type (`loader.CLIP`).
   4. Else if `X` is one of the node's **inputs**: the input's *current value*. That is a literal, or the link it holds, so `SwarmKSampler.model` evaluates to "whatever feeds the sampler's model input".
-  5. If `X` matches both an output and an input: error. Disambiguate with `node.out.X` or `node.in.X`.
+  5. Else, a case-insensitive match against output names, then output types (`decode.image`).
+  6. If `X` matches both an output (steps 2–3, exact case) and an input: error. Disambiguate with `node.out.X` or `node.in.X`. Because matching is case-sensitive first, `lora.model` means the input and `lora.MODEL` means the output.
 - **`node.X` in a target position** (after `set`/`unset`, after `splice before`) always means **input `X`**.
 
 ### 4.5 Patch-created nodes
@@ -126,10 +131,19 @@ dec   = VAEDecode[last]                                                 # binds 
 scale = $width / 1024                                                   # plain value
 ```
 
-- The right-hand side decides what the name holds: a **node** (from a node literal or a single-node selector), an **output reference** (`loader.VAE`, a slot), or a **plain value**.
-- Names are scoped to the hook block they're defined in, plus nested blocks. Top-level names are visible everywhere *after* their definition, but a name bound to a node in one hook block can't be used in another block that runs **earlier** in the generation (§6.3).
+- The right-hand side decides what the name holds:
+  - a **node**, from a node literal or a selector that matches exactly one node,
+  - an **output reference** (`loader.VAE`, a slot),
+  - a **plain value**.
+
+  If a selector matches several nodes, the name holds all of them, which works in bulk contexts (`set`, `for`, ...). If an optional selector matches nothing, the name is `null`.
+- Names are **global for the generation**. A name assigned in one hook block can be used by any block that runs **later** in the generation. Using it before the defining block has run fails with "unknown name or node class". The exceptions are:
+  - names assigned inside `on every_model`, which are local to each model load,
+  - `for` loop variables, which are local to the loop,
+  - `$in`/`$prev` inside `splice`.
 - Reassigning a name is allowed and simply rebinds it. Nodes the name used to refer to stay in the workflow.
 - A name can't shadow a slot (`@...`) or a built-in (`$...`), since those have sigils.
+- If a name has no variable, it is treated as a node class selector (`VAEDecode`).
 
 ### 5.2 Slot assignment
 
@@ -156,9 +170,17 @@ Hooks are what makes FlyPatch robust. Swarm builds its workflow in ordered **ste
 | `on final_image` | After all of Swarm's image processing; right before the final save. Also covers video output. | `@media @image @vae` | `@media @image` |
 | `on final` | After the save node exists; before Swarm's own post-cleanup. Graph-only: no slots. | (none) | (none) |
 | `on raw` | After **everything**, including Swarm's cleanup. The last word on the final JSON. | (none) | (none) |
-| `on priority(N)` | Escape hatch: run as a workflow step at numeric priority `N`. Slots behave as for the nearest named hook. | as nearest | as nearest |
 
-**Statements outside any `on` block** run as if they were in `on final`. Simple `set` tweaks therefore work without boilerplate.
+### 6.1.1 Top-level statements
+
+Statements outside any `on` block are handled in a **plan pass** that runs at the very start of each generation, before Swarm builds anything:
+
+- `on` blocks are scheduled into their hooks.
+- Top-level `if` conditions are decided here. The chosen branch is planned the same way. These conditions can use built-ins (`$model.compat`, `$param.x`, ...) but **not** nodes or slots, since the workflow doesn't exist yet. Testing the graph needs an `if` inside an `on` block.
+- `name = value`, `require`, `log` and `fail` run immediately if they don't touch the graph. Otherwise they are deferred to `on final`.
+- Everything else (`set`, `splice`, `reroute`, `for`, ...) is deferred to `on final`.
+
+Simple `set` tweaks therefore work without boilerplate. Deferred statements and explicit `on final` blocks run in source order.
 
 ### 6.2 Slot semantics
 
@@ -174,7 +196,8 @@ Hooks are what makes FlyPatch robust. Swarm builds its workflow in ordered **ste
 
 - A patch can have any number of `on` blocks, including the same hook more than once. They run in hook order. Equal hooks run in source order.
 - A name defined in an earlier-running hook can be used in a later-running one (it refers to the same node). Using a name before the hook that defines it has run is an error.
-- `on every_model` blocks run once per model load. Names defined inside them are local to that run.
+- `on every_model` blocks run once per distinct model load. Swarm caches loads, so loading the same model twice as the same type runs the block once. Names defined inside them are local to that run.
+- `on model` only affects the base model's `@model`/`@clip`/`@vae` trackers. If the refiner reuses the base model, Swarm reloads it from its loader cache **without** the patch. Use `on every_model` to patch it there too.
 
 ---
 
@@ -213,7 +236,7 @@ Every input anywhere in the graph that links to output `old` is changed to link 
 - inputs on nodes **upstream of `new`** (ancestors of `new`), which would otherwise create a cycle. This exception is what lets you build `new` from `old` and then reroute.
 - inputs on `new` itself.
 
-`old` and `new` are output references. If `old` has no consumers, the result is a warning, not an error.
+`old` and `new` are output references. Swarm's own trackers (current model, media, prompts, ...) that point at `old` are moved to `new` too, so later Swarm steps follow the reroute. If nothing uses `old`, the result is a warning, not an error.
 
 ### 7.4 `splice`
 
@@ -254,7 +277,7 @@ save @image                          # extra output image
 save big as "upscaled"               # with a label
 ```
 
-Adds an extra output using Swarm's own save mechanism, so the image shows up in the UI and history like any other output. Latents are decoded automatically. The label goes into the image metadata and the log. Video and audio outputs save with the matching Swarm save node.
+Adds an extra output using Swarm's own save mechanism, so the image shows up in the UI and history like any other output. Latents are decoded automatically with the current VAE. The label is only written to the server log, together with the save node's ID.
 
 ### 7.7 `if` / `elif` / `else`
 
@@ -309,7 +332,6 @@ fail "This patch needs a refiner model set"
 |---|---|
 | `$seed`, `$steps`, `$cfg`, `$width`, `$height` | The user's main parameter values (after Swarm's defaults and aspect handling). |
 | `$prompt`, `$negative` | Raw prompt text. |
-| `$batch_index` | Index of this image within the batch. |
 | `$model.name` | Main model name (`folder/file.safetensors`). |
 | `$model.class` | Swarm model class ID (`stable-diffusion-xl-v1-base`, `flux-1-dev`, ...). |
 | `$model.compat` | Swarm compat class ID (`stable-diffusion-xl-v1`, `flux-1`, ...). Better for "any Flux model" checks. |
@@ -378,7 +400,7 @@ If the winning tier has **one** match, that is the result. If it has **several**
 
 ### 10.4 Caching
 
-Candidate lists come from the cached `object_info`, which Swarm refreshes regularly. If a lookup fails against the cache, FlyPatch rescans that model folder on disk once before giving up, so a model added since the last refresh still resolves.
+Dropdown candidates come from the cached `object_info`, which can be stale if a model was added after the backend started. If a dropdown lookup fails and `folder:` was given, FlyPatch retries against the folder listing, which is read fresh from Swarm's model registry or from disk. So for models that might be new, write `model("x", folder: "loras")` even inside a node literal.
 
 ---
 
@@ -392,13 +414,16 @@ A selector finds **existing** nodes in the workflow.
 VAEDecode                    # exact class_type
 "Image Blend (WAS)"          # quoted class name
 VAEDecode|VAEDecodeTiled     # alternatives
-*Sampler*                    # glob on class_type
-#9                           # exact node ID (escape hatch; Swarm's fixed IDs are < 100)
+"*Sampler*"                  # glob on class_type (globs must be quoted)
+*                            # every node
+id(9)                        # exact node ID (escape hatch; Swarm's fixed IDs are < 100)
 ```
+
+A quoted string is a class pattern when it is followed by `{`, `.`, `(`, `[`, `?` or `|`, or when it appears where nodes are expected (`set`, `remove`, `for ... in`, `exists(...)`, ...). Anywhere else it is a plain string.
 
 ### 11.2 Filters `( ... )`
 
-Filters narrow the match. Several filters are combined with `and`. `or` and `not` work too.
+Filters narrow the match. Several filters, written either as `X(a)(b)` or `X(a, b)`, are combined with `and`. `or` and `not` work too.
 
 ```
 CLIPTextEncode(text ~ "cat")              # input-value test
@@ -415,7 +440,10 @@ Inside a filter, a bare input name is that input's current value. If the input h
 ### 11.3 Index
 
 ```
-SwarmKSampler[first]   SwarmKSampler[last]   SwarmKSampler[0]   SwarmKSampler[-1]
+SwarmKSampler[first]
+SwarmKSampler[last]
+SwarmKSampler[0]
+SwarmKSampler[-1]
 ```
 
 Node order is **creation order**: Swarm's fixed IDs (< 100) first, in numeric order, then dynamic IDs in numeric order, then patch-created nodes. This matches the order in which Swarm built the graph, so `[first]` is normally the base sampler and `[last]` the final one.
@@ -427,7 +455,7 @@ Node order is **creation order**: Swarm's fixed IDs (< 100) first, in numeric or
 
 ### 11.5 Optional `?`
 
-Appending `?` to a selector (`VAEDecodeTiled?`, `SwarmKSampler[1]?`) turns "no match" from an error into a no-op for bulk contexts, or into `null` for single contexts.
+Appending `?` to a selector (`VAEDecodeTiled?`, `SwarmKSampler[1]?`) turns "no match" from an error into a no-op for bulk contexts, or into `null` for single contexts. The `?` must follow directly, with no space.
 
 ---
 
@@ -436,18 +464,20 @@ Appending `?` to a selector (`VAEDecodeTiled?`, `SwarmKSampler[1]?`) turns "no m
 - **Parse errors** are reported before generation starts: `FlyPatch line 12, col 9: expected ':' after 'on model'`.
 - **Runtime errors** throw a Swarm user error (`SwarmUserErrorException`). The generation stops and the UI shows the message with the line number and source text.
 - **Warnings** go to the server log at warning level and never stop a generation. Examples: rounding a float into an `INT`, a reroute with no consumers, a literal list that looks like a link.
-- After the patch finishes, FlyPatch **validates the graph**:
-  - every link points to an existing node and a valid output index,
-  - required inputs are present,
-  - there are no cycles.
+- After the `on raw` hook, FlyPatch **validates the graph**, if the patch changed anything:
+  - links on nodes the patch created or modified point to existing nodes and valid output indexes,
+  - nothing links to a node the patch removed,
+  - nodes the patch created or modified have all their required inputs,
+  - there are no cycles anywhere.
 
-  Problems are reported as errors that name the patch line which created or modified the offending node, when known.
+  Swarm's untouched nodes aren't re-checked. Problems are reported as errors that name the patch line which created, modified or removed the offending node.
+- **No node info:** if no local ComfyUI backend has reported its `object_info` (for example, only remote backends are in use), FlyPatch can't check class, input or output names. Named outputs then need indexes (`.0`), and `model()` needs `folder:`.
 
 ---
 
 ## 13. Integration with Swarm
 
-- **Parameter:** `FlyPatch Script` is a multiline text parameter in a `FlyPatch` group. It is advanced and toggleable. It is saved in presets and image metadata like any other parameter.
+- **Parameter:** `FlyPatch Script` is a multiline text parameter in an advanced, toggleable `FlyPatch` group. It is saved in presets and image metadata like any other parameter. Using it needs the `comfy_dynamic_custom_workflows` permission (power users by default), the same one that dynamic custom workflows need, since a patch can add any node.
 - **Scope:** only generations built by Swarm's **workflow generator**. Workflows run from the Comfy Workflow tab bypass the generator and are not patched. This is stated in the parameter's description.
 - **Execution:** the script is parsed once per distinct text, and the AST is cached by hash. Each hook used registers as a workflow generator step (or a model-gen step, for `every_model`) at the priorities in §15. A step does nothing when the script is empty or doesn't use that hook.
 - **Object info:** class, input, output and model data comes from Swarm's cached ComfyUI `object_info`, merged across all running Comfy backends.
@@ -546,6 +576,7 @@ Hook priorities against Swarm's current step list (`WorkflowGeneratorSteps.cs`).
 
 | Hook | Mechanism | Priority |
 |---|---|---|
+| (plan pass) | `AddStep` | `-16` (before anything else) |
 | `on model` | `AddStep` | `-14.5` (after main model loader `-15`, before base image `-9`) |
 | `on every_model` | `AddModelGenStep` | `-2.5` (after Swarm's model-gen steps, last at `-3`); works on `g.LoadingModel/LoadingClip/LoadingVAE` |
 | `on pre_sample` | `AddStep` | `-5.5` (after SAM2 masking `-5.7`, before sampler `-5`) |

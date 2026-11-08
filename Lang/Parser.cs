@@ -1,0 +1,875 @@
+using FlyPatch.Runtime;
+
+namespace FlyPatch.Lang;
+
+/// <summary>Recursive-descent parser that turns FlyPatch tokens into a <see cref="Script"/>.</summary>
+public class Parser
+{
+    /// <summary>Hook names as written after 'on'.</summary>
+    public static readonly Dictionary<string, HookKind> HookNames = new()
+    {
+        ["model"] = HookKind.Model,
+        ["every_model"] = HookKind.EveryModel,
+        ["pre_sample"] = HookKind.PreSample,
+        ["post_sample"] = HookKind.PostSample,
+        ["pre_decode"] = HookKind.PreDecode,
+        ["image"] = HookKind.Image,
+        ["final_image"] = HookKind.FinalImage,
+        ["final"] = HookKind.Final,
+        ["raw"] = HookKind.Raw
+    };
+
+    /// <summary>Built-in function names (an identifier followed by '(' is a call rather than a selector filter).</summary>
+    public static readonly HashSet<string> Functions = ["min", "max", "round", "floor", "ceil", "abs", "int", "float", "str", "lower", "upper", "exists", "count", "model", "has_model", "has_node"];
+
+    /// <summary>Words that can never be variable names or bare class names.</summary>
+    public static readonly HashSet<string> Reserved = ["and", "or", "not", "true", "false", "null", "in", "elif", "else"];
+
+    /// <summary>Tokens being parsed.</summary>
+    public List<Token> Tokens;
+
+    /// <summary>Current token index.</summary>
+    public int Index = 0;
+
+    /// <summary>True while parsing inside a selector filter, enabling 'from', 'to', 'has' and 'new'.</summary>
+    public bool InFilter = false;
+
+    /// <summary>Parses the given source into a script.</summary>
+    public static Script ParseSource(string source)
+    {
+        Lexer lexer = new(source);
+        Parser parser = new() { Tokens = lexer.Lex() };
+        Script script = new() { SourceLines = lexer.Source.Split('\n') };
+        script.Statements = parser.ParseStatements(false);
+        return script;
+    }
+
+    #region Token helpers
+
+    /// <summary>The current token.</summary>
+    public Token Peek => Tokens[Index];
+
+    /// <summary>The token after the current one (or EOF).</summary>
+    public Token PeekNext => Tokens[Math.Min(Index + 1, Tokens.Count - 1)];
+
+    /// <summary>Consumes and returns the current token.</summary>
+    public Token Next()
+    {
+        Token tok = Tokens[Index];
+        if (Index < Tokens.Count - 1)
+        {
+            Index++;
+        }
+        return tok;
+    }
+
+    /// <summary>Throws a parse error at the given token.</summary>
+    public static FlyPatchException Error(Token tok, string message)
+    {
+        return new FlyPatchException(message, tok.Line, tok.Col);
+    }
+
+    /// <summary>Consumes the given operator, or throws.</summary>
+    public Token ExpectOp(string op, string context)
+    {
+        if (!Peek.IsOp(op))
+        {
+            throw Error(Peek, $"expected '{op}' {context}, got {Peek.Describe()}");
+        }
+        return Next();
+    }
+
+    /// <summary>Consumes an identifier or string (for names that may need quoting), or throws.</summary>
+    public string ExpectName(string what)
+    {
+        if (Peek.Type == TokenType.Ident || Peek.Type == TokenType.String)
+        {
+            return Next().Text;
+        }
+        throw Error(Peek, $"expected {what}, got {Peek.Describe()}");
+    }
+
+    /// <summary>Consumes the end of a statement.</summary>
+    public void ExpectStatementEnd()
+    {
+        if (Peek.Type == TokenType.Newline)
+        {
+            Next();
+            return;
+        }
+        if (Peek.Type == TokenType.EOF || Peek.Type == TokenType.Dedent)
+        {
+            return;
+        }
+        throw Error(Peek, $"unexpected {Peek.Describe()} (expected end of line)");
+    }
+
+    #endregion
+
+    #region Statements
+
+    /// <summary>Parses statements until the end of the current block (or the script).</summary>
+    public List<Stmt> ParseStatements(bool inBlock)
+    {
+        List<Stmt> result = [];
+        while (true)
+        {
+            Token tok = Peek;
+            if (tok.Type == TokenType.EOF)
+            {
+                if (inBlock)
+                {
+                    return result;
+                }
+                return result;
+            }
+            if (tok.Type == TokenType.Dedent)
+            {
+                if (!inBlock)
+                {
+                    throw Error(tok, "unexpected dedent");
+                }
+                Next();
+                return result;
+            }
+            if (tok.Type == TokenType.Newline)
+            {
+                Next();
+                continue;
+            }
+            if (tok.Type == TokenType.Indent)
+            {
+                throw Error(tok, "unexpected indentation (only lines ending in ':' open a block)");
+            }
+            result.Add(ParseStatement());
+        }
+    }
+
+    /// <summary>Parses a ':' followed by an indented block.</summary>
+    public List<Stmt> ParseBlock(string context)
+    {
+        ExpectOp(":", $"after {context}");
+        if (Peek.Type != TokenType.Newline)
+        {
+            throw Error(Peek, $"expected a new line after '{context}:' (blocks go on the following indented lines)");
+        }
+        Next();
+        if (Peek.Type != TokenType.Indent)
+        {
+            throw Error(Peek, $"expected an indented block after '{context}:'");
+        }
+        Next();
+        return ParseStatements(true);
+    }
+
+    /// <summary>Parses one statement.</summary>
+    public Stmt ParseStatement()
+    {
+        Token tok = Peek;
+        int line = tok.Line;
+        if (tok.Type == TokenType.At && PeekNext.IsOp("="))
+        {
+            Next();
+            Next();
+            Expr value = ParseExpr();
+            ExpectStatementEnd();
+            return new SlotAssignStmt() { Line = line, Slot = tok.Text, Value = value };
+        }
+        if (tok.Type == TokenType.Ident && PeekNext.IsOp("="))
+        {
+            if (Reserved.Contains(tok.Text))
+            {
+                throw Error(tok, $"'{tok.Text}' is a reserved word and can't be used as a name");
+            }
+            Next();
+            Next();
+            Expr value = ParseExpr();
+            ExpectStatementEnd();
+            return new AssignStmt() { Line = line, Name = tok.Text, Value = value };
+        }
+        if (tok.Type == TokenType.Ident)
+        {
+            switch (tok.Text)
+            {
+                case "on":
+                    return ParseOn();
+                case "set":
+                    return ParseSet();
+                case "unset":
+                    {
+                        Next();
+                        MemberExpr target = ParseInputTarget("unset");
+                        ExpectStatementEnd();
+                        return new UnsetStmt() { Line = line, Target = target.Target, Input = target.Member };
+                    }
+                case "reroute":
+                    {
+                        Next();
+                        Expr from = ParseExpr();
+                        ExpectOp("->", "in 'reroute old -> new'");
+                        Expr to = ParseExpr();
+                        ExpectStatementEnd();
+                        return new RerouteStmt() { Line = line, From = from, To = to };
+                    }
+                case "splice":
+                    return ParseSplice();
+                case "remove":
+                    {
+                        Next();
+                        Expr target = ParseExpr();
+                        ExpectStatementEnd();
+                        return new RemoveStmt() { Line = line, Target = target };
+                    }
+                case "bypass":
+                    {
+                        Next();
+                        Expr target = ParseExpr();
+                        string via = null;
+                        if (Peek.IsIdent("via"))
+                        {
+                            Next();
+                            via = ExpectName("an input name after 'via'");
+                        }
+                        ExpectStatementEnd();
+                        return new BypassStmt() { Line = line, Target = target, Via = via };
+                    }
+                case "save":
+                    {
+                        Next();
+                        Expr value = ParseExpr();
+                        Expr label = null;
+                        if (Peek.IsIdent("as"))
+                        {
+                            Next();
+                            label = ParseExpr();
+                        }
+                        ExpectStatementEnd();
+                        return new SaveStmt() { Line = line, Value = value, Label = label };
+                    }
+                case "if":
+                    return ParseIf();
+                case "elif":
+                case "else":
+                    throw Error(tok, $"'{tok.Text}' without a matching 'if'");
+                case "for":
+                    {
+                        Next();
+                        if (Peek.Type != TokenType.Ident || Reserved.Contains(Peek.Text))
+                        {
+                            throw Error(Peek, "expected a loop variable name after 'for'");
+                        }
+                        string var = Next().Text;
+                        if (!Peek.IsIdent("in"))
+                        {
+                            throw Error(Peek, "expected 'in' in 'for name in Selector:'");
+                        }
+                        Next();
+                        Expr source = ParseExpr();
+                        List<Stmt> body = ParseBlock("for");
+                        return new ForStmt() { Line = line, Var = var, Source = source, Body = body };
+                    }
+                case "require":
+                    {
+                        Next();
+                        RequireStmt req = new() { Line = line };
+                        if (Peek.IsIdent("node") && PeekNext.Type == TokenType.String)
+                        {
+                            Next();
+                            req.Nodes = true;
+                        }
+                        req.Items.Add(ParseExpr());
+                        while (Peek.IsOp(","))
+                        {
+                            Next();
+                            req.Items.Add(ParseExpr());
+                        }
+                        ExpectStatementEnd();
+                        return req;
+                    }
+                case "log":
+                    {
+                        Next();
+                        Expr msg = ParseExpr();
+                        ExpectStatementEnd();
+                        return new LogStmt() { Line = line, Message = msg };
+                    }
+                case "fail":
+                    {
+                        Next();
+                        Expr msg = ParseExpr();
+                        ExpectStatementEnd();
+                        return new FailStmt() { Line = line, Message = msg };
+                    }
+                case "dump":
+                    {
+                        Next();
+                        Expr target = null;
+                        if (Peek.Type != TokenType.Newline && Peek.Type != TokenType.EOF && Peek.Type != TokenType.Dedent)
+                        {
+                            target = ParseExpr();
+                        }
+                        ExpectStatementEnd();
+                        return new DumpStmt() { Line = line, Target = target };
+                    }
+            }
+        }
+        Expr expr = ParseExpr();
+        ExpectStatementEnd();
+        return new ExprStmt() { Line = line, Value = expr };
+    }
+
+    /// <summary>Parses 'on hook:'.</summary>
+    public Stmt ParseOn()
+    {
+        Token onTok = Next();
+        Token hookTok = Peek;
+        if (hookTok.Type != TokenType.Ident || !HookNames.TryGetValue(hookTok.Text, out HookKind hook))
+        {
+            throw Error(hookTok, $"unknown hook {hookTok.Describe()}; valid hooks are: {string.Join(", ", HookNames.Keys)}");
+        }
+        Next();
+        List<Stmt> body = ParseBlock($"on {hookTok.Text}");
+        return new OnStmt() { Line = onTok.Line, Hook = hook, Body = body };
+    }
+
+    /// <summary>Parses 'set X.y = v' or 'set X { y: v }'.</summary>
+    public Stmt ParseSet()
+    {
+        Token setTok = Next();
+        Expr target = ParsePostfix(false);
+        if (Peek.IsOp("{"))
+        {
+            List<FieldAssign> fields = ParseFieldList();
+            ExpectStatementEnd();
+            return new SetStmt() { Line = setTok.Line, Target = target, Fields = fields };
+        }
+        if (target is not MemberExpr member || member.Mode == MemberMode.Out || member.IsIndex)
+        {
+            throw Error(Peek, "expected 'set Node.input = value' or 'set Node { input: value }'");
+        }
+        Token eq = ExpectOp("=", "in 'set Node.input = value'");
+        Expr value = ParseExpr();
+        ExpectStatementEnd();
+        return new SetStmt() { Line = setTok.Line, Target = member.Target, Fields = [new FieldAssign() { Name = member.Member, Value = value, Line = eq.Line }] };
+    }
+
+    /// <summary>Parses a 'Node.input' target, as used by unset and splice-before.</summary>
+    public MemberExpr ParseInputTarget(string context)
+    {
+        Token start = Peek;
+        Expr target = ParsePostfix(false);
+        if (target is not MemberExpr member || member.Mode == MemberMode.Out || member.IsIndex)
+        {
+            throw Error(start, $"expected 'Node.input' after '{context}'");
+        }
+        return member;
+    }
+
+    /// <summary>Parses 'splice after X:' or 'splice before X.input:'.</summary>
+    public Stmt ParseSplice()
+    {
+        Token spliceTok = Next();
+        SpliceStmt result = new() { Line = spliceTok.Line };
+        if (Peek.IsIdent("after"))
+        {
+            Next();
+            result.After = true;
+            result.Target = ParseExpr();
+        }
+        else if (Peek.IsIdent("before"))
+        {
+            Next();
+            MemberExpr member = ParseInputTarget("splice before");
+            result.Target = member.Target;
+            result.Input = member.Member;
+        }
+        else
+        {
+            throw Error(Peek, "expected 'after' or 'before' after 'splice'");
+        }
+        result.Body = ParseBlock("splice");
+        foreach (Stmt stmt in result.Body)
+        {
+            if (stmt is not AssignStmt && stmt is not ExprStmt)
+            {
+                throw new FlyPatchException("splice blocks may only contain node lines ('Class { ... }' or 'name = Class { ... }')", stmt.Line, 0);
+            }
+        }
+        return result;
+    }
+
+    /// <summary>Parses an if/elif/else chain.</summary>
+    public Stmt ParseIf()
+    {
+        Token ifTok = Next();
+        IfStmt result = new() { Line = ifTok.Line };
+        Expr cond = ParseExpr();
+        result.Branches.Add(new IfBranch() { Condition = cond, Body = ParseBlock("if") });
+        while (true)
+        {
+            if (Peek.IsIdent("elif"))
+            {
+                Next();
+                Expr elifCond = ParseExpr();
+                result.Branches.Add(new IfBranch() { Condition = elifCond, Body = ParseBlock("elif") });
+                continue;
+            }
+            if (Peek.IsIdent("else"))
+            {
+                Next();
+                result.Else = ParseBlock("else");
+            }
+            break;
+        }
+        return result;
+    }
+
+    #endregion
+
+    #region Expressions
+
+    /// <summary>Parses a full expression.</summary>
+    public Expr ParseExpr()
+    {
+        return ParseOr();
+    }
+
+    /// <summary>Parses 'or'.</summary>
+    public Expr ParseOr()
+    {
+        Expr left = ParseAnd();
+        while (Peek.IsIdent("or"))
+        {
+            Token op = Next();
+            Expr right = ParseAnd();
+            left = new BinaryExpr() { Op = "or", Left = left, Right = right, Line = op.Line, Col = op.Col };
+        }
+        return left;
+    }
+
+    /// <summary>Parses 'and'.</summary>
+    public Expr ParseAnd()
+    {
+        Expr left = ParseNot();
+        while (Peek.IsIdent("and"))
+        {
+            Token op = Next();
+            Expr right = ParseNot();
+            left = new BinaryExpr() { Op = "and", Left = left, Right = right, Line = op.Line, Col = op.Col };
+        }
+        return left;
+    }
+
+    /// <summary>Parses 'not'.</summary>
+    public Expr ParseNot()
+    {
+        if (Peek.IsIdent("not"))
+        {
+            Token op = Next();
+            Expr operand = ParseNot();
+            return new UnaryExpr() { Op = "not", Operand = operand, Line = op.Line, Col = op.Col };
+        }
+        return ParseComparison();
+    }
+
+    /// <summary>Comparison operators.</summary>
+    public static readonly HashSet<string> ComparisonOps = ["==", "!=", "<", "<=", ">", ">=", "~", "~="];
+
+    /// <summary>Parses a (non-chained) comparison.</summary>
+    public Expr ParseComparison()
+    {
+        Expr left = ParseAdditive();
+        if (Peek.Type == TokenType.Op && ComparisonOps.Contains(Peek.Text))
+        {
+            Token op = Next();
+            Expr right = ParseAdditive();
+            return new BinaryExpr() { Op = op.Text, Left = left, Right = right, Line = op.Line, Col = op.Col };
+        }
+        return left;
+    }
+
+    /// <summary>Parses '+' and '-'.</summary>
+    public Expr ParseAdditive()
+    {
+        Expr left = ParseMultiplicative();
+        while (Peek.IsOp("+") || Peek.IsOp("-"))
+        {
+            Token op = Next();
+            Expr right = ParseMultiplicative();
+            left = new BinaryExpr() { Op = op.Text, Left = left, Right = right, Line = op.Line, Col = op.Col };
+        }
+        return left;
+    }
+
+    /// <summary>Parses '*', '/', '//' and '%'.</summary>
+    public Expr ParseMultiplicative()
+    {
+        Expr left = ParseUnary();
+        while (Peek.IsOp("*") || Peek.IsOp("/") || Peek.IsOp("//") || Peek.IsOp("%"))
+        {
+            Token op = Next();
+            Expr right = ParseUnary();
+            left = new BinaryExpr() { Op = op.Text, Left = left, Right = right, Line = op.Line, Col = op.Col };
+        }
+        return left;
+    }
+
+    /// <summary>Parses unary minus.</summary>
+    public Expr ParseUnary()
+    {
+        if (Peek.IsOp("-"))
+        {
+            Token op = Next();
+            Expr operand = ParseUnary();
+            if (operand is LiteralExpr lit && lit.Value.Kind == ValueKind.Int)
+            {
+                return new LiteralExpr() { Value = FlyValue.FromInt(-lit.Value.IntValue), Line = op.Line, Col = op.Col };
+            }
+            if (operand is LiteralExpr flit && flit.Value.Kind == ValueKind.Float)
+            {
+                return new LiteralExpr() { Value = FlyValue.FromFloat(-flit.Value.FloatValue), Line = op.Line, Col = op.Col };
+            }
+            return new UnaryExpr() { Op = "-", Operand = operand, Line = op.Line, Col = op.Col };
+        }
+        return ParsePostfix(true);
+    }
+
+    /// <summary>Parses a primary expression followed by any '.member' accesses.</summary>
+    public Expr ParsePostfix(bool allowNodeLiteral)
+    {
+        Expr expr = ParsePrimary(allowNodeLiteral);
+        while (Peek.IsOp("."))
+        {
+            Token dot = Next();
+            MemberMode mode = MemberMode.Auto;
+            if ((Peek.IsIdent("out") || Peek.IsIdent("in")) && PeekNext.IsOp("."))
+            {
+                mode = Peek.Text == "out" ? MemberMode.Out : MemberMode.In;
+                Next();
+                Next();
+            }
+            Token member = Peek;
+            if (member.Type == TokenType.Int)
+            {
+                Next();
+                expr = new MemberExpr() { Target = expr, Member = member.Text, IsIndex = true, Mode = mode, Line = dot.Line, Col = dot.Col };
+            }
+            else if (member.Type == TokenType.Ident || member.Type == TokenType.String)
+            {
+                Next();
+                expr = new MemberExpr() { Target = expr, Member = member.Text, Mode = mode, Line = dot.Line, Col = dot.Col };
+            }
+            else
+            {
+                throw Error(member, $"expected a name or output index after '.', got {member.Describe()}");
+            }
+        }
+        return expr;
+    }
+
+    /// <summary>Parses a primary expression.</summary>
+    public Expr ParsePrimary(bool allowNodeLiteral)
+    {
+        Token tok = Peek;
+        switch (tok.Type)
+        {
+            case TokenType.Int:
+                Next();
+                return new LiteralExpr() { Value = FlyValue.FromInt(tok.IntValue), Line = tok.Line, Col = tok.Col };
+            case TokenType.Float:
+                Next();
+                return new LiteralExpr() { Value = FlyValue.FromFloat(tok.FloatValue), Line = tok.Line, Col = tok.Col };
+            case TokenType.Dollar:
+                Next();
+                return new BuiltinExpr() { Name = tok.Text, Line = tok.Line, Col = tok.Col };
+            case TokenType.At:
+                Next();
+                return new SlotExpr() { Name = tok.Text, Line = tok.Line, Col = tok.Col };
+            case TokenType.String:
+                {
+                    Next();
+                    if (allowNodeLiteral && Peek.IsOp("{"))
+                    {
+                        return ParseNodeLiteral(tok, tok.Text);
+                    }
+                    if (Peek.IsOp(".") || (!Peek.SpaceBefore && (Peek.IsOp("(") || Peek.IsOp("[") || Peek.IsOp("?"))) || Peek.IsOp("|"))
+                    {
+                        SelectorExpr sel = new() { Classes = [tok.Text], Line = tok.Line, Col = tok.Col };
+                        ParseSelectorSuffixes(sel);
+                        return sel;
+                    }
+                    return new LiteralExpr() { Value = FlyValue.FromString(tok.Text), Line = tok.Line, Col = tok.Col };
+                }
+            case TokenType.Op:
+                if (tok.Text == "(")
+                {
+                    Next();
+                    Expr inner = ParseExpr();
+                    ExpectOp(")", "to close '('");
+                    return inner;
+                }
+                if (tok.Text == "[")
+                {
+                    Next();
+                    ListExpr list = new() { Line = tok.Line, Col = tok.Col };
+                    while (!Peek.IsOp("]"))
+                    {
+                        list.Items.Add(ParseExpr());
+                        if (!Peek.IsOp(","))
+                        {
+                            break;
+                        }
+                        Next();
+                    }
+                    ExpectOp("]", "to close the list");
+                    return list;
+                }
+                if (tok.Text == "*")
+                {
+                    Next();
+                    SelectorExpr sel = new() { Classes = ["*"], Line = tok.Line, Col = tok.Col };
+                    ParseSelectorSuffixes(sel);
+                    return sel;
+                }
+                break;
+            case TokenType.Ident:
+                return ParseIdentPrimary(allowNodeLiteral);
+        }
+        throw Error(tok, $"expected a value, got {tok.Describe()}");
+    }
+
+    /// <summary>Parses a primary that starts with an identifier.</summary>
+    public Expr ParseIdentPrimary(bool allowNodeLiteral)
+    {
+        Token tok = Next();
+        string name = tok.Text;
+        switch (name)
+        {
+            case "true":
+                return new LiteralExpr() { Value = FlyValue.True, Line = tok.Line, Col = tok.Col };
+            case "false":
+                return new LiteralExpr() { Value = FlyValue.False, Line = tok.Line, Col = tok.Col };
+            case "null":
+                return new LiteralExpr() { Value = FlyValue.Null, Line = tok.Line, Col = tok.Col };
+        }
+        if (InFilter)
+        {
+            if (name == "new")
+            {
+                return new NewFilterExpr() { Line = tok.Line, Col = tok.Col };
+            }
+            if (name == "has")
+            {
+                string input = ExpectName("an input name after 'has'");
+                return new HasFilterExpr() { Input = input, Line = tok.Line, Col = tok.Col };
+            }
+            if (name == "from" || name == "to")
+            {
+                bool oldFilter = InFilter;
+                InFilter = false;
+                Expr sel = ParsePostfix(false);
+                InFilter = oldFilter;
+                return name == "from" ? new FromFilterExpr() { Source = sel, Line = tok.Line, Col = tok.Col } : new ToFilterExpr() { Dest = sel, Line = tok.Line, Col = tok.Col };
+            }
+        }
+        if (Reserved.Contains(name))
+        {
+            throw Error(tok, $"unexpected '{name}'");
+        }
+        if (name == "id" && Peek.IsOp("(") && !Peek.SpaceBefore)
+        {
+            Next();
+            Token idTok = Next();
+            if (idTok.Type != TokenType.Int && idTok.Type != TokenType.String)
+            {
+                throw Error(idTok, "expected a node ID inside 'id(...)'");
+            }
+            ExpectOp(")", "to close 'id('");
+            SelectorExpr sel = new() { NodeId = idTok.Text, Line = tok.Line, Col = tok.Col };
+            ParseSelectorSuffixes(sel);
+            return sel;
+        }
+        if (Functions.Contains(name) && Peek.IsOp("("))
+        {
+            return ParseCall(tok);
+        }
+        if (allowNodeLiteral && Peek.IsOp("{"))
+        {
+            return ParseNodeLiteral(tok, name);
+        }
+        if (Peek.IsOp("|") || Peek.IsOp("(") || Peek.IsOp("[") || (Peek.IsOp("?") && !Peek.SpaceBefore))
+        {
+            SelectorExpr sel = new() { Classes = [name], Line = tok.Line, Col = tok.Col };
+            ParseSelectorSuffixes(sel);
+            return sel;
+        }
+        return new NameExpr() { Name = name, Line = tok.Line, Col = tok.Col };
+    }
+
+    /// <summary>Parses alternatives, filters, index and optional marker after a selector's first class pattern.</summary>
+    public void ParseSelectorSuffixes(SelectorExpr sel)
+    {
+        while (Peek.IsOp("|"))
+        {
+            if (sel.NodeId is not null)
+            {
+                throw Error(Peek, "'|' alternatives can't be combined with id(...)");
+            }
+            Next();
+            if (Peek.IsOp("*"))
+            {
+                Next();
+                sel.Classes.Add("*");
+                continue;
+            }
+            sel.Classes.Add(ExpectName("a node class after '|'"));
+        }
+        while (Peek.IsOp("("))
+        {
+            Next();
+            bool oldFilter = InFilter;
+            InFilter = true;
+            sel.Filters.Add(ParseExpr());
+            while (Peek.IsOp(","))
+            {
+                Next();
+                sel.Filters.Add(ParseExpr());
+            }
+            InFilter = oldFilter;
+            ExpectOp(")", "to close the selector filter");
+        }
+        if (Peek.IsOp("["))
+        {
+            Next();
+            if (Peek.IsIdent("first"))
+            {
+                Next();
+                sel.Index = IndexKind.First;
+            }
+            else if (Peek.IsIdent("last"))
+            {
+                Next();
+                sel.Index = IndexKind.Last;
+            }
+            else
+            {
+                bool oldFilter = InFilter;
+                InFilter = false;
+                sel.Index = IndexKind.Expr;
+                sel.IndexExpr = ParseExpr();
+                InFilter = oldFilter;
+            }
+            ExpectOp("]", "to close the selector index");
+        }
+        if (Peek.IsOp("?"))
+        {
+            Next();
+            sel.Optional = true;
+        }
+    }
+
+    /// <summary>Parses '{ input: value, ... }'.</summary>
+    public List<FieldAssign> ParseFieldList()
+    {
+        ExpectOp("{", "to start the input list");
+        bool oldFilter = InFilter;
+        InFilter = false;
+        List<FieldAssign> fields = [];
+        HashSet<string> seen = [];
+        while (!Peek.IsOp("}"))
+        {
+            Token nameTok = Peek;
+            string fieldName = ExpectName("an input name");
+            if (!seen.Add(fieldName))
+            {
+                throw Error(nameTok, $"input '{fieldName}' is given twice");
+            }
+            ExpectOp(":", $"after input name '{fieldName}'");
+            Expr value = ParseExpr();
+            fields.Add(new FieldAssign() { Name = fieldName, Value = value, Line = nameTok.Line });
+            if (Peek.IsOp(","))
+            {
+                Next();
+            }
+        }
+        ExpectOp("}", "to close the input list");
+        InFilter = oldFilter;
+        return fields;
+    }
+
+    /// <summary>Parses a node literal after its class name.</summary>
+    public Expr ParseNodeLiteral(Token classTok, string className)
+    {
+        NodeLiteralExpr result = new() { ClassName = className, Line = classTok.Line, Col = classTok.Col };
+        result.Fields = ParseFieldList();
+        return result;
+    }
+
+    /// <summary>Parses a function call after its name.</summary>
+    public Expr ParseCall(Token nameTok)
+    {
+        ExpectOp("(", "to start the argument list");
+        bool oldFilter = InFilter;
+        InFilter = false;
+        CallExpr call = new() { Function = nameTok.Text, Line = nameTok.Line, Col = nameTok.Col };
+        while (!Peek.IsOp(")"))
+        {
+            if (Peek.Type == TokenType.Ident && PeekNext.IsOp(":"))
+            {
+                string argName = Next().Text;
+                Next();
+                call.Named[argName] = ParseExpr();
+            }
+            else
+            {
+                if (call.Named.Count > 0)
+                {
+                    throw Error(Peek, "positional arguments must come before named arguments");
+                }
+                call.Args.Add(ParseExpr());
+            }
+            if (!Peek.IsOp(","))
+            {
+                break;
+            }
+            Next();
+        }
+        ExpectOp(")", "to close the argument list");
+        InFilter = oldFilter;
+        return call;
+    }
+
+    #endregion
+}
+
+/// <summary>Caches parsed scripts by their source text.</summary>
+public static class ScriptCache
+{
+    /// <summary>Cached parse results: either a script or the parse error.</summary>
+    public static ConcurrentDictionary<string, (Script, FlyPatchException)> Cache = new();
+
+    /// <summary>Gets the parsed script for the given text, throwing a user error if it doesn't parse.</summary>
+    public static Script Get(string text)
+    {
+        if (Cache.Count > 128)
+        {
+            Cache.Clear();
+        }
+        (Script script, FlyPatchException error) = Cache.GetOrAdd(text, t =>
+        {
+            try
+            {
+                return (Parser.ParseSource(t), null);
+            }
+            catch (FlyPatchException ex)
+            {
+                return (null, ex);
+            }
+        });
+        if (error is not null)
+        {
+            throw new SwarmUI.Utils.SwarmUserErrorException(error.Format(text.Replace("\r\n", "\n").Split('\n')));
+        }
+        return script;
+    }
+}

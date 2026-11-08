@@ -1,0 +1,585 @@
+using FlyPatch.Lang;
+using Newtonsoft.Json.Linq;
+using SwarmUI.Builtin_ComfyUIBackend;
+using SwarmUI.Utils;
+
+namespace FlyPatch.Runtime;
+
+/// <summary>Hook timing information.</summary>
+public static class HookInfo
+{
+    /// <summary>Workflow generator step priority for each hook that runs as a normal step. See SPEC.md section 15.</summary>
+    public static readonly List<(HookKind, double)> StepPriorities =
+    [
+        (HookKind.Model, -14.5),
+        (HookKind.PreSample, -5.5),
+        (HookKind.PostSample, -4.9),
+        (HookKind.PreDecode, 0.5),
+        (HookKind.Image, 1.5),
+        (HookKind.FinalImage, 99),
+        (HookKind.Final, 150),
+        (HookKind.Raw, 10000)
+    ];
+
+    /// <summary>Model-gen step priority for 'on every_model' (after Swarm's own model-gen steps, which end at -3).</summary>
+    public const double EveryModelPriority = -2.5;
+
+    /// <summary>Gets the script name of a hook.</summary>
+    public static string Name(HookKind hook)
+    {
+        foreach ((string name, HookKind kind) in Parser.HookNames)
+        {
+            if (kind == hook)
+            {
+                return name;
+            }
+        }
+        return $"{hook}";
+    }
+}
+
+/// <summary>Variable scope.</summary>
+public class Env(Env parent, bool barrier)
+{
+    /// <summary>Enclosing scope, or null for the global scope.</summary>
+    public Env Parent = parent;
+
+    /// <summary>If true, new names assigned in nested scopes are defined here.</summary>
+    public bool Barrier = barrier;
+
+    /// <summary>Variables defined directly in this scope.</summary>
+    public Dictionary<string, FlyValue> Vars = [];
+
+    /// <summary>Looks up a variable in this scope or any parent.</summary>
+    public bool TryGet(string name, out FlyValue value)
+    {
+        for (Env env = this; env is not null; env = env.Parent)
+        {
+            if (env.Vars.TryGetValue(name, out value))
+            {
+                return true;
+            }
+        }
+        value = null;
+        return false;
+    }
+
+    /// <summary>Assigns a variable: rebinds an existing one, or defines it in the nearest barrier scope.</summary>
+    public void Assign(string name, FlyValue value)
+    {
+        Env barrierScope = null;
+        for (Env env = this; env is not null; env = env.Parent)
+        {
+            if (env.Vars.ContainsKey(name))
+            {
+                env.Vars[name] = value;
+                return;
+            }
+            if (env.Barrier && barrierScope is null)
+            {
+                barrierScope = env;
+            }
+        }
+        (barrierScope ?? this).Vars[name] = value;
+    }
+
+    /// <summary>All variable names visible from this scope.</summary>
+    public IEnumerable<string> AllNames()
+    {
+        for (Env env = this; env is not null; env = env.Parent)
+        {
+            foreach (string name in env.Vars.Keys)
+            {
+                yield return name;
+            }
+        }
+    }
+}
+
+/// <summary>A block of statements scheduled to run in a hook.</summary>
+public class ScheduledBlock
+{
+    /// <summary>The hook it runs in.</summary>
+    public HookKind Hook;
+
+    /// <summary>Source order, to keep blocks of the same hook in order.</summary>
+    public int Sequence;
+
+    /// <summary>The statements.</summary>
+    public List<Stmt> Body;
+}
+
+/// <summary>Thrown internally when the plan pass meets something that needs the workflow; the statement is then deferred to 'on final'.</summary>
+public class DeferToHookException : Exception
+{
+    /// <summary>Shared instance.</summary>
+    public static readonly DeferToHookException Instance = new();
+}
+
+/// <summary>Per-generation FlyPatch interpreter state.</summary>
+public partial class PatchRun(WorkflowGenerator g, Script script)
+{
+    /// <summary>The workflow generator being patched.</summary>
+    public WorkflowGenerator G = g;
+
+    /// <summary>The script.</summary>
+    public Script Script = script;
+
+    /// <summary>Comfy node info.</summary>
+    public ObjectInfo Info = ObjectInfo.Current();
+
+    /// <summary>Global variable scope.</summary>
+    public Env Globals = new(null, true);
+
+    /// <summary>Scheduled blocks, sorted by hook then source order after planning.</summary>
+    public List<ScheduledBlock> Schedule = [];
+
+    /// <summary>IDs of nodes created by this patch.</summary>
+    public HashSet<string> Created = [];
+
+    /// <summary>Creation order of patch-created nodes.</summary>
+    public Dictionary<string, int> CreatedOrder = [];
+
+    /// <summary>Nodes created or modified by this patch, mapped to the source line that last touched them.</summary>
+    public Dictionary<string, int> Touched = [];
+
+    /// <summary>Nodes removed by this patch, mapped to the source line that removed them.</summary>
+    public Dictionary<string, int> Removed = [];
+
+    /// <summary>True during the plan pass.</summary>
+    public bool Planning = false;
+
+    /// <summary>The hook currently running, or null.</summary>
+    public HookKind? CurrentHook = null;
+
+    /// <summary>Source line of the statement currently running.</summary>
+    public int CurrentLine = 0;
+
+    /// <summary>Warnings already logged, to avoid spam from loops.</summary>
+    public HashSet<string> WarnedOnce = [];
+
+    /// <summary>Logs a warning for the current line.</summary>
+    public void Warn(string message)
+    {
+        string full = $"FlyPatch line {CurrentLine}: {message}";
+        if (WarnedOnce.Add(full))
+        {
+            Logs.Warning(full);
+        }
+    }
+
+    /// <summary>Converts any exception from running the script into a user-facing Swarm error.</summary>
+    public Exception WrapError(Exception ex)
+    {
+        if (ex is FlyPatchException fpe)
+        {
+            if (fpe.Line <= 0)
+            {
+                fpe.Line = CurrentLine;
+            }
+            return new SwarmUserErrorException(fpe.Format(Script.SourceLines));
+        }
+        if (ex is SwarmReadableErrorException)
+        {
+            return new SwarmUserErrorException(new FlyPatchException(ex.Message, CurrentLine, 0).Format(Script.SourceLines));
+        }
+        Logs.Error($"FlyPatch internal error at line {CurrentLine}: {ex.ReadableString()}");
+        return new SwarmUserErrorException(new FlyPatchException($"internal error: {ex.Message}", CurrentLine, 0).Format(Script.SourceLines));
+    }
+
+    #region Planning
+
+    /// <summary>Runs the plan pass: evaluates top-level conditions and constants, and schedules everything else into hooks.</summary>
+    public void Plan()
+    {
+        Planning = true;
+        try
+        {
+            foreach (Stmt stmt in Script.Statements)
+            {
+                PlanStmt(stmt);
+            }
+        }
+        catch (Exception ex) when (ex is not SwarmUserErrorException)
+        {
+            throw WrapError(ex);
+        }
+        finally
+        {
+            Planning = false;
+        }
+        Schedule = [.. Schedule.OrderBy(b => (int)b.Hook).ThenBy(b => b.Sequence)];
+    }
+
+    /// <summary>Adds statements to the schedule.</summary>
+    public void ScheduleBlock(HookKind hook, List<Stmt> body)
+    {
+        Schedule.Add(new ScheduledBlock() { Hook = hook, Sequence = Schedule.Count, Body = body });
+    }
+
+    /// <summary>Plans one top-level statement.</summary>
+    public void PlanStmt(Stmt stmt)
+    {
+        CurrentLine = stmt.Line;
+        switch (stmt)
+        {
+            case OnStmt on:
+                ScheduleBlock(on.Hook, on.Body);
+                return;
+            case IfStmt ifStmt:
+                foreach (IfBranch branch in ifStmt.Branches)
+                {
+                    CurrentLine = branch.Condition.Line > 0 ? branch.Condition.Line : stmt.Line;
+                    FlyValue cond;
+                    try
+                    {
+                        cond = Eval(branch.Condition, Globals);
+                    }
+                    catch (DeferToHookException)
+                    {
+                        throw new FlyPatchException("a top-level 'if' is decided before the workflow is built, so its condition can't look at nodes or slots; move this 'if' inside an 'on' block");
+                    }
+                    if (cond.IsTruthy())
+                    {
+                        foreach (Stmt inner in branch.Body)
+                        {
+                            PlanStmt(inner);
+                        }
+                        return;
+                    }
+                }
+                if (ifStmt.Else is not null)
+                {
+                    foreach (Stmt inner in ifStmt.Else)
+                    {
+                        PlanStmt(inner);
+                    }
+                }
+                return;
+            case AssignStmt:
+            case RequireStmt:
+            case LogStmt:
+            case FailStmt:
+                try
+                {
+                    ExecStmt(stmt, Globals);
+                }
+                catch (DeferToHookException)
+                {
+                    ScheduleBlock(HookKind.Final, [stmt]);
+                }
+                return;
+            default:
+                ScheduleBlock(HookKind.Final, [stmt]);
+                return;
+        }
+    }
+
+    #endregion
+
+    #region Hooks
+
+    /// <summary>Runs all blocks scheduled for the given hook.</summary>
+    public void RunHook(HookKind hook)
+    {
+        CurrentHook = hook;
+        try
+        {
+            foreach (ScheduledBlock block in Schedule)
+            {
+                if (block.Hook != hook)
+                {
+                    continue;
+                }
+                Env env = hook == HookKind.EveryModel ? new Env(Globals, true) : Globals;
+                ExecBlock(block.Body, env);
+            }
+        }
+        catch (Exception ex) when (ex is not SwarmUserErrorException)
+        {
+            throw WrapError(ex);
+        }
+        finally
+        {
+            CurrentHook = null;
+        }
+    }
+
+    #endregion
+
+    #region Statements
+
+    /// <summary>Executes a list of statements.</summary>
+    public void ExecBlock(List<Stmt> body, Env env)
+    {
+        foreach (Stmt stmt in body)
+        {
+            ExecStmt(stmt, env);
+        }
+    }
+
+    /// <summary>Executes one statement.</summary>
+    public void ExecStmt(Stmt stmt, Env env)
+    {
+        CurrentLine = stmt.Line;
+        switch (stmt)
+        {
+            case OnStmt:
+                throw new FlyPatchException("'on' blocks can only be used at the top level of the script (or inside a top-level 'if')");
+            case AssignStmt assign:
+                {
+                    FlyValue value = Eval(assign.Value, env);
+                    if (value.Kind == ValueKind.NodeSet)
+                    {
+                        if (value.NodeIds.Count == 1)
+                        {
+                            value = FlyValue.FromNode(value.NodeIds[0]);
+                        }
+                        else if (value.NodeIds.Count == 0)
+                        {
+                            value = FlyValue.Null;
+                        }
+                    }
+                    env.Assign(assign.Name, value);
+                    return;
+                }
+            case SlotAssignStmt slotAssign:
+                SetSlot(slotAssign.Slot, Eval(slotAssign.Value, env));
+                return;
+            case ExprStmt exprStmt:
+                Eval(exprStmt.Value, env);
+                return;
+            case SetStmt set:
+                ExecSet(set, env);
+                return;
+            case UnsetStmt unset:
+                {
+                    foreach (string id in EvalNodeIds(unset.Target, env))
+                    {
+                        JObject inputs = Inputs(id);
+                        NodeDef def = Info.Get(ClassOf(id));
+                        if (def is not null && !def.Inputs.ContainsKey(unset.Input) && !inputs.ContainsKey(unset.Input))
+                        {
+                            throw UnknownInputError(id, unset.Input, def);
+                        }
+                        inputs.Remove(unset.Input);
+                        Touch(id);
+                    }
+                    G.UsedInputs = null;
+                    return;
+                }
+            case RerouteStmt reroute:
+                {
+                    FlyValue from = AsOutput(Eval(reroute.From, env), "reroute source");
+                    FlyValue to = AsOutput(Eval(reroute.To, env), "reroute target");
+                    Reroute(from, to, true);
+                    return;
+                }
+            case SpliceStmt splice:
+                ExecSplice(splice, env);
+                return;
+            case RemoveStmt remove:
+                RemoveNodes(EvalNodeIds(remove.Target, env));
+                return;
+            case BypassStmt bypass:
+                foreach (string id in EvalNodeIds(bypass.Target, env))
+                {
+                    Bypass(id, bypass.Via);
+                }
+                return;
+            case SaveStmt save:
+                {
+                    FlyValue output = AsOutput(Eval(save.Value, env), "save");
+                    string label = save.Label is null ? null : Eval(save.Label, env).ToDisplay();
+                    SaveExtra(output, label);
+                    return;
+                }
+            case IfStmt ifStmt:
+                foreach (IfBranch branch in ifStmt.Branches)
+                {
+                    if (Eval(branch.Condition, env).IsTruthy())
+                    {
+                        ExecBlock(branch.Body, env);
+                        return;
+                    }
+                }
+                if (ifStmt.Else is not null)
+                {
+                    ExecBlock(ifStmt.Else, env);
+                }
+                return;
+            case ForStmt forStmt:
+                {
+                    List<string> ids = EvalNodeIds(forStmt.Source, env);
+                    foreach (string id in ids)
+                    {
+                        if (!G.Workflow.ContainsKey(id))
+                        {
+                            continue;
+                        }
+                        Env loopEnv = new(env, false);
+                        loopEnv.Vars[forStmt.Var] = FlyValue.FromNode(id);
+                        ExecBlock(forStmt.Body, loopEnv);
+                        CurrentLine = forStmt.Line;
+                    }
+                    return;
+                }
+            case RequireStmt require:
+                ExecRequire(require, env);
+                return;
+            case LogStmt log:
+                Logs.Info($"FlyPatch: {Eval(log.Message, env).ToDisplay()}");
+                return;
+            case FailStmt fail:
+                throw new FlyPatchException(Eval(fail.Message, env).ToDisplay());
+            case DumpStmt dump:
+                {
+                    RequireGraph();
+                    if (dump.Target is null)
+                    {
+                        Logs.Info($"FlyPatch dump (line {dump.Line}, on {HookInfo.Name(CurrentHook ?? HookKind.Final)}):\n{G.Workflow.ToString()}");
+                        return;
+                    }
+                    JObject subset = [];
+                    foreach (string id in EvalNodeIds(dump.Target, env, true))
+                    {
+                        subset[id] = G.Workflow[id].DeepClone();
+                    }
+                    Logs.Info($"FlyPatch dump (line {dump.Line}, on {HookInfo.Name(CurrentHook ?? HookKind.Final)}):\n{subset}");
+                    return;
+                }
+        }
+        throw new FlyPatchException($"unsupported statement {stmt.GetType().Name}");
+    }
+
+    /// <summary>Executes a 'set' statement.</summary>
+    public void ExecSet(SetStmt set, Env env)
+    {
+        List<string> ids = EvalNodeIds(set.Target, env);
+        if (ids.Count == 0)
+        {
+            return;
+        }
+        string firstClass = ClassOf(ids[0]);
+        List<(FieldAssign, FlyValue)> values = [];
+        foreach (FieldAssign field in set.Fields)
+        {
+            CurrentLine = field.Line;
+            values.Add((field, EvalForInput(field.Value, env, firstClass, field.Name)));
+        }
+        foreach (string id in ids)
+        {
+            foreach ((FieldAssign field, FlyValue value) in values)
+            {
+                CurrentLine = field.Line;
+                SetInput(id, field.Name, value);
+            }
+        }
+        CurrentLine = set.Line;
+        G.UsedInputs = null;
+    }
+
+    /// <summary>Executes a 'splice' statement.</summary>
+    public void ExecSplice(SpliceStmt splice, Env env)
+    {
+        if (splice.After)
+        {
+            FlyValue target = Eval(splice.Target, env);
+            List<FlyValue> starts = [];
+            if (target.Kind == ValueKind.NodeSet)
+            {
+                if (target.NodeIds.Count == 0 && !target.Optional)
+                {
+                    throw new FlyPatchException($"'{target.SelectorText}' matched no nodes");
+                }
+                foreach (string id in target.NodeIds)
+                {
+                    starts.Add(AsOutput(FlyValue.FromNode(id), "splice"));
+                }
+            }
+            else
+            {
+                starts.Add(AsOutput(target, "splice"));
+            }
+            foreach (FlyValue start in starts)
+            {
+                FlyValue result = RunSpliceChain(splice, env, start);
+                if (result.NodeId != start.NodeId || result.OutputIndex != start.OutputIndex)
+                {
+                    Reroute(start, result, false);
+                }
+            }
+            return;
+        }
+        foreach (string id in EvalNodeIds(splice.Target, env))
+        {
+            JObject inputs = Inputs(id);
+            NodeDef def = Info.Get(ClassOf(id));
+            if (def is not null && !def.Inputs.ContainsKey(splice.Input) && !inputs.ContainsKey(splice.Input))
+            {
+                throw UnknownInputError(id, splice.Input, def);
+            }
+            FlyValue start = FlyValue.FromJson(inputs[splice.Input], G.Workflow);
+            FlyValue result = RunSpliceChain(splice, env, start);
+            CurrentLine = splice.Line;
+            SetInput(id, splice.Input, result);
+        }
+        G.UsedInputs = null;
+    }
+
+    /// <summary>Runs a splice block's chain with '$in' bound to the start value, and returns the last line's output.</summary>
+    public FlyValue RunSpliceChain(SpliceStmt splice, Env env, FlyValue start)
+    {
+        Env chainEnv = new(env, false);
+        chainEnv.Vars["$in"] = start;
+        chainEnv.Vars["$prev"] = start;
+        FlyValue prev = start;
+        foreach (Stmt line in splice.Body)
+        {
+            CurrentLine = line.Line;
+            FlyValue value;
+            if (line is AssignStmt assign)
+            {
+                value = Eval(assign.Value, chainEnv);
+                chainEnv.Assign(assign.Name, value);
+            }
+            else
+            {
+                value = Eval(((ExprStmt)line).Value, chainEnv);
+            }
+            prev = AsOutput(value, "splice line");
+            chainEnv.Vars["$prev"] = prev;
+        }
+        CurrentLine = splice.Line;
+        return prev;
+    }
+
+    /// <summary>Executes a 'require' statement.</summary>
+    public void ExecRequire(RequireStmt require, Env env)
+    {
+        foreach (Expr item in require.Items)
+        {
+            if (require.Nodes)
+            {
+                string className = Eval(item, env).ToDisplay();
+                if (!Info.Available)
+                {
+                    Warn($"can't check 'require node \"{className}\"': no ComfyUI node info is available");
+                    continue;
+                }
+                if (!Info.HasClass(className))
+                {
+                    throw new FlyPatchException($"this patch needs the node '{className}', which is not installed on the ComfyUI backend (is a custom node pack missing?){Fuzzy.DidYouMean(Info.Suggest(className))}");
+                }
+                continue;
+            }
+            if (!Eval(item, env).IsTruthy())
+            {
+                string text = CurrentLine - 1 < Script.SourceLines.Length ? Script.SourceLines[CurrentLine - 1].Trim() : "require";
+                throw new FlyPatchException($"requirement not met: {text}");
+            }
+        }
+    }
+
+    #endregion
+}

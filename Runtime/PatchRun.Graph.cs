@@ -1,0 +1,831 @@
+using FlyPatch.Lang;
+using Newtonsoft.Json.Linq;
+using SwarmUI.Builtin_ComfyUIBackend;
+using SwarmUI.Utils;
+
+namespace FlyPatch.Runtime;
+
+public partial class PatchRun
+{
+    #region Node access
+
+    /// <summary>Gets a node's JSON object, or throws if it doesn't exist.</summary>
+    public JObject NodeObj(string id)
+    {
+        if (G.Workflow[id] is not JObject node)
+        {
+            throw new FlyPatchException($"node #{id} doesn't exist (anymore)");
+        }
+        return node;
+    }
+
+    /// <summary>Gets a node's class_type.</summary>
+    public string ClassOf(string id)
+    {
+        return $"{NodeObj(id)["class_type"]}";
+    }
+
+    /// <summary>Gets a node's inputs object, creating it if missing.</summary>
+    public JObject Inputs(string id)
+    {
+        JObject node = NodeObj(id);
+        if (node["inputs"] is not JObject inputs)
+        {
+            inputs = [];
+            node["inputs"] = inputs;
+        }
+        return inputs;
+    }
+
+    /// <summary>Records that the patch created or modified a node on the current line.</summary>
+    public void Touch(string id)
+    {
+        Touched[id] = CurrentLine;
+    }
+
+    /// <summary>Gets the Comfy type of an output, or null if unknown.</summary>
+    public string OutputType(FlyValue output)
+    {
+        if (!G.Workflow.ContainsKey(output.NodeId))
+        {
+            return null;
+        }
+        NodeDef def = Info.Get(ClassOf(output.NodeId));
+        if (def is null || output.OutputIndex >= def.OutputTypes.Count)
+        {
+            return null;
+        }
+        return def.OutputTypes[output.OutputIndex];
+    }
+
+    /// <summary>Returns true if two Comfy types can connect (same type, wildcard, or overlapping comma-separated unions).</summary>
+    public static bool TypesCompatible(string a, string b)
+    {
+        if (a is null || b is null || a == "*" || b == "*" || a == b)
+        {
+            return true;
+        }
+        HashSet<string> left = [.. a.Split(',').Select(s => s.Trim())];
+        return b.Split(',').Select(s => s.Trim()).Any(left.Contains);
+    }
+
+    #endregion
+
+    #region Node creation and inputs
+
+    /// <summary>Creates the node described by a node literal.</summary>
+    public FlyValue CreateNodeFromLiteral(NodeLiteralExpr lit, Env env)
+    {
+        RequireGraph();
+        int line = CurrentLine;
+        string className = lit.ClassName;
+        NodeDef def = Info.Get(className);
+        if (def is null && Info.Available)
+        {
+            throw new FlyPatchException($"node class '{className}' is not installed on the ComfyUI backend (is a custom node pack missing?){Fuzzy.DidYouMean(Info.Suggest(className))}");
+        }
+        JObject inputs = [];
+        foreach (FieldAssign field in lit.Fields)
+        {
+            CurrentLine = field.Line;
+            InputDef inputDef = null;
+            if (def is not null && !def.Inputs.TryGetValue(field.Name, out inputDef))
+            {
+                List<string> names = [.. def.Inputs.Keys];
+                string listing = names.Count <= 12 ? $" Inputs: {string.Join(", ", names)}" : "";
+                throw new FlyPatchException($"{className} has no input named '{field.Name}'{Fuzzy.DidYouMean(Fuzzy.Closest(field.Name, names, 3))}.{listing}");
+            }
+            FlyValue value = EvalForInput(field.Value, env, className, field.Name);
+            JToken json = CoerceForInput(className, field.Name, inputDef, value);
+            if (json is not null)
+            {
+                inputs[field.Name] = json;
+            }
+        }
+        CurrentLine = line;
+        if (def is not null)
+        {
+            foreach (InputDef inputDef in def.InputList)
+            {
+                if (!inputDef.Required || inputs.ContainsKey(inputDef.Name))
+                {
+                    continue;
+                }
+                if (inputDef.Default is not null && !inputDef.IsLinkType)
+                {
+                    inputs[inputDef.Name] = inputDef.Default.DeepClone();
+                    continue;
+                }
+                throw new FlyPatchException($"{className} is missing required input '{inputDef.Name}' ({inputDef.Type})");
+            }
+        }
+        string id = G.CreateNode(className, (_, obj) => obj["inputs"] = inputs);
+        Created.Add(id);
+        CreatedOrder[id] = CreatedOrder.Count;
+        Touch(id);
+        G.UsedInputs = null;
+        return FlyValue.FromNode(id);
+    }
+
+    /// <summary>Validates and converts a value for a node input. Returns null to mean "remove the input".</summary>
+    public JToken CoerceForInput(string className, string inputName, InputDef inputDef, FlyValue value)
+    {
+        if (value.Kind == ValueKind.Null)
+        {
+            return null;
+        }
+        if (inputDef is not null)
+        {
+            if (inputDef.IsLinkType && inputDef.Type != "*")
+            {
+                if (!value.IsGraphRef)
+                {
+                    throw new FlyPatchException($"input '{inputName}' of {className} takes a {inputDef.Type} connection, not a {value.TypeName}");
+                }
+                FlyValue output = AsOutput(value, $"input '{inputName}'");
+                string outType = OutputType(output);
+                if (!TypesCompatible(inputDef.Type, outType))
+                {
+                    throw new FlyPatchException($"input '{inputName}' of {className} takes {inputDef.Type}, but #{output.NodeId} ({ClassOf(output.NodeId)}) output {output.OutputIndex} is {outType}");
+                }
+                return output.ToPath();
+            }
+            if (inputDef.Type == "INT" && value.Kind == ValueKind.Float)
+            {
+                long rounded = (long)Math.Round(value.FloatValue, MidpointRounding.AwayFromZero);
+                Warn($"input '{inputName}' of {className} is an integer; rounded {value.ToDisplay()} to {rounded}");
+                return new JValue(rounded);
+            }
+            if (inputDef.Type == "COMBO" && value.Kind == ValueKind.String && inputDef.Options is not null && inputDef.Options.Count > 0 && !inputDef.Options.Contains(value.StringValue))
+            {
+                List<string> close = Fuzzy.Closest(value.StringValue, inputDef.Options, 3);
+                throw new FlyPatchException($"'{value.StringValue}' is not a valid choice for input '{inputName}' of {className}{Fuzzy.DidYouMean(close)}. For model files, use model(\"...\") to find the right name");
+            }
+        }
+        if (value.Kind == ValueKind.Node || value.Kind == ValueKind.NodeSet)
+        {
+            return AsOutput(value, $"input '{inputName}'").ToPath();
+        }
+        JToken json = value.ToJson();
+        if (value.Kind == ValueKind.List && FlyValue.IsLinkArray(json, null))
+        {
+            Warn($"the list given to input '{inputName}' looks like a Comfy link [id, index]; Comfy will treat it as a connection");
+        }
+        return json;
+    }
+
+    /// <summary>Sets (or removes, for null) an input on an existing node.</summary>
+    public void SetInput(string id, string inputName, FlyValue value)
+    {
+        string className = ClassOf(id);
+        NodeDef def = Info.Get(className);
+        JObject inputs = Inputs(id);
+        InputDef inputDef = null;
+        if (def is not null && !def.Inputs.TryGetValue(inputName, out inputDef) && !inputs.ContainsKey(inputName))
+        {
+            throw UnknownInputError(id, inputName, def);
+        }
+        JToken json = CoerceForInput(className, inputName, inputDef, value);
+        if (json is null)
+        {
+            inputs.Remove(inputName);
+        }
+        else
+        {
+            inputs[inputName] = json;
+        }
+        Touch(id);
+    }
+
+    #endregion
+
+    #region Rerouting, removing, bypassing
+
+    /// <summary>Returns true if the given JSON is a link to the given output.</summary>
+    public static bool IsLinkTo(JToken token, string nodeId, int outputIndex)
+    {
+        return token is JArray arr && arr.Count == 2 && $"{arr[0]}" == nodeId && arr[1].Type == JTokenType.Integer && arr[1].Value<int>() == outputIndex;
+    }
+
+    /// <summary>Updates Swarm's tracked "current" data that points at an output, so later Swarm steps follow a reroute. Returns true if anything changed.</summary>
+    public bool ReplaceInTrackers(FlyValue from, JArray newPath)
+    {
+        bool changed = false;
+        bool Same(JArray path) => path is not null && IsLinkTo(path, from.NodeId, from.OutputIndex);
+        WGNodeData Fix(WGNodeData data)
+        {
+            if (data is not null && Same(data.Path))
+            {
+                changed = true;
+                return data.WithPath(newPath);
+            }
+            return data;
+        }
+        JArray FixPath(JArray path)
+        {
+            if (Same(path))
+            {
+                changed = true;
+                return newPath;
+            }
+            return path;
+        }
+        G.CurrentModel = Fix(G.CurrentModel);
+        G.CurrentTextEnc = Fix(G.CurrentTextEnc);
+        G.CurrentVae = Fix(G.CurrentVae);
+        G.CurrentAudioVae = Fix(G.CurrentAudioVae);
+        G.CurrentMedia = Fix(G.CurrentMedia);
+        G.FinalPrompt = FixPath(G.FinalPrompt);
+        G.FinalNegativePrompt = FixPath(G.FinalNegativePrompt);
+        G.LoadingModel = FixPath(G.LoadingModel);
+        G.LoadingClip = FixPath(G.LoadingClip);
+        G.LoadingVAE = FixPath(G.LoadingVAE);
+        return changed;
+    }
+
+    /// <summary>Node IDs that Swarm's trackers currently point at.</summary>
+    public HashSet<string> TrackedNodeIds()
+    {
+        HashSet<string> result = [];
+        void Add(JArray path)
+        {
+            if (path is not null && path.Count == 2)
+            {
+                result.Add($"{path[0]}");
+            }
+        }
+        Add(G.CurrentModel?.Path);
+        Add(G.CurrentTextEnc?.Path);
+        Add(G.CurrentVae?.Path);
+        Add(G.CurrentAudioVae?.Path);
+        Add(G.CurrentMedia?.Path);
+        Add(G.BasicInputImage?.Path);
+        Add(G.FinalPrompt);
+        Add(G.FinalNegativePrompt);
+        Add(G.FinalMask);
+        Add(G.LoadingModel);
+        Add(G.LoadingClip);
+        Add(G.LoadingVAE);
+        return result;
+    }
+
+    /// <summary>Returns the given node and every node upstream of it.</summary>
+    public HashSet<string> AncestorsOf(string id)
+    {
+        HashSet<string> seen = [id];
+        Stack<string> todo = new([id]);
+        while (todo.Count > 0)
+        {
+            string current = todo.Pop();
+            if (G.Workflow[current] is not JObject node || node["inputs"] is not JObject inputs)
+            {
+                continue;
+            }
+            foreach (JProperty prop in inputs.Properties())
+            {
+                if (FlyValue.IsLinkArray(prop.Value, G.Workflow))
+                {
+                    string source = $"{prop.Value[0]}";
+                    if (seen.Add(source))
+                    {
+                        todo.Push(source);
+                    }
+                }
+            }
+        }
+        return seen;
+    }
+
+    /// <summary>Moves every consumer of one output to another, skipping nodes upstream of the new output (which would form a cycle).</summary>
+    public void Reroute(FlyValue from, FlyValue to, bool warnIfUnused)
+    {
+        HashSet<string> skip = AncestorsOf(to.NodeId);
+        int count = 0;
+        foreach (JProperty nodeProp in G.Workflow.Properties())
+        {
+            if (skip.Contains(nodeProp.Name) || nodeProp.Value["inputs"] is not JObject inputs)
+            {
+                continue;
+            }
+            foreach (JProperty input in inputs.Properties().ToList())
+            {
+                if (IsLinkTo(input.Value, from.NodeId, from.OutputIndex))
+                {
+                    inputs[input.Name] = to.ToPath();
+                    Touched[nodeProp.Name] = CurrentLine;
+                    count++;
+                }
+            }
+        }
+        bool trackers = ReplaceInTrackers(from, to.ToPath());
+        if (count == 0 && !trackers && warnIfUnused)
+        {
+            Warn($"reroute: nothing uses {from.ToDisplay()}, so nothing changed");
+        }
+        G.UsedInputs = null;
+    }
+
+    /// <summary>Removes nodes, failing if anything outside the removed set still links to them.</summary>
+    public void RemoveNodes(List<string> ids)
+    {
+        HashSet<string> removing = [.. ids];
+        if (removing.Count == 0)
+        {
+            return;
+        }
+        foreach (JProperty nodeProp in G.Workflow.Properties())
+        {
+            if (removing.Contains(nodeProp.Name) || nodeProp.Value["inputs"] is not JObject inputs)
+            {
+                continue;
+            }
+            foreach (JProperty input in inputs.Properties())
+            {
+                if (FlyValue.IsLinkArray(input.Value, G.Workflow) && removing.Contains($"{input.Value[0]}"))
+                {
+                    string target = $"{input.Value[0]}";
+                    throw new FlyPatchException($"can't remove #{target} ({ClassOf(target)}): it is still used by #{nodeProp.Name} ({nodeProp.Value["class_type"]}).{input.Name}; use 'bypass' or 'reroute' first");
+                }
+            }
+        }
+        if (CurrentHook is not HookKind.Final and not HookKind.Raw)
+        {
+            HashSet<string> tracked = TrackedNodeIds();
+            foreach (string id in removing)
+            {
+                if (tracked.Contains(id))
+                {
+                    throw new FlyPatchException($"can't remove #{id} ({ClassOf(id)}): Swarm still uses it as current data for later steps; assign the slot to something else first");
+                }
+            }
+        }
+        foreach (string id in removing)
+        {
+            G.Workflow.Remove(id);
+            Removed[id] = CurrentLine;
+            Touched.Remove(id);
+        }
+        G.UsedInputs = null;
+    }
+
+    /// <summary>Removes a node, connecting each of its used outputs straight to a matching input's source.</summary>
+    public void Bypass(string id, string via)
+    {
+        string className = ClassOf(id);
+        NodeDef def = Info.Get(className);
+        JObject inputs = Inputs(id);
+        HashSet<int> usedOutputs = [];
+        foreach (JProperty nodeProp in G.Workflow.Properties())
+        {
+            if (nodeProp.Name == id || nodeProp.Value["inputs"] is not JObject otherInputs)
+            {
+                continue;
+            }
+            foreach (JProperty input in otherInputs.Properties())
+            {
+                if (input.Value is JArray arr && arr.Count == 2 && $"{arr[0]}" == id && arr[1].Type == JTokenType.Integer)
+                {
+                    usedOutputs.Add(arr[1].Value<int>());
+                }
+            }
+        }
+        foreach (string tracked in new[] { G.CurrentModel?.Path, G.CurrentTextEnc?.Path, G.CurrentVae?.Path, G.CurrentMedia?.Path, G.FinalPrompt, G.FinalNegativePrompt }.Where(p => p is not null && $"{p[0]}" == id).Select(p => $"{p[1]}"))
+        {
+            usedOutputs.Add(int.Parse(tracked));
+        }
+        foreach (int outIndex in usedOutputs)
+        {
+            JArray passPath = FindBypassSource(id, className, def, inputs, outIndex, via);
+            FlyValue from = FlyValue.FromOutput(id, outIndex);
+            foreach (JProperty nodeProp in G.Workflow.Properties())
+            {
+                if (nodeProp.Name == id || nodeProp.Value["inputs"] is not JObject otherInputs)
+                {
+                    continue;
+                }
+                foreach (JProperty input in otherInputs.Properties().ToList())
+                {
+                    if (IsLinkTo(input.Value, id, outIndex))
+                    {
+                        otherInputs[input.Name] = new JArray(passPath[0], passPath[1]);
+                        Touched[nodeProp.Name] = CurrentLine;
+                    }
+                }
+            }
+            ReplaceInTrackers(from, passPath);
+        }
+        G.Workflow.Remove(id);
+        Removed[id] = CurrentLine;
+        Touched.Remove(id);
+        G.UsedInputs = null;
+    }
+
+    /// <summary>Picks the input whose source should replace output <paramref name="outIndex"/> of a bypassed node.</summary>
+    public JArray FindBypassSource(string id, string className, NodeDef def, JObject inputs, int outIndex, string via)
+    {
+        if (via is not null)
+        {
+            if (!FlyValue.IsLinkArray(inputs[via], G.Workflow))
+            {
+                throw new FlyPatchException($"bypass: input '{via}' of #{id} ({className}) isn't connected to anything");
+            }
+            return (JArray)inputs[via];
+        }
+        if (def is not null && outIndex < def.OutputTypes.Count)
+        {
+            string outType = def.OutputTypes[outIndex];
+            foreach (bool exact in new[] { true, false })
+            {
+                foreach (InputDef inputDef in def.InputList)
+                {
+                    if (!FlyValue.IsLinkArray(inputs[inputDef.Name], G.Workflow))
+                    {
+                        continue;
+                    }
+                    if (exact ? inputDef.Type == outType : (inputDef.Type != "*" && TypesCompatible(inputDef.Type, outType)))
+                    {
+                        return (JArray)inputs[inputDef.Name];
+                    }
+                }
+            }
+            throw new FlyPatchException($"bypass: #{id} ({className}) has no connected input of type {outType} to pass through; use 'bypass ... via inputname'");
+        }
+        List<JProperty> links = [.. inputs.Properties().Where(p => FlyValue.IsLinkArray(p.Value, G.Workflow))];
+        if (links.Count == 1)
+        {
+            return (JArray)links[0].Value;
+        }
+        throw new FlyPatchException($"bypass: can't tell which input of #{id} ({className}) to pass through; use 'bypass ... via inputname'");
+    }
+
+    /// <summary>Adds an extra output (save node) for an image or latent.</summary>
+    public void SaveExtra(FlyValue output, string label)
+    {
+        string type = OutputType(output);
+        string dataType;
+        if (type is null || type == "IMAGE")
+        {
+            dataType = WGNodeData.DT_IMAGE;
+        }
+        else if (type == "LATENT")
+        {
+            if (G.CurrentVae is null)
+            {
+                throw new FlyPatchException("save: can't save a latent here because no VAE is available to decode it");
+            }
+            dataType = WGNodeData.DT_LATENT_IMAGE;
+        }
+        else
+        {
+            throw new FlyPatchException($"save needs an IMAGE or LATENT output, got {type}");
+        }
+        int lastId = G.LastID;
+        WGNodeData data = new(output.ToPath(), G, dataType, G.CurrentCompat());
+        string saveId = data.SaveOutput(G.CurrentVae, G.CurrentAudioVae, null);
+        for (int i = lastId; i < G.LastID; i++)
+        {
+            string newId = $"{i}";
+            if (G.Workflow.ContainsKey(newId) && Created.Add(newId))
+            {
+                CreatedOrder[newId] = CreatedOrder.Count;
+                Touch(newId);
+            }
+        }
+        if (Created.Add(saveId))
+        {
+            CreatedOrder[saveId] = CreatedOrder.Count;
+        }
+        Touch(saveId);
+        Logs.Info($"FlyPatch: extra output{(label is null ? "" : $" '{label}'")} saved by node #{saveId}");
+        G.UsedInputs = null;
+    }
+
+    #endregion
+
+    #region Slots
+
+    /// <summary>Slots readable in each hook.</summary>
+    public static readonly Dictionary<HookKind, HashSet<string>> ReadableSlots = new()
+    {
+        [HookKind.Model] = ["model", "clip", "vae"],
+        [HookKind.EveryModel] = ["model", "clip", "vae"],
+        [HookKind.PreSample] = ["model", "clip", "vae", "positive", "negative", "latent", "init_image", "mask"],
+        [HookKind.PostSample] = ["latent", "model", "vae", "positive", "negative"],
+        [HookKind.PreDecode] = ["latent", "vae"],
+        [HookKind.Image] = ["image", "vae", "init_image", "mask"],
+        [HookKind.FinalImage] = ["media", "image", "vae"],
+        [HookKind.Final] = [],
+        [HookKind.Raw] = []
+    };
+
+    /// <summary>Slots writable in each hook.</summary>
+    public static readonly Dictionary<HookKind, HashSet<string>> WritableSlots = new()
+    {
+        [HookKind.Model] = ["model", "clip", "vae"],
+        [HookKind.EveryModel] = ["model", "clip", "vae"],
+        [HookKind.PreSample] = ["model", "positive", "negative", "latent"],
+        [HookKind.PostSample] = ["latent"],
+        [HookKind.PreDecode] = ["latent", "vae"],
+        [HookKind.Image] = ["image"],
+        [HookKind.FinalImage] = ["media", "image"],
+        [HookKind.Final] = [],
+        [HookKind.Raw] = []
+    };
+
+    /// <summary>Comfy type expected when writing each slot.</summary>
+    public static readonly Dictionary<string, string> SlotTypes = new()
+    {
+        ["model"] = "MODEL",
+        ["clip"] = "CLIP",
+        ["vae"] = "VAE",
+        ["positive"] = "CONDITIONING",
+        ["negative"] = "CONDITIONING",
+        ["latent"] = "LATENT",
+        ["image"] = "IMAGE"
+    };
+
+    /// <summary>Throws if the slot isn't available in the current hook.</summary>
+    public void CheckSlot(string name, bool write)
+    {
+        RequireGraph();
+        HookKind hook = CurrentHook ?? HookKind.Final;
+        HashSet<string> allowed = (write ? WritableSlots : ReadableSlots)[hook];
+        if (allowed.Contains(name))
+        {
+            return;
+        }
+        bool known = ReadableSlots.Values.Any(s => s.Contains(name));
+        if (!known)
+        {
+            throw new FlyPatchException($"unknown slot '@{name}'. Slots: @model, @clip, @vae, @positive, @negative, @latent, @image, @media, @init_image, @mask");
+        }
+        string list = allowed.Count == 0 ? "none" : string.Join(", ", allowed.Select(s => $"@{s}"));
+        throw new FlyPatchException($"'@{name}' can't be {(write ? "written" : "read")} in 'on {HookInfo.Name(hook)}' ({(write ? "writable" : "readable")} there: {list})");
+    }
+
+    /// <summary>True if the current media is video-like.</summary>
+    public bool MediaIsVideo()
+    {
+        string type = G.CurrentMedia?.DataType;
+        return type == WGNodeData.DT_VIDEO || type == WGNodeData.DT_LATENT_VIDEO || type == WGNodeData.DT_LATENT_AUDIOVIDEO;
+    }
+
+    /// <summary>Reads a slot.</summary>
+    public FlyValue GetSlot(string name)
+    {
+        CheckSlot(name, false);
+        bool everyModel = CurrentHook == HookKind.EveryModel;
+        switch (name)
+        {
+            case "model":
+                return FlyValue.FromPath(everyModel ? G.LoadingModel : G.CurrentModel?.Path);
+            case "clip":
+                return FlyValue.FromPath(everyModel ? G.LoadingClip : G.CurrentTextEnc?.Path);
+            case "vae":
+                return FlyValue.FromPath(everyModel ? G.LoadingVAE : G.CurrentVae?.Path);
+            case "positive":
+                return FlyValue.FromPath(G.FinalPrompt);
+            case "negative":
+                return FlyValue.FromPath(G.FinalNegativePrompt);
+            case "latent":
+                if (G.CurrentMedia is null)
+                {
+                    return FlyValue.Null;
+                }
+                return FlyValue.FromPath(G.CurrentMedia.AsLatentImage(G.CurrentVae).Path);
+            case "image":
+                if (G.CurrentMedia is null)
+                {
+                    return FlyValue.Null;
+                }
+                return FlyValue.FromPath(G.CurrentMedia.AsRawImage(G.CurrentVae).Path);
+            case "media":
+                return FlyValue.FromPath(G.CurrentMedia?.Path);
+            case "init_image":
+                return FlyValue.FromPath(G.BasicInputImage?.Path);
+            case "mask":
+                return FlyValue.FromPath(G.FinalMask);
+        }
+        throw new FlyPatchException($"unknown slot '@{name}'");
+    }
+
+    /// <summary>Writes a slot, replacing Swarm's tracked data so later steps build on it.</summary>
+    public void SetSlot(string name, FlyValue value)
+    {
+        CheckSlot(name, true);
+        FlyValue output = AsOutput(value, $"'@{name}'");
+        if (SlotTypes.TryGetValue(name, out string expected))
+        {
+            string actual = OutputType(output);
+            if (!TypesCompatible(expected, actual))
+            {
+                throw new FlyPatchException($"'@{name}' needs a {expected} output, but #{output.NodeId} ({ClassOf(output.NodeId)}) output {output.OutputIndex} is {actual}");
+            }
+        }
+        JArray path = output.ToPath();
+        bool everyModel = CurrentHook == HookKind.EveryModel;
+        switch (name)
+        {
+            case "model":
+                if (everyModel)
+                {
+                    G.LoadingModel = path;
+                }
+                else
+                {
+                    G.CurrentModel = G.CurrentModel?.WithPath(path) ?? new WGNodeData(path, G, WGNodeData.DT_MODEL, G.CurrentCompat());
+                }
+                return;
+            case "clip":
+                if (everyModel)
+                {
+                    G.LoadingClip = path;
+                }
+                else
+                {
+                    G.CurrentTextEnc = G.CurrentTextEnc?.WithPath(path) ?? new WGNodeData(path, G, WGNodeData.DT_TEXTENC, G.CurrentCompat());
+                }
+                return;
+            case "vae":
+                if (everyModel)
+                {
+                    G.LoadingVAE = path;
+                }
+                else
+                {
+                    G.CurrentVae = G.CurrentVae?.WithPath(path) ?? new WGNodeData(path, G, WGNodeData.DT_VAE, G.CurrentCompat());
+                }
+                return;
+            case "positive":
+                G.FinalPrompt = path;
+                return;
+            case "negative":
+                G.FinalNegativePrompt = path;
+                return;
+            case "latent":
+                {
+                    string dataType = MediaIsVideo() ? WGNodeData.DT_LATENT_VIDEO : WGNodeData.DT_LATENT_IMAGE;
+                    G.CurrentMedia = G.CurrentMedia?.WithPath(path, dataType) ?? new WGNodeData(path, G, dataType, G.CurrentCompat());
+                    return;
+                }
+            case "image":
+                {
+                    string dataType = MediaIsVideo() ? WGNodeData.DT_VIDEO : WGNodeData.DT_IMAGE;
+                    G.CurrentMedia = G.CurrentMedia?.WithPath(path, dataType) ?? new WGNodeData(path, G, dataType, G.CurrentCompat());
+                    return;
+                }
+            case "media":
+                if (G.CurrentMedia is null)
+                {
+                    throw new FlyPatchException("'@media' can't be written: there is no current media yet");
+                }
+                G.CurrentMedia = G.CurrentMedia.WithPath(path);
+                return;
+        }
+        throw new FlyPatchException($"'@{name}' can't be written");
+    }
+
+    #endregion
+
+    #region Validation
+
+    /// <summary>After the last hook: checks the patched graph for broken links, missing inputs and cycles.</summary>
+    public void Validate()
+    {
+        if (Touched.Count == 0 && Removed.Count == 0)
+        {
+            return;
+        }
+        try
+        {
+            ValidateLinksAndInputs();
+            ValidateNoCycles();
+        }
+        catch (Exception ex) when (ex is not SwarmUserErrorException)
+        {
+            throw WrapError(ex);
+        }
+    }
+
+    /// <summary>Checks links and required inputs on the nodes the patch touched (and links into removed nodes).</summary>
+    public void ValidateLinksAndInputs()
+    {
+        foreach (JProperty nodeProp in G.Workflow.Properties())
+        {
+            string id = nodeProp.Name;
+            bool touched = Touched.TryGetValue(id, out int touchLine);
+            if (nodeProp.Value["inputs"] is not JObject inputs)
+            {
+                continue;
+            }
+            foreach (JProperty input in inputs.Properties())
+            {
+                if (!FlyValue.IsLinkArray(input.Value, null))
+                {
+                    continue;
+                }
+                string target = $"{input.Value[0]}";
+                int index = input.Value[1].Value<int>();
+                if (!G.Workflow.ContainsKey(target))
+                {
+                    if (Removed.TryGetValue(target, out int removedLine))
+                    {
+                        CurrentLine = removedLine;
+                        throw new FlyPatchException($"#{id} ({nodeProp.Value["class_type"]}).{input.Name} still links to #{target}, which this line removed");
+                    }
+                    if (touched)
+                    {
+                        CurrentLine = touchLine;
+                        throw new FlyPatchException($"#{id} ({nodeProp.Value["class_type"]}).{input.Name} links to #{target}, which doesn't exist");
+                    }
+                    continue;
+                }
+                if (touched)
+                {
+                    NodeDef targetDef = Info.Get(ClassOf(target));
+                    if (targetDef is not null && index >= targetDef.OutputTypes.Count)
+                    {
+                        CurrentLine = touchLine;
+                        throw new FlyPatchException($"#{id} ({nodeProp.Value["class_type"]}).{input.Name} links to output {index} of #{target} ({ClassOf(target)}), which only has {targetDef.OutputTypes.Count} output(s)");
+                    }
+                }
+            }
+            if (touched)
+            {
+                NodeDef def = Info.Get($"{nodeProp.Value["class_type"]}");
+                if (def is not null)
+                {
+                    foreach (InputDef inputDef in def.InputList)
+                    {
+                        if (inputDef.Required && !inputs.ContainsKey(inputDef.Name))
+                        {
+                            CurrentLine = touchLine;
+                            throw new FlyPatchException($"#{id} ({def.ClassName}) is missing required input '{inputDef.Name}' ({inputDef.Type})");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>Checks that the graph has no cycles.</summary>
+    public void ValidateNoCycles()
+    {
+        Dictionary<string, int> state = [];
+        foreach (JProperty root in G.Workflow.Properties())
+        {
+            if (state.ContainsKey(root.Name))
+            {
+                continue;
+            }
+            Stack<(string Id, IEnumerator<string> Deps)> stack = new();
+            List<string> path = [];
+            state[root.Name] = 1;
+            path.Add(root.Name);
+            stack.Push((root.Name, LinkSources(root.Name).GetEnumerator()));
+            while (stack.Count > 0)
+            {
+                (string id, IEnumerator<string> deps) = stack.Peek();
+                if (!deps.MoveNext())
+                {
+                    state[id] = 2;
+                    stack.Pop();
+                    path.RemoveAt(path.Count - 1);
+                    continue;
+                }
+                string dep = deps.Current;
+                if (!state.TryGetValue(dep, out int depState))
+                {
+                    state[dep] = 1;
+                    path.Add(dep);
+                    stack.Push((dep, LinkSources(dep).GetEnumerator()));
+                }
+                else if (depState == 1)
+                {
+                    List<string> cycle = [.. path.SkipWhile(p => p != dep)];
+                    string touchedNode = cycle.FirstOrDefault(Touched.ContainsKey);
+                    CurrentLine = touchedNode is null ? 0 : Touched[touchedNode];
+                    throw new FlyPatchException($"the patched workflow has a cycle: {string.Join(" -> ", cycle.Select(c => $"#{c} ({ClassOf(c)})"))}");
+                }
+            }
+        }
+    }
+
+    /// <summary>IDs of the existing nodes that a node takes inputs from.</summary>
+    public IEnumerable<string> LinkSources(string id)
+    {
+        if (G.Workflow[id] is not JObject node || node["inputs"] is not JObject inputs)
+        {
+            yield break;
+        }
+        foreach (JProperty prop in inputs.Properties())
+        {
+            if (FlyValue.IsLinkArray(prop.Value, G.Workflow))
+            {
+                yield return $"{prop.Value[0]}";
+            }
+        }
+    }
+
+    #endregion
+}
