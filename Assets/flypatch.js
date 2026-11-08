@@ -1,0 +1,505 @@
+/** The FlyPatch editor: a large modal with a highlighted script editor, saved-script handling, and a live workflow preview. */
+class FlyPatchEditor {
+    constructor() {
+        /** The modal element, built on first open. */
+        this.modal = null;
+        /** The parameter textarea the editor was opened from. */
+        this.paramTextarea = null;
+        /** Name of the saved script currently open, or '' for a new script. */
+        this.currentFile = '';
+        /** Text of the current file as last loaded/saved (for the unsaved-changes marker). */
+        this.fileText = '';
+        /** Node class info from the server, or null until loaded. */
+        this.nodeClasses = null;
+        /** Debounce timer for live previews. */
+        this.previewTimer = null;
+        /** Sequence number of the latest preview request (older responses are ignored). */
+        this.previewSeq = 0;
+        /** Line of the current error, or 0. */
+        this.errorLine = 0;
+    }
+
+    /** Builds the modal DOM. */
+    build() {
+        let html = `
+        <div class="modal flypatch-modal" tabindex="-1" role="dialog" id="flypatch_editor_modal" data-bs-backdrop="static" data-bs-keyboard="false">
+            <div class="modal-dialog flypatch-modal-dialog" role="document">
+                <div class="modal-content flypatch-modal-content">
+                    <div class="flypatch-topbar">
+                        <span class="flypatch-title">FlyPatch Editor</span>
+                        <select class="flypatch-file-select" title="Saved scripts. Choose one to load it, or (New script) to start a new one."></select>
+                        <input type="text" class="auto-input-text flypatch-name-input" placeholder="New script name..." title="Name for the new script. Use / for subfolders.">
+                        <button class="basic-button flypatch-save-button" title="Save to disk (Ctrl+S)">Save</button>
+                        <button class="basic-button flypatch-saveas-button" title="Save as a new script">Save As</button>
+                        <button class="basic-button flypatch-delete-button" title="Delete this saved script">Delete</button>
+                        <span class="flypatch-file-status"></span>
+                        <span class="flypatch-spacer"></span>
+                        <button class="basic-button flypatch-apply-button" title="Put this script into the FlyPatch Script parameter and close">Apply &amp; Close</button>
+                        <button class="basic-button flypatch-close-button" title="Close without changing the parameter">Close</button>
+                    </div>
+                    <div class="flypatch-panes">
+                        <div class="flypatch-left">
+                            <div class="flypatch-editor-area">
+                                <div class="flypatch-gutter"><div class="flypatch-gutter-inner"></div></div>
+                                <div class="flypatch-editor-host"><textarea class="flypatch-editor-textarea" wrap="off" spellcheck="false" autocomplete="off" placeholder="# Write a FlyPatch script here. Ctrl+Space for suggestions.&#10;on model:&#10;    @model = FreeU_V2 { model: @model, b1: 1.3, b2: 1.4, s1: 0.9, s2: 0.2 }"></textarea></div>
+                            </div>
+                            <div class="flypatch-messages"></div>
+                        </div>
+                        <div class="flypatch-right">
+                            <div class="flypatch-wf-toolbar">
+                                <span class="flypatch-mode-toggle">
+                                    <button class="basic-button flypatch-mode-button" data-mode="original">Original</button><button class="basic-button flypatch-mode-button" data-mode="patched">Patched</button>
+                                </span>
+                                <label class="flypatch-live-label" title="Re-generate the preview shortly after each edit"><input type="checkbox" class="flypatch-live-check" checked> Live</label>
+                                <button class="basic-button flypatch-refresh-button" title="Re-generate the preview (Ctrl+Enter)">Refresh</button>
+                                <input type="text" class="auto-input-text flypatch-wf-filter" placeholder="Filter nodes...">
+                                <span class="flypatch-wf-stats"></span>
+                            </div>
+                            <div class="flypatch-wf-scroll"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>`;
+        let holder = document.createElement('div');
+        holder.innerHTML = html;
+        this.modal = holder.firstElementChild;
+        document.body.appendChild(this.modal);
+        let q = sel => this.modal.querySelector(sel);
+        this.fileSelect = q('.flypatch-file-select');
+        this.nameInput = q('.flypatch-name-input');
+        this.fileStatus = q('.flypatch-file-status');
+        this.textarea = q('.flypatch-editor-textarea');
+        this.gutterInner = q('.flypatch-gutter-inner');
+        this.messages = q('.flypatch-messages');
+        this.statsElem = q('.flypatch-wf-stats');
+        this.liveCheck = q('.flypatch-live-check');
+        this.autocomplete = new FlyPatchAutocomplete(this.textarea, q('.flypatch-editor-host'), () => this.nodeClasses);
+        this.highlight = new FlyPatchHighlightBox(this.textarea, () => this.onTextChanged());
+        this.autocomplete.host = this.highlight.wrap;
+        this.highlight.wrap.appendChild(this.autocomplete.popup);
+        this.codeKeys = new FlyPatchCodeKeys(this.textarea, () => this.autocomplete.isOpen());
+        this.view = new FlyPatchWorkflowView(q('.flypatch-wf-scroll'), () => this.nodeClasses);
+        this.textarea.addEventListener('scroll', () => {
+            this.gutterInner.style.transform = `translateY(${-this.textarea.scrollTop}px)`;
+        });
+        this.textarea.addEventListener('keydown', e => this.onEditorKey(e));
+        this.fileSelect.addEventListener('change', () => this.onFileSelected());
+        q('.flypatch-save-button').addEventListener('click', () => this.save(false));
+        q('.flypatch-saveas-button').addEventListener('click', () => this.save(true));
+        q('.flypatch-delete-button').addEventListener('click', () => this.deleteFile());
+        q('.flypatch-apply-button').addEventListener('click', () => this.apply());
+        q('.flypatch-close-button').addEventListener('click', () => this.close());
+        q('.flypatch-refresh-button').addEventListener('click', () => this.runPreview());
+        q('.flypatch-wf-filter').addEventListener('input', e => this.view.setFilter(e.target.value));
+        for (let button of this.modal.querySelectorAll('.flypatch-mode-button')) {
+            button.addEventListener('click', () => {
+                this.view.setMode(button.dataset.mode);
+                this.updateModeButtons();
+                this.updateStats();
+            });
+        }
+        this.messages.addEventListener('click', e => {
+            let item = e.target.closest('[data-line]');
+            if (item && parseInt(item.dataset.line) > 0) {
+                this.goToLine(parseInt(item.dataset.line));
+            }
+        });
+        this.updateModeButtons();
+    }
+
+    /** Opens the editor for the given parameter textarea. */
+    open(paramTextarea) {
+        if (!this.modal) {
+            this.build();
+        }
+        this.paramTextarea = paramTextarea;
+        this.setText(paramTextarea ? paramTextarea.value : '');
+        let loaded = flyPatchHelper.loadedName;
+        this.currentFile = loaded && flyPatchHelper.loadedText == this.textarea.value ? loaded : '';
+        this.fileText = this.currentFile ? this.textarea.value : '';
+        this.refreshFileList();
+        if (!this.nodeClasses) {
+            this.loadNodeInfo();
+        }
+        $(this.modal).modal('show');
+        setTimeout(() => {
+            this.highlight.syncStyle();
+            this.textarea.focus();
+        }, 200);
+        this.runPreview();
+    }
+
+    /** Replaces the editor text. */
+    setText(text) {
+        this.textarea.value = text;
+        this.textarea.scrollTop = 0;
+        this.textarea.scrollLeft = 0;
+    }
+
+    /** True if the editor text differs from the parameter value. */
+    differsFromParam() {
+        return this.paramTextarea && this.paramTextarea.value != this.textarea.value;
+    }
+
+    /** Closes the editor, asking first if there are changes that weren't applied. */
+    close() {
+        if (this.differsFromParam() && !confirm('Close without applying your changes to the FlyPatch Script parameter?')) {
+            return;
+        }
+        this.autocomplete.close();
+        $(this.modal).modal('hide');
+    }
+
+    /** Writes the editor text into the parameter and closes. */
+    apply() {
+        if (this.paramTextarea) {
+            flyPatchHelper.setParamText(this.paramTextarea, this.textarea.value, this.currentFile);
+        }
+        this.autocomplete.close();
+        $(this.modal).modal('hide');
+    }
+
+    /** Called after every highlight update (any text change). */
+    onTextChanged() {
+        this.updateGutter();
+        this.updateFileStatus();
+        if (this.liveCheck && this.liveCheck.checked) {
+            clearTimeout(this.previewTimer);
+            this.previewTimer = setTimeout(() => this.runPreview(), 900);
+        }
+    }
+
+    /** Editor-level shortcuts. */
+    onEditorKey(e) {
+        if (e.key == 's' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            this.save(false);
+        }
+        else if (e.key == 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            this.runPreview();
+        }
+    }
+
+    /** Redraws the line number gutter. */
+    updateGutter() {
+        if (!this.gutterInner) {
+            return;
+        }
+        let count = this.textarea.value.split('\n').length;
+        let html = '';
+        for (let i = 1; i <= count; i++) {
+            html += `<div class="${i == this.errorLine ? 'flypatch-gutter-error' : ''}">${i}</div>`;
+        }
+        this.gutterInner.innerHTML = html;
+        this.gutterInner.style.transform = `translateY(${-this.textarea.scrollTop}px)`;
+    }
+
+    /** Selects the given line in the editor. */
+    goToLine(line) {
+        let lines = this.textarea.value.split('\n');
+        let start = 0;
+        for (let i = 0; i < line - 1 && i < lines.length; i++) {
+            start += lines[i].length + 1;
+        }
+        let end = start + (lines[line - 1] || '').length;
+        this.textarea.focus();
+        this.textarea.setSelectionRange(start, end);
+        let lineHeight = parseFloat(window.getComputedStyle(this.textarea).lineHeight) || 18;
+        this.textarea.scrollTop = Math.max(0, (line - 4) * lineHeight);
+    }
+
+    /** Loads node info for autocomplete and output names. */
+    loadNodeInfo() {
+        genericRequest('FlyPatchNodeInfo', {}, data => {
+            this.nodeClasses = data.classes;
+            this.view.render();
+            this.highlight.update();
+        }, 0, e => console.log(`FlyPatch: couldn't load node info: ${e}`));
+    }
+
+    /** Reloads the saved-script dropdown, keeping (or setting) the current selection. */
+    refreshFileList(then = null) {
+        genericRequest('FlyPatchListScripts', {}, data => {
+            let html = `<option value="">(New script)</option>`;
+            for (let name of data.scripts) {
+                html += `<option value="${escapeHtmlNoBr(name)}">${escapeHtmlNoBr(name)}</option>`;
+            }
+            this.fileSelect.innerHTML = html;
+            if (!data.scripts.includes(this.currentFile)) {
+                this.currentFile = '';
+            }
+            this.fileSelect.value = this.currentFile;
+            this.updateFileStatus();
+            if (then) {
+                then();
+            }
+        });
+    }
+
+    /** Shows/hides the name box and the unsaved marker. */
+    updateFileStatus() {
+        if (!this.fileSelect) {
+            return;
+        }
+        let isNew = this.currentFile == '';
+        this.nameInput.style.display = isNew ? '' : 'none';
+        this.modal.querySelector('.flypatch-delete-button').style.display = isNew ? 'none' : '';
+        this.modal.querySelector('.flypatch-saveas-button').style.display = isNew ? 'none' : '';
+        let dirty = this.textarea.value != this.fileText;
+        this.fileStatus.textContent = isNew ? (this.textarea.value.length > 0 ? 'not saved' : '') : (dirty ? 'unsaved changes' : 'saved');
+        this.fileStatus.classList.toggle('flypatch-dirty', dirty && this.textarea.value.length > 0);
+    }
+
+    /** Loads the script picked in the dropdown. */
+    onFileSelected() {
+        let name = this.fileSelect.value;
+        if (this.textarea.value != this.fileText && this.textarea.value.length > 0 && !confirm('Discard unsaved changes in the editor?')) {
+            this.fileSelect.value = this.currentFile;
+            return;
+        }
+        if (name == '') {
+            this.currentFile = '';
+            this.fileText = '';
+            this.nameInput.value = '';
+            this.setText('');
+            this.updateFileStatus();
+            return;
+        }
+        genericRequest('FlyPatchLoadScript', { name: name }, data => {
+            this.currentFile = data.name;
+            this.fileText = data.script;
+            this.setText(data.script);
+            this.updateFileStatus();
+            this.runPreview();
+        });
+    }
+
+    /** Saves the script. New scripts (or 'Save As') use the name box. */
+    save(asNew) {
+        let isNew = asNew || this.currentFile == '';
+        let name = this.currentFile;
+        if (isNew) {
+            if (asNew && this.currentFile != '') {
+                name = prompt('Save as a new script named:', `${this.currentFile} copy`);
+                if (!name) {
+                    return;
+                }
+            }
+            else {
+                name = this.nameInput.value.trim();
+                if (!name) {
+                    this.nameInput.focus();
+                    this.showStatus('Type a name for the new script first.', true);
+                    return;
+                }
+            }
+        }
+        let text = this.textarea.value;
+        let doSave = overwrite => {
+            genericRequest('FlyPatchSaveScript', { name: name, script: text, overwrite: overwrite }, data => {
+                this.currentFile = data.name;
+                this.fileText = text;
+                this.refreshFileList();
+                this.showStatus(`Saved '${data.name}'.`, false);
+            }, 0, e => {
+                if (!overwrite && `${e}`.includes('already exists') && confirm(`A script named '${name}' already exists. Overwrite it?`)) {
+                    doSave(true);
+                    return;
+                }
+                this.showStatus(`${e}`, true);
+            });
+        };
+        doSave(!isNew);
+    }
+
+    /** Deletes the current saved script, after confirmation. */
+    deleteFile() {
+        if (!this.currentFile || !confirm(`Delete the saved script '${this.currentFile}' from disk? This can't be undone.`)) {
+            return;
+        }
+        genericRequest('FlyPatchDeleteScript', { name: this.currentFile }, () => {
+            this.showStatus(`Deleted '${this.currentFile}'.`, false);
+            this.currentFile = '';
+            this.fileText = '';
+            this.refreshFileList();
+        });
+    }
+
+    /** Shows a short status message in the top bar. */
+    showStatus(text, isError) {
+        this.fileStatus.textContent = text;
+        this.fileStatus.classList.toggle('flypatch-dirty', isError);
+        clearTimeout(this.statusTimer);
+        this.statusTimer = setTimeout(() => this.updateFileStatus(), 4000);
+    }
+
+    /** Highlights the active mode button. */
+    updateModeButtons() {
+        for (let button of this.modal.querySelectorAll('.flypatch-mode-button')) {
+            button.classList.toggle('flypatch-mode-active', button.dataset.mode == this.view.mode);
+        }
+    }
+
+    /** Updates the node count / diff summary. */
+    updateStats() {
+        let stats = this.view.stats();
+        if (!stats) {
+            this.statsElem.textContent = '';
+            return;
+        }
+        let text = `${stats.nodes} nodes`;
+        if (this.view.mode == 'patched') {
+            text += ` · ${stats.created} new · ${stats.changed} changed · ${stats.removed} removed`;
+        }
+        this.statsElem.textContent = text;
+    }
+
+    /** Asks the server for the original and patched workflows for the current generate-tab parameters. */
+    runPreview() {
+        clearTimeout(this.previewTimer);
+        let input;
+        try {
+            input = getGenInput();
+        }
+        catch (e) {
+            this.renderMessages({ patch_error: `Couldn't read the generate parameters: ${e}` });
+            return;
+        }
+        let seq = ++this.previewSeq;
+        this.statsElem.textContent = 'generating preview...';
+        genericRequest('FlyPatchPreview', { input: input, script: this.textarea.value }, data => {
+            if (seq != this.previewSeq) {
+                return;
+            }
+            this.view.setData(data);
+            this.renderMessages(data);
+            this.updateStats();
+        }, 0, e => {
+            if (seq != this.previewSeq) {
+                return;
+            }
+            this.view.setData(null);
+            this.renderMessages({ patch_error: `${e}` });
+            this.statsElem.textContent = '';
+        });
+    }
+
+    /** Shows the patch error, warnings, logs and dumps below the editor. */
+    renderMessages(data) {
+        let html = '';
+        this.errorLine = data.error_line || 0;
+        if (data.patch_error) {
+            html += `<div class="flypatch-msg flypatch-msg-error" data-line="${this.errorLine}">${escapeHtmlNoBr(data.patch_error)}${data.partial ? '\n<i>The Patched view shows the workflow as it was when the error happened.</i>' : ''}</div>`;
+        }
+        if (data.original_error) {
+            html += `<div class="flypatch-msg flypatch-msg-error">Swarm couldn't build the workflow for the current parameters: ${escapeHtmlNoBr(data.original_error)}</div>`;
+        }
+        for (let msg of data.messages || []) {
+            let line = msg.line ? `<span class="flypatch-msg-line">line ${msg.line}</span>` : '';
+            if (msg.kind == 'dump') {
+                html += `<details class="flypatch-msg flypatch-msg-dump" data-line="${msg.line}"><summary>${line} dump</summary><pre>${escapeHtmlNoBr(msg.text)}</pre></details>`;
+            }
+            else {
+                html += `<div class="flypatch-msg flypatch-msg-${msg.kind}" data-line="${msg.line}">${line} ${escapeHtmlNoBr(msg.text)}</div>`;
+            }
+        }
+        if (html == '' && data.patched) {
+            html = `<div class="flypatch-msg flypatch-msg-ok">Patch OK.</div>`;
+        }
+        this.messages.innerHTML = html;
+        this.updateGutter();
+    }
+}
+
+flyPatchEditor = new FlyPatchEditor();
+
+/** Adds FlyPatch tools to the generate tab's FlyPatch Script parameter: highlighting, a saved-script dropdown and an Edit button. */
+class FlyPatchHelper {
+    constructor() {
+        /** Name of the saved script last loaded into the parameter, or null. */
+        this.loadedName = null;
+        /** Text of that script when it was loaded. */
+        this.loadedText = null;
+        postParamBuildSteps.push(() => this.attach());
+    }
+
+    /** Finds the parameter textarea and adds the tools, once per element. */
+    attach() {
+        let textarea = document.getElementById('input_flypatchscript');
+        if (!textarea || textarea.dataset.flypatchAttached) {
+            return;
+        }
+        textarea.dataset.flypatchAttached = 'true';
+        textarea.classList.add('flypatch-param-textarea');
+        let box = new FlyPatchHighlightBox(textarea);
+        let tools = createDiv(null, 'flypatch-param-tools');
+        tools.innerHTML = `<select class="flypatch-param-select" title="Load a saved FlyPatch script into this parameter"><option value="">Load saved script...</option></select><button class="basic-button flypatch-param-edit" title="Open the FlyPatch editor">Edit</button>`;
+        box.wrap.after(tools);
+        let select = tools.querySelector('.flypatch-param-select');
+        select.addEventListener('focus', () => this.refreshSelect(select));
+        select.addEventListener('mousedown', () => this.refreshSelect(select));
+        select.addEventListener('change', () => {
+            if (!select.value) {
+                return;
+            }
+            let name = select.value;
+            genericRequest('FlyPatchLoadScript', { name: name }, data => {
+                this.setParamText(textarea, data.script, data.name);
+            });
+        });
+        textarea.addEventListener('input', () => {
+            if (this.loadedText != null && textarea.value != this.loadedText) {
+                select.value = '';
+            }
+        });
+        tools.querySelector('.flypatch-param-edit').addEventListener('click', () => flyPatchEditor.open(textarea));
+        this.refreshSelect(select);
+    }
+
+    /** Reloads the saved-script list into the parameter's dropdown. */
+    refreshSelect(select) {
+        if (this.listPending) {
+            return;
+        }
+        this.listPending = true;
+        genericRequest('FlyPatchListScripts', {}, data => {
+            this.listPending = false;
+            let current = select.value || (this.loadedText != null && this.paramTextMatchesLoaded() ? this.loadedName : '');
+            let html = `<option value="">Load saved script...</option>`;
+            for (let name of data.scripts) {
+                html += `<option value="${escapeHtmlNoBr(name)}">${escapeHtmlNoBr(name)}</option>`;
+            }
+            select.innerHTML = html;
+            select.value = data.scripts.includes(current) ? current : '';
+        }, 0, () => {
+            this.listPending = false;
+        });
+    }
+
+    /** True if the parameter still holds the last loaded script unchanged. */
+    paramTextMatchesLoaded() {
+        let textarea = document.getElementById('input_flypatchscript');
+        return textarea && textarea.value == this.loadedText;
+    }
+
+    /** Sets the parameter's text (and remembers which saved script it came from), enabling the FlyPatch group if needed. */
+    setParamText(textarea, text, sourceName) {
+        textarea.value = text;
+        triggerChangeFor(textarea);
+        this.loadedName = sourceName || null;
+        this.loadedText = sourceName ? text : null;
+        let select = document.querySelector('.flypatch-param-select');
+        if (select) {
+            select.value = sourceName || '';
+        }
+        let groupToggle = document.getElementById('input_group_content_flypatch_toggle');
+        if (groupToggle && !groupToggle.checked && text.trim().length > 0) {
+            groupToggle.checked = true;
+            triggerChangeFor(groupToggle);
+        }
+    }
+}
+
+flyPatchHelper = new FlyPatchHelper();

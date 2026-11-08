@@ -23,8 +23,24 @@ public class FlyPatchExtension : Extension
     /// <summary>Workflow step priority for the plan pass, before anything else is built.</summary>
     public const double PlanPriority = -16;
 
+    /// <summary>When set (by the editor preview), every run started on this async flow is added to the list.</summary>
+    public static AsyncLocal<List<PatchRun>> Capture = new();
+
+    /// <summary>When set (by the editor preview), this script is used instead of the parameter value.</summary>
+    public static AsyncLocal<string> ScriptOverride = new();
+
+    public override void OnPreInit()
+    {
+        ScriptFiles.Add("Assets/flypatch_syntax.js");
+        ScriptFiles.Add("Assets/flypatch_autocomplete.js");
+        ScriptFiles.Add("Assets/flypatch_workflow.js");
+        ScriptFiles.Add("Assets/flypatch.js");
+        StyleSheetFiles.Add("Assets/flypatch.css");
+    }
+
     public override void OnInit()
     {
+        FlyPatchAPI.Register();
         FlyPatchGroup = new("FlyPatch", Toggles: true, Open: false, IsAdvanced: true, OrderPriority: 50,
             Description: "Patch the generated ComfyUI workflow with a FlyPatch script.\nOnly applies to workflows built by Swarm's workflow generator, not to custom workflows run from the Comfy Workflow tab.");
         ScriptParam = T2IParamTypes.Register<string>(new("FlyPatch Script",
@@ -43,13 +59,19 @@ public class FlyPatchExtension : Extension
     public static void RunPlan(WorkflowGenerator g)
     {
         Runs.Remove(g);
-        if (!g.UserInput.TryGet(ScriptParam, out string text) || string.IsNullOrWhiteSpace(text))
+        string text = ScriptOverride.Value;
+        if (text is null && !g.UserInput.TryGet(ScriptParam, out text))
+        {
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(text))
         {
             return;
         }
         Script script = ScriptCache.Get(text);
         PatchRun run = new(g, script);
         Runs.Add(g, run);
+        Capture.Value?.Add(run);
         run.Plan();
     }
 

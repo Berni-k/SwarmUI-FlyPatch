@@ -481,6 +481,14 @@ Appending `?` to a selector (`VAEDecodeTiled?`, `SwarmKSampler[1]?`) turns "no m
 - **Scope:** only generations built by Swarm's **workflow generator**. Workflows run from the Comfy Workflow tab bypass the generator and are not patched. This is stated in the parameter's description.
 - **Execution:** the script is parsed once per distinct text, and the AST is cached by hash. Each hook used registers as a workflow generator step (or a model-gen step, for `every_model`) at the priorities in §15. A step does nothing when the script is empty or doesn't use that hook.
 - **Object info:** class, input, output and model data comes from Swarm's cached ComfyUI `object_info`, merged across all running Comfy backends.
+- **Saved scripts** are stored as `Data/FlyPatch/<name>.flyp` (subfolders allowed). They are shared by all users who have the permission.
+- **Editor:** the parameter has syntax highlighting, a dropdown that loads a saved script into it, and an **Edit** button that opens the full editor. The editor has:
+  - a highlighted code area with line numbers, tab indentation and auto-indent,
+  - autocomplete (Ctrl+Space; also opens on its own while typing) for keywords, hooks, slots, built-ins, node classes, input names inside `{ }`, outputs and inputs after `.`, and dropdown values (including `model("...")`) inside strings,
+  - load, save, save-as and delete for saved scripts,
+  - a live workflow view. For the current Generate-tab parameters, it lists the original or patched workflow in execution order. Created, changed and removed nodes are colored. Hovering a node draws its links, and expanding it shows its inputs and outputs.
+
+  Shortcuts: Ctrl+S saves, Ctrl+Enter refreshes the preview. **Apply & Close** writes the script into the parameter.
 
 ---
 

@@ -194,7 +194,7 @@ public partial class PatchRun
         {
             inputs[inputName] = json;
         }
-        Touch(id);
+        MarkChanged(id, inputName);
     }
 
     #endregion
@@ -312,7 +312,7 @@ public partial class PatchRun
                 if (IsLinkTo(input.Value, from.NodeId, from.OutputIndex))
                 {
                     inputs[input.Name] = to.ToPath();
-                    Touched[nodeProp.Name] = CurrentLine;
+                    MarkChanged(nodeProp.Name, input.Name);
                     count++;
                 }
             }
@@ -361,6 +361,10 @@ public partial class PatchRun
         }
         foreach (string id in removing)
         {
+            if (!Created.Contains(id))
+            {
+                RemovedNodes[id] = (JObject)G.Workflow[id].DeepClone();
+            }
             G.Workflow.Remove(id);
             Removed[id] = CurrentLine;
             Touched.Remove(id);
@@ -408,11 +412,15 @@ public partial class PatchRun
                     if (IsLinkTo(input.Value, id, outIndex))
                     {
                         otherInputs[input.Name] = new JArray(passPath[0], passPath[1]);
-                        Touched[nodeProp.Name] = CurrentLine;
+                        MarkChanged(nodeProp.Name, input.Name);
                     }
                 }
             }
             ReplaceInTrackers(from, passPath);
+        }
+        if (!Created.Contains(id))
+        {
+            RemovedNodes[id] = (JObject)G.Workflow[id].DeepClone();
         }
         G.Workflow.Remove(id);
         Removed[id] = CurrentLine;

@@ -158,6 +158,39 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     /// <summary>Warnings already logged, to avoid spam from loops.</summary>
     public HashSet<string> WarnedOnce = [];
 
+    /// <summary>Inputs changed by the patch on pre-existing nodes, by node ID (for the editor's diff view).</summary>
+    public Dictionary<string, HashSet<string>> ChangedInputs = [];
+
+    /// <summary>Copies of nodes removed by the patch, by node ID (for the editor's diff view).</summary>
+    public Dictionary<string, JObject> RemovedNodes = [];
+
+    /// <summary>Messages from 'log', 'dump' and warnings, in order (for the editor's output panel).</summary>
+    public List<JObject> Messages = [];
+
+    /// <summary>Records a message for the editor.</summary>
+    public void AddMessage(string kind, string text)
+    {
+        if (Messages.Count < 500)
+        {
+            Messages.Add(new JObject() { ["kind"] = kind, ["line"] = CurrentLine, ["text"] = text });
+        }
+    }
+
+    /// <summary>Records that an input of a node was changed on the current line.</summary>
+    public void MarkChanged(string id, string input)
+    {
+        Touched[id] = CurrentLine;
+        if (!Created.Contains(id))
+        {
+            if (!ChangedInputs.TryGetValue(id, out HashSet<string> set))
+            {
+                set = [];
+                ChangedInputs[id] = set;
+            }
+            set.Add(input);
+        }
+    }
+
     /// <summary>Logs a warning for the current line.</summary>
     public void Warn(string message)
     {
@@ -165,12 +198,17 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
         if (WarnedOnce.Add(full))
         {
             Logs.Warning(full);
+            AddMessage("warning", message);
         }
     }
+
+    /// <summary>Source line of the error that stopped this run, or 0.</summary>
+    public int ErrorLine = 0;
 
     /// <summary>Converts any exception from running the script into a user-facing Swarm error.</summary>
     public Exception WrapError(Exception ex)
     {
+        ErrorLine = ex is FlyPatchException lineEx && lineEx.Line > 0 ? lineEx.Line : CurrentLine;
         if (ex is FlyPatchException fpe)
         {
             if (fpe.Line <= 0)
@@ -363,7 +401,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                             throw UnknownInputError(id, unset.Input, def);
                         }
                         inputs.Remove(unset.Input);
-                        Touch(id);
+                        MarkChanged(id, unset.Input);
                     }
                     G.UsedInputs = null;
                     return;
@@ -428,16 +466,22 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                 ExecRequire(require, env);
                 return;
             case LogStmt log:
-                Logs.Info($"FlyPatch: {Eval(log.Message, env).ToDisplay()}");
-                return;
+                {
+                    string text = Eval(log.Message, env).ToDisplay();
+                    Logs.Info($"FlyPatch: {text}");
+                    AddMessage("log", text);
+                    return;
+                }
             case FailStmt fail:
                 throw new FlyPatchException(Eval(fail.Message, env).ToDisplay());
             case DumpStmt dump:
                 {
                     RequireGraph();
+                    string header = $"FlyPatch dump (line {dump.Line}, on {HookInfo.Name(CurrentHook ?? HookKind.Final)})";
                     if (dump.Target is null)
                     {
-                        Logs.Info($"FlyPatch dump (line {dump.Line}, on {HookInfo.Name(CurrentHook ?? HookKind.Final)}):\n{G.Workflow.ToString()}");
+                        Logs.Info($"{header}:\n{G.Workflow}");
+                        AddMessage("dump", G.Workflow.ToString());
                         return;
                     }
                     JObject subset = [];
@@ -445,7 +489,8 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                     {
                         subset[id] = G.Workflow[id].DeepClone();
                     }
-                    Logs.Info($"FlyPatch dump (line {dump.Line}, on {HookInfo.Name(CurrentHook ?? HookKind.Final)}):\n{subset}");
+                    Logs.Info($"{header}:\n{subset}");
+                    AddMessage("dump", subset.ToString());
                     return;
                 }
         }
