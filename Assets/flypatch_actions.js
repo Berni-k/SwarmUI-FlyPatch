@@ -62,7 +62,7 @@ class FlyPatchSnippets {
     spliceBody(type) {
         let example = this.spliceExamples[type];
         if (example && (!this.editor.nodeClasses || this.classes[example.split(' ')[0]])) {
-            return `    # example - edit or replace (the last line's output is used)\n    ${example}`;
+            return `    ${example}  # example: edit or replace`;
         }
         return `    $in  # replace with a node that takes $in, eg: SomeNode { input: $in }`;
     }
@@ -183,13 +183,12 @@ class FlyPatchSnippets {
                 lines.push(`    ${this.member(input[0])}: null,  # connect: ${input[1]}`);
             }
         }
-        if (optional.length > 0) {
-            lines.push(`    # optional: ${optional.join(', ')}`);
-        }
+        // Optional inputs are listed in a comment at the end of the first line, so every line of the snippet is code.
+        let optionalNote = optional.length > 0 ? `  # optional: ${optional.join(', ')}` : '';
         if (lines.length == 0) {
-            return `${name} = ${classText} { }`;
+            return `${name} = ${classText} { }${optionalNote}`;
         }
-        return `${name} = ${classText} {\n${lines.join('\n')}\n}`;
+        return `${name} = ${classText} {${optionalNote}\n${lines.join('\n')}\n}`;
     }
 }
 
