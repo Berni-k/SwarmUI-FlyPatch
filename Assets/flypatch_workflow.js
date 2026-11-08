@@ -558,9 +558,6 @@ class FlyPatchWorkflowView {
     /** Draws the ghost arcs, plus full-strength arcs (in their data type colors) for the hovered node's inputs and outputs. Links attach to the exact input/output lines of expanded nodes. */
     drawLinks() {
         let svg = this.list.querySelector('.flypatch-wf-arcs');
-        for (let elem of this.list.querySelectorAll('.fp-rel-in, .fp-rel-out, .fp-hovered, .fp-port-in, .fp-port-out')) {
-            elem.classList.remove('fp-rel-in', 'fp-rel-out', 'fp-hovered', 'fp-port-in', 'fp-port-out');
-        }
         if (!svg) {
             return;
         }
@@ -576,19 +573,11 @@ class FlyPatchWorkflowView {
         let hoveredRow = this.hovered ? this.rowFor(this.hovered) : null;
         let paths = '';
         if (hoveredRow) {
-            hoveredRow.classList.add('fp-hovered');
             let drawn = new Set();
             let addArc = (kind, fromId, outIndex, toId, inputName) => {
                 let link = this.linkGeometry(fromId, outIndex, toId, inputName);
                 if (!link) {
                     return;
-                }
-                let otherRow = kind == 'in' ? link.fromRow : link.toRow;
-                otherRow.classList.add(kind == 'in' ? 'fp-rel-in' : 'fp-rel-out');
-                for (let anchor of [link.start, link.end]) {
-                    if (anchor.sub) {
-                        anchor.sub.classList.add(kind == 'in' ? 'fp-port-in' : 'fp-port-out');
-                    }
                 }
                 let d = this.arcPath(link.start, link.end);
                 if (drawn.has(d)) {
