@@ -15,7 +15,7 @@ class FlyPatchWorkflowView {
         /** Width of the left gutter where link arcs are drawn. */
         this.gutter = 56;
         /** Nodes with more outgoing links than this don't get always-on (ghost) arcs for their outputs, to avoid clutter. */
-        this.maxGhostOutputs = 2;
+        this.maxGhostOutputs = 1;
         /** How far (px) a link attaching to a collapsed header shifts up (inputs) or down (outputs) from its middle. */
         this.headerPortOffset = 4;
         /** Cached SVG markup of the ghost arcs, or null when the layout changed. */
@@ -397,7 +397,11 @@ class FlyPatchWorkflowView {
                     continue;
                 }
                 drawn.add(d);
-                paths += `<path class="flypatch-wf-arc fp-arc-ghost" d="${d}" marker-end="url(#flypatch-arrow-ghost)"/>`;
+                // Fade from the output color at the source to the input color at the destination, like the hover colors.
+                let gradientId = `flypatch-ghost-grad-${drawn.size}`;
+                let x = this.gutter - 2;
+                paths += `<linearGradient id="${gradientId}" gradientUnits="userSpaceOnUse" x1="${x}" y1="${link.start.y}" x2="${x}" y2="${link.end.y}"><stop offset="0" class="fp-ghost-stop-out"/><stop offset="1" class="fp-ghost-stop-in"/></linearGradient>`;
+                paths += `<path class="flypatch-wf-arc fp-arc-ghost" d="${d}" stroke="url(#${gradientId})" marker-end="url(#flypatch-arrow-ghost)"/>`;
             }
         }
         this.ghostCache = paths;

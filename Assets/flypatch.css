@@ -313,13 +313,17 @@
     stroke: #d19a66;
 }
 .fp-arc-ghost {
-    stroke: var(--text-soft);
-    stroke-width: 1.2;
-    opacity: 0.5;
+    stroke-width: 1.3;
+    opacity: 0.28;
+}
+.fp-ghost-stop-out {
+    stop-color: #d19a66;
+}
+.fp-ghost-stop-in {
+    stop-color: #61afef;
 }
 .fp-arrow-ghost {
-    fill: var(--text-soft);
-    opacity: 0.5;
+    fill: #61afef;
 }
 .fp-ghosts {
     transition: opacity 0.15s;
