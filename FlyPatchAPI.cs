@@ -378,6 +378,37 @@ public static class FlyPatchAPI
                 };
             }
             result["line_nodes"] = lineNodes;
+            result["node_names"] = NodeNames(run, patched);
+        }
+        return result;
+    }
+
+    /// <summary>Maps node IDs to the patch's global names that point at them (a node, or one of its outputs) at the end of the run, eg {"101": ["sharp"]}.</summary>
+    public static JObject NodeNames(PatchRun run, JObject workflow)
+    {
+        Dictionary<string, List<string>> names = [];
+        foreach ((string name, FlyValue value) in run.Globals.Vars)
+        {
+            if (name.StartsWith('$') || value is null)
+            {
+                continue;
+            }
+            string id = value.Kind == ValueKind.Node || value.Kind == ValueKind.Output ? value.NodeId : null;
+            if (id is null || workflow is null || !workflow.ContainsKey(id))
+            {
+                continue;
+            }
+            if (!names.TryGetValue(id, out List<string> list))
+            {
+                list = [];
+                names[id] = list;
+            }
+            list.Add(name);
+        }
+        JObject result = [];
+        foreach ((string id, List<string> list) in names)
+        {
+            result[id] = new JArray(list.ToArray());
         }
         return result;
     }

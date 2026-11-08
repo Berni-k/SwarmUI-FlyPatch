@@ -370,6 +370,13 @@
 .flypatch-wf-class {
     font-weight: 600;
 }
+/* The patch script's name for a node, styled like code (same color as names in the editor highlighting). */
+.flypatch-wf-varname {
+    font-family: var(--font-monospace), monospace;
+    font-size: 0.85em;
+    color: var(--text);
+    margin-right: -0.2rem;
+}
 .flypatch-wf-id {
     color: var(--text-soft);
     font-family: var(--font-monospace), monospace;

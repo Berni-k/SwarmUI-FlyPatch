@@ -250,8 +250,11 @@ class FlyPatchWorkflowView {
         }
         let badge = state == 'created' ? '<span class="flypatch-wf-badge fp-badge-created">new</span>' : (state == 'changed' ? '<span class="flypatch-wf-badge fp-badge-changed">changed</span>' : '');
         let expanded = this.expanded.has(id);
+        // The patch's names for this node (eg 'sharp ='), only in the patched view: node IDs can differ in the original workflow.
+        let names = this.mode == 'patched' && this.data && this.data.node_names ? this.data.node_names[id] : null;
+        let nameHtml = names && names.length > 0 ? `<span class="flypatch-wf-varname" title="Name in the patch script">${escapeHtmlNoBr(names.join(' = '))} =</span>` : '';
         let html = `<div class="flypatch-wf-node fp-state-${state}${expanded ? ' fp-expanded' : ''}" data-id="${escapeHtmlNoBr(id)}">`;
-        html += `<div class="flypatch-wf-head"><span class="flypatch-wf-caret">${expanded ? '▾' : '▸'}</span><span class="flypatch-wf-index">${index}</span><span class="flypatch-wf-class">${escapeHtmlNoBr(node.class_type)}</span><span class="flypatch-wf-id">#${escapeHtmlNoBr(id)}</span>${badge}<span class="flypatch-wf-summary">${escapeHtmlNoBr(summary.join('  '))}</span>${this.wrenchHtml('node', '')}</div>`;
+        html += `<div class="flypatch-wf-head"><span class="flypatch-wf-caret">${expanded ? '▾' : '▸'}</span><span class="flypatch-wf-index">${index}</span>${nameHtml}<span class="flypatch-wf-class">${escapeHtmlNoBr(node.class_type)}</span><span class="flypatch-wf-id">#${escapeHtmlNoBr(id)}</span>${badge}<span class="flypatch-wf-summary">${escapeHtmlNoBr(summary.join('  '))}</span>${this.wrenchHtml('node', '')}</div>`;
         if (expanded) {
             html += this.bodyHtml(graph, id, changedInputs);
         }
