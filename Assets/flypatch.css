@@ -424,7 +424,7 @@
     outline-offset: -1px;
 }
 .flypatch-line-info {
-    color: var(--emphasis);
+    color: color-mix(in srgb, var(--emphasis) 40%, var(--text));
     font-size: 0.85rem;
     cursor: pointer;
 }
@@ -632,11 +632,13 @@
     overflow: hidden;
     text-overflow: ellipsis;
 }
+/* Theme accent mixed with the theme's text color: keeps the theme's tint but stays readable on any background (raw --emphasis can be dark, eg purple). */
 .flypatch-wf-link {
     cursor: pointer;
-    color: var(--emphasis);
+    color: color-mix(in srgb, var(--emphasis) 40%, var(--text));
     text-decoration: none;
 }
 .flypatch-wf-link:hover {
+    color: var(--text);
     text-decoration: underline;
 }
