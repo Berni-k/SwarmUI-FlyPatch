@@ -447,9 +447,13 @@
     0% { background: color-mix(in srgb, var(--emphasis) 45%, transparent); }
     100% { background: var(--background-soft); }
 }
+/* Recessed, darker panel so an expanded node's details don't look like another node row. */
 .flypatch-wf-body {
     padding: 2px 8px 6px 2.2rem;
     border-top: 1px solid var(--light-border);
+    background: color-mix(in srgb, var(--background) 80%, black 20%);
+    box-shadow: inset 0 3px 6px rgba(0, 0, 0, 0.35);
+    border-radius: 0 0 3px 3px;
 }
 .flypatch-wf-subtitle {
     color: var(--text-soft);
