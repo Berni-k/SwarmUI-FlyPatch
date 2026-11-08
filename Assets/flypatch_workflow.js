@@ -250,9 +250,18 @@ class FlyPatchWorkflowView {
         }
         let badge = state == 'created' ? '<span class="flypatch-wf-badge fp-badge-created">new</span>' : (state == 'changed' ? '<span class="flypatch-wf-badge fp-badge-changed">changed</span>' : '');
         let expanded = this.expanded.has(id);
-        // The patch's names for this node (eg 'sharp ='), only in the patched view: node IDs can differ in the original workflow.
+        // The patch's names for this node, with the blocks they were given in (eg 'sharp =', 'for dec: tiled =', 'for dec'). Patched view only: node IDs can differ in the original workflow.
         let names = this.mode == 'patched' && this.data && this.data.node_names ? this.data.node_names[id] : null;
-        let nameHtml = names && names.length > 0 ? `<span class="flypatch-wf-varname" title="Name in the patch script">${escapeHtmlNoBr(names.join(' = '))} =</span>` : '';
+        let nameHtml = '';
+        if (names && names.length > 0) {
+            let labelHtml = n => {
+                let split = n.lastIndexOf(': ');
+                return split < 0 ? escapeHtmlNoBr(n) : `<span class="flypatch-wf-varname-ctx">${escapeHtmlNoBr(n.substring(0, split + 2))}</span>${escapeHtmlNoBr(n.substring(split + 2))}`;
+            };
+            let shown = names.slice(0, 3).map(labelHtml).join('<span class="flypatch-wf-varname-sep">·</span>');
+            let more = names.length > 3 ? ` <span class="flypatch-wf-varname-sep">+${names.length - 3}</span>` : '';
+            nameHtml = `<span class="flypatch-wf-varname" title="${escapeHtmlNoBr('Names in the patch script:\n' + names.join('\n'))}">${shown}${more}</span>`;
+        }
         let html = `<div class="flypatch-wf-node fp-state-${state}${expanded ? ' fp-expanded' : ''}" data-id="${escapeHtmlNoBr(id)}">`;
         html += `<div class="flypatch-wf-head"><span class="flypatch-wf-caret">${expanded ? '▾' : '▸'}</span><span class="flypatch-wf-index">${index}</span>${nameHtml}<span class="flypatch-wf-class">${escapeHtmlNoBr(node.class_type)}</span><span class="flypatch-wf-id">#${escapeHtmlNoBr(id)}</span>${badge}<span class="flypatch-wf-summary">${escapeHtmlNoBr(summary.join('  '))}</span>${this.wrenchHtml('node', '')}</div>`;
         if (expanded) {

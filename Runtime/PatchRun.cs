@@ -107,6 +107,9 @@ public class ScheduledBlock
 
     /// <summary>The statements.</summary>
     public List<Stmt> Body;
+
+    /// <summary>True if written as an 'on' block (false for top-level statements deferred to the final hook).</summary>
+    public bool FromOn;
 }
 
 /// <summary>Thrown internally when the plan pass meets something that needs the workflow; the statement is then deferred to 'on final'.</summary>
@@ -208,6 +211,56 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
         }
     }
 
+    /// <summary>The blocks the running statement is nested in, outermost first (eg "on model", "for dec"), for the editor's node name labels.</summary>
+    public List<string> ContextStack = [];
+
+    /// <summary>Every name a node was given during the run, with its block context (eg "on model: for dec: tiled ="), by node ID, in the order given.</summary>
+    public Dictionary<string, List<string>> NodeLabels = [];
+
+    /// <summary>Runs an action inside a named block context (or as-is for a null context).</summary>
+    public void WithContext(string context, Action action)
+    {
+        if (context is null)
+        {
+            action();
+            return;
+        }
+        ContextStack.Add(context);
+        try
+        {
+            action();
+        }
+        finally
+        {
+            ContextStack.RemoveAt(ContextStack.Count - 1);
+        }
+    }
+
+    /// <summary>Records that a node (or one of its outputs) was given a name, prefixed by the blocks it happened in.</summary>
+    public void RecordName(string label, FlyValue value)
+    {
+        string id = value is null ? null : value.Kind switch
+        {
+            ValueKind.Node or ValueKind.Output => value.NodeId,
+            ValueKind.NodeSet when value.NodeIds.Count == 1 => value.NodeIds[0],
+            _ => null
+        };
+        if (id is null)
+        {
+            return;
+        }
+        string full = string.Concat(ContextStack.Select(c => $"{c}: ")) + label;
+        if (!NodeLabels.TryGetValue(id, out List<string> labels))
+        {
+            labels = [];
+            NodeLabels[id] = labels;
+        }
+        if (!labels.Contains(full))
+        {
+            labels.Add(full);
+        }
+    }
+
     /// <summary>Records a message for the editor.</summary>
     public void AddMessage(string kind, string text)
     {
@@ -291,9 +344,9 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     }
 
     /// <summary>Adds statements to the schedule.</summary>
-    public void ScheduleBlock(HookKind hook, List<Stmt> body)
+    public void ScheduleBlock(HookKind hook, List<Stmt> body, bool fromOn = false)
     {
-        Schedule.Add(new ScheduledBlock() { Hook = hook, Sequence = Schedule.Count, Body = body });
+        Schedule.Add(new ScheduledBlock() { Hook = hook, Sequence = Schedule.Count, Body = body, FromOn = fromOn });
     }
 
     /// <summary>Plans one top-level statement.</summary>
@@ -303,7 +356,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
         switch (stmt)
         {
             case OnStmt on:
-                ScheduleBlock(on.Hook, on.Body);
+                ScheduleBlock(on.Hook, on.Body, true);
                 return;
             case IfStmt ifStmt:
                 foreach (IfBranch branch in ifStmt.Branches)
@@ -371,7 +424,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                     continue;
                 }
                 Env env = hook == HookKind.EveryModel ? new Env(Globals, true) : Globals;
-                ExecBlock(block.Body, env);
+                WithContext(block.FromOn ? $"on {HookInfo.Name(hook)}" : null, () => ExecBlock(block.Body, env));
             }
         }
         catch (Exception ex) when (ex is not SwarmUserErrorException)
@@ -420,6 +473,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                         }
                     }
                     env.Assign(assign.Name, value);
+                    RecordName($"{assign.Name} =", value);
                     return;
                 }
             case SlotAssignStmt slotAssign:
@@ -498,7 +552,8 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                         }
                         Env loopEnv = new(env, false);
                         loopEnv.Vars[forStmt.Var] = FlyValue.FromNode(id);
-                        ExecBlock(forStmt.Body, loopEnv);
+                        RecordName($"for {forStmt.Var}", FlyValue.FromNode(id));
+                        WithContext($"for {forStmt.Var}", () => ExecBlock(forStmt.Body, loopEnv));
                         CurrentLine = forStmt.Line;
                     }
                     return;
@@ -628,6 +683,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
             {
                 value = Eval(assign.Value, chainEnv);
                 chainEnv.Assign(assign.Name, value);
+                WithContext("splice", () => RecordName($"{assign.Name} =", value));
             }
             else
             {

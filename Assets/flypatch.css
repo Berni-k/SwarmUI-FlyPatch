@@ -376,6 +376,14 @@
     font-size: 0.85em;
     color: var(--text);
     margin-right: -0.2rem;
+    white-space: nowrap;
+}
+.flypatch-wf-varname-ctx {
+    color: var(--text-soft);
+}
+.flypatch-wf-varname-sep {
+    color: var(--text-soft);
+    margin: 0 0.4em;
 }
 .flypatch-wf-id {
     color: var(--text-soft);
