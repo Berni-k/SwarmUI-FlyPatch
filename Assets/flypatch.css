@@ -434,6 +434,14 @@
 .flypatch-wf-row.fp-input-changed {
     background: color-mix(in srgb, var(--yellow, #e5c07b) 18%, transparent);
 }
+.flypatch-wf-row.fp-port-in {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, #61afef 70%, transparent);
+    background: color-mix(in srgb, #61afef 14%, transparent);
+}
+.flypatch-wf-row.fp-port-out {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, #d19a66 70%, transparent);
+    background: color-mix(in srgb, #d19a66 14%, transparent);
+}
 .flypatch-wf-name {
     min-width: 9rem;
     color: var(--text-soft);
