@@ -43,7 +43,7 @@ class FlyPatchEditor {
                         <div class="flypatch-left">
                             <div class="flypatch-editor-area">
                                 <div class="flypatch-gutter"><div class="flypatch-gutter-inner"></div></div>
-                                <div class="flypatch-editor-host"><textarea class="flypatch-editor-textarea" wrap="off" spellcheck="false" autocomplete="off" placeholder="# Write a FlyPatch script here. Ctrl+Space for suggestions.&#10;on model:&#10;    @model = FreeU_V2 { model: @model, b1: 1.3, b2: 1.4, s1: 0.9, s2: 0.2 }"></textarea></div>
+                                <div class="flypatch-editor-host"><textarea class="flypatch-editor-textarea" wrap="off" spellcheck="false" autocomplete="off" placeholder="# Type your FlyPatch script here"></textarea></div>
                             </div>
                             <div class="flypatch-messages"></div>
                         </div>
@@ -732,6 +732,7 @@ class FlyPatchHelper {
         }
         textarea.dataset.flypatchAttached = 'true';
         textarea.classList.add('flypatch-param-textarea');
+        textarea.placeholder = '# Type your FlyPatch script here';
         let box = new FlyPatchHighlightBox(textarea);
         let tools = createDiv(null, 'flypatch-param-tools');
         tools.innerHTML = `<select class="flypatch-param-select" title="Load a saved FlyPatch script into this parameter"><option value="">Load saved script...</option></select><button class="basic-button flypatch-param-edit" title="Open the FlyPatch editor">Edit</button>`;
