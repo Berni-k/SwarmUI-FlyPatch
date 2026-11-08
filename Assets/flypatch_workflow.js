@@ -263,7 +263,7 @@ class FlyPatchWorkflowView {
             nameHtml = `<span class="flypatch-wf-varname" title="${escapeHtmlNoBr('Names in the patch script:\n' + names.join('\n'))}">${shown}${more}</span>`;
         }
         let html = `<div class="flypatch-wf-node fp-state-${state}${expanded ? ' fp-expanded' : ''}" data-id="${escapeHtmlNoBr(id)}">`;
-        html += `<div class="flypatch-wf-head"><span class="flypatch-wf-caret">${expanded ? '▾' : '▸'}</span><span class="flypatch-wf-index">${index}</span>${nameHtml}<span class="flypatch-wf-class">${escapeHtmlNoBr(node.class_type)}</span><span class="flypatch-wf-id">#${escapeHtmlNoBr(id)}</span>${badge}<span class="flypatch-wf-summary">${escapeHtmlNoBr(summary.join('  '))}</span>${this.wrenchHtml('node', '')}</div>`;
+        html += `<div class="flypatch-wf-head"><span class="flypatch-wf-caret">${expanded ? '▾' : '▸'}</span><span class="flypatch-wf-index"><span class="flypatch-wf-index-num">${index}</span>${this.copyHtml(this.nodeReference(id))}</span>${nameHtml}<span class="flypatch-wf-class">${escapeHtmlNoBr(node.class_type)}</span><span class="flypatch-wf-id">#${escapeHtmlNoBr(id)}</span>${badge}<span class="flypatch-wf-summary">${escapeHtmlNoBr(summary.join('  '))}</span>${this.wrenchHtml('node', '')}</div>`;
         if (expanded) {
             html += this.bodyHtml(graph, id, changedInputs);
         }
@@ -275,6 +275,8 @@ class FlyPatchWorkflowView {
     bodyHtml(graph, id, changedInputs) {
         let node = graph.workflow[id];
         let inputs = node.inputs || {};
+        let base = this.nodeReference(id);
+        let member = name => /^[A-Za-z_]\w*$/.test(name) ? name : `"${name}"`;
         let html = '<div class="flypatch-wf-body">';
         let names = Object.keys(inputs);
         if (names.length > 0) {
@@ -290,7 +292,7 @@ class FlyPatchWorkflowView {
             else {
                 valueHtml = `<span class="flypatch-wf-value">${escapeHtmlNoBr(this.formatValue(value, 0))}</span>`;
             }
-            html += `<div class="flypatch-wf-row${changedInputs.has(name) ? ' fp-input-changed' : ''}" data-input="${escapeHtmlNoBr(name)}"><span class="flypatch-wf-name">${escapeHtmlNoBr(name)}</span><span class="flypatch-wf-val">${valueHtml}</span>${this.wrenchHtml('input', `data-name="${escapeHtmlNoBr(name)}"`)}</div>`;
+            html += `<div class="flypatch-wf-row${changedInputs.has(name) ? ' fp-input-changed' : ''}" data-input="${escapeHtmlNoBr(name)}">${this.copyHtml(`${base}.${member(name)}`)}<span class="flypatch-wf-name">${escapeHtmlNoBr(name)}</span><span class="flypatch-wf-val">${valueHtml}</span>${this.wrenchHtml('input', `data-name="${escapeHtmlNoBr(name)}"`)}</div>`;
         }
         for (let name of changedInputs) {
             if (!(name in inputs)) {
@@ -312,10 +314,40 @@ class FlyPatchWorkflowView {
             let label = this.outputName(node.class_type, i) + (info ? ` (${info.o[i][1]})` : '');
             let usersHtml = users.length == 0 ? '<i>unused</i>' : users.map(u => `→ ${this.linkHtml(graph.workflow, u.dst, u.input)}`).join('<br>');
             let dot = this.typeDot(info ? info.o[i][1] : (users.length > 0 ? this.linkType(id, i, users[0].dst, users[0].input) : null));
-            html += `<div class="flypatch-wf-row" data-output="${i}"><span class="flypatch-wf-name">${dot}${escapeHtmlNoBr(label)}</span><span class="flypatch-wf-val">${usersHtml}</span>${this.wrenchHtml('output', `data-index="${i}"`)}</div>`;
+            html += `<div class="flypatch-wf-row" data-output="${i}">${this.copyHtml(`${base}.${this.outputMember(id, i)}`)}<span class="flypatch-wf-name">${dot}${escapeHtmlNoBr(label)}</span><span class="flypatch-wf-val">${usersHtml}</span>${this.wrenchHtml('output', `data-index="${i}"`)}</div>`;
         }
         html += '</div>';
         return html;
+    }
+
+    /** HTML for a copy button that copies the given script reference (eg 'VAEDecode[last].samples') to the clipboard. */
+    copyHtml(reference) {
+        return `<button class="flypatch-wf-copy" data-copy="${escapeHtmlNoBr(reference)}" title="Copy '${escapeHtmlNoBr(reference)}' for use in the script"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg></button>`;
+    }
+
+    /** How the script should refer to a node: the patch's own top-level name for it if it has one (patched view), otherwise a selector. */
+    nodeReference(id) {
+        let names = this.mode == 'patched' && this.data && this.data.node_names ? this.data.node_names[id] : null;
+        let topLevel = (names || []).find(n => !n.includes(': ') && n.endsWith(' ='));
+        return topLevel ? topLevel.substring(0, topLevel.length - 2) : this.selectorFor(id);
+    }
+
+    /** Copies text to the clipboard. Falls back to a hidden textarea inside the view (outside the modal, Bootstrap's focus trap would break it) when the async clipboard isn't allowed (plain http over LAN). */
+    copyToClipboard(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(text);
+            return;
+        }
+        let temp = document.createElement('textarea');
+        temp.style.position = 'fixed';
+        temp.style.opacity = '0';
+        temp.style.left = '-9999px';
+        temp.value = text;
+        this.container.appendChild(temp);
+        temp.focus();
+        temp.select();
+        document.execCommand('copy');
+        temp.remove();
     }
 
     /** HTML for a wrench button that opens the patch-action menu for a node, input or output. */
@@ -616,6 +648,20 @@ class FlyPatchWorkflowView {
 
     /** Handles clicks: expand/collapse on the header, jump on links. */
     onClick(e) {
+        let copy = e.target.closest('.flypatch-wf-copy');
+        if (copy) {
+            e.preventDefault();
+            e.stopPropagation();
+            this.copyToClipboard(copy.dataset.copy);
+            copy.classList.add('fp-copied');
+            let original = copy.innerHTML;
+            copy.innerHTML = `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg>`;
+            setTimeout(() => {
+                copy.classList.remove('fp-copied');
+                copy.innerHTML = original;
+            }, 900);
+            return;
+        }
         let wrench = e.target.closest('.flypatch-wf-wrench');
         if (wrench) {
             e.preventDefault();

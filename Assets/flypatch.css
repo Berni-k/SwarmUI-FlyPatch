@@ -501,7 +501,8 @@
     white-space: pre-wrap;
 }
 /* ---------- Wrench buttons, action menu, node picker ---------- */
-.flypatch-wf-wrench {
+.flypatch-wf-wrench,
+.flypatch-wf-copy {
     flex: none;
     margin-left: auto;
     padding: 0 4px;
@@ -514,15 +515,46 @@
     opacity: 0;
     transition: opacity 0.1s;
 }
+/* Copy buttons sit just left of the name they copy: over the row number on node headers, in the margin on input/output lines. */
+.flypatch-wf-copy {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    margin-left: 0;
+    z-index: 1;
+}
+.flypatch-wf-index {
+    position: relative;
+}
+.flypatch-wf-index > .flypatch-wf-copy {
+    right: -3px;
+}
+.flypatch-wf-head:hover .flypatch-wf-index-num {
+    visibility: hidden;
+}
+.flypatch-wf-row {
+    position: relative;
+}
+.flypatch-wf-row > .flypatch-wf-copy {
+    left: -1.75rem;
+}
 .flypatch-wf-head:hover > .flypatch-wf-wrench,
 .flypatch-wf-row:hover > .flypatch-wf-wrench,
-.flypatch-wf-wrench:focus-visible {
+.flypatch-wf-head:hover .flypatch-wf-copy,
+.flypatch-wf-row:hover > .flypatch-wf-copy,
+.flypatch-wf-wrench:focus-visible,
+.flypatch-wf-copy:focus-visible,
+.flypatch-wf-copy.fp-copied {
     opacity: 1;
 }
-.flypatch-wf-wrench:hover {
+.flypatch-wf-wrench:hover,
+.flypatch-wf-copy:hover {
     color: var(--text);
     border-color: var(--light-border);
     background: var(--background);
+}
+.flypatch-wf-copy.fp-copied {
+    color: var(--green, #98c379);
 }
 .flypatch-wf-row {
     align-items: center;
