@@ -41,6 +41,7 @@ public partial class PatchRun
     public void Touch(string id)
     {
         Touched[id] = CurrentLine;
+        NoteLine(LineAffected, id);
     }
 
     /// <summary>Gets the Comfy type of an output, or null if unknown.</summary>
@@ -367,6 +368,7 @@ public partial class PatchRun
             }
             G.Workflow.Remove(id);
             Removed[id] = CurrentLine;
+            NoteLine(LineAffected, id);
             Touched.Remove(id);
         }
         G.UsedInputs = null;
@@ -424,6 +426,7 @@ public partial class PatchRun
         }
         G.Workflow.Remove(id);
         Removed[id] = CurrentLine;
+        NoteLine(LineAffected, id);
         Touched.Remove(id);
         G.UsedInputs = null;
     }

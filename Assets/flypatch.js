@@ -54,6 +54,7 @@ class FlyPatchEditor {
                                 <button class="basic-button flypatch-refresh-button" title="Re-generate the preview (Ctrl+Enter)">Refresh</button>
                                 <input type="text" class="auto-input-text flypatch-wf-filter" placeholder="Filter nodes...">
                                 <span class="flypatch-wf-stats"></span>
+                                <span class="flypatch-line-info" title="Nodes the line at the cursor works on (click to scroll to them)"></span>
                             </div>
                             <div class="flypatch-wf-scroll"></div>
                             <div class="flypatch-wf-footer">
@@ -106,6 +107,17 @@ class FlyPatchEditor {
                 this.caretKnown = true;
             });
         }
+        /** Element showing what the cursor's line works on. */
+        this.lineInfo = q('.flypatch-line-info');
+        this.lineInfo.addEventListener('click', () => this.view.scrollToLineHighlight());
+        for (let eventName of ['mouseup', 'keyup', 'input', 'focus']) {
+            this.textarea.addEventListener(eventName, () => this.scheduleLineHighlight());
+        }
+        document.addEventListener('selectionchange', () => {
+            if (document.activeElement == this.textarea) {
+                this.scheduleLineHighlight();
+            }
+        });
         this.textarea.addEventListener('scroll', () => {
             this.gutterInner.style.transform = `translateY(${-this.textarea.scrollTop}px)`;
         });
@@ -140,6 +152,8 @@ class FlyPatchEditor {
             this.build();
         }
         this.paramTextarea = paramTextarea;
+        this.lastGoodPreview = null;
+        this.previewIsStale = false;
         this.setText(paramTextarea ? paramTextarea.value : '');
         let loaded = flyPatchHelper.loadedName;
         this.currentFile = loaded && flyPatchHelper.loadedText == this.textarea.value ? loaded : '';
@@ -201,6 +215,104 @@ class FlyPatchEditor {
         }
     }
 
+    /** Updates the cursor-line highlight on the next animation frame (coalesces bursts of caret events). */
+    scheduleLineHighlight() {
+        if (this.lineHighlightPending) {
+            return;
+        }
+        this.lineHighlightPending = true;
+        requestAnimationFrame(() => {
+            this.lineHighlightPending = false;
+            this.updateLineHighlight();
+        });
+    }
+
+    /**
+     * The script lines the cursor is "on": its own line, plus the start of a multi-line statement it's inside (eg a node literal spread over lines),
+     * plus every line of the block if the line opens one (ends with ':').
+     */
+    cursorLines() {
+        let ta = this.textarea;
+        let text = ta.value;
+        let pos = ta.selectionStart;
+        let lines = text.split('\n');
+        let cursorLine = text.substring(0, pos).split('\n').length;
+        let result = new Set([cursorLine]);
+        let depth = 0;
+        let openStart = -1;
+        for (let token of flyPatchSyntax.tokenize(text.substring(0, pos))) {
+            if (token.type == 'punct' && (token.text == '{' || token.text == '(' || token.text == '[')) {
+                if (depth == 0) {
+                    openStart = token.start;
+                }
+                depth++;
+            }
+            else if (token.type == 'punct' && (token.text == '}' || token.text == ')' || token.text == ']')) {
+                depth = Math.max(0, depth - 1);
+            }
+        }
+        if (depth > 0 && openStart >= 0) {
+            let startLine = text.substring(0, openStart).split('\n').length;
+            for (let i = startLine; i < cursorLine; i++) {
+                result.add(i);
+            }
+        }
+        let line = lines[cursorLine - 1] || '';
+        if (line.replace(/#.*$/, '').trimEnd().endsWith(':')) {
+            let indent = line.match(/^[ \t]*/)[0].length;
+            for (let i = cursorLine; i < lines.length; i++) {
+                let next = lines[i];
+                if (next.trim().length == 0 || next.trim().startsWith('#')) {
+                    continue;
+                }
+                if (next.match(/^[ \t]*/)[0].length <= indent) {
+                    break;
+                }
+                result.add(i + 1);
+            }
+        }
+        return result;
+    }
+
+    /** Highlights, in the workflow view, the nodes that the cursor's line creates/changes/removes (strong) or reads (light). */
+    updateLineHighlight() {
+        if (!this.view || !this.lineInfo) {
+            return;
+        }
+        let data = this.view.data;
+        if (!data || !data.line_nodes || this.previewIsStale) {
+            this.view.setLineHighlight(null);
+            this.lineInfo.textContent = this.previewIsStale ? 'cursor line: (preview is out of date)' : '';
+            return;
+        }
+        let affected = new Set();
+        let referenced = new Set();
+        for (let line of this.cursorLines()) {
+            let entry = data.line_nodes[`${line}`];
+            if (!entry) {
+                continue;
+            }
+            for (let id of entry.affected) {
+                affected.add(id);
+            }
+            for (let id of entry.referenced) {
+                referenced.add(id);
+            }
+        }
+        for (let id of affected) {
+            referenced.delete(id);
+        }
+        this.view.setLineHighlight({ affected: affected, referenced: referenced });
+        let parts = [];
+        if (affected.size > 0) {
+            parts.push(`${affected.size} changed`);
+        }
+        if (referenced.size > 0) {
+            parts.push(`${referenced.size} read`);
+        }
+        this.lineInfo.textContent = parts.length > 0 ? `cursor line: ${parts.join(', ')}` : '';
+    }
+
     /** Replaces the editor text. */
     setText(text) {
         this.caretKnown = false;
@@ -238,7 +350,7 @@ class FlyPatchEditor {
         this.updateFileStatus();
         if (this.liveCheck && this.liveCheck.checked) {
             clearTimeout(this.previewTimer);
-            this.previewTimer = setTimeout(() => this.runPreview(), 900);
+            this.previewTimer = setTimeout(() => this.runPreview(false), 900);
         }
     }
 
@@ -428,8 +540,11 @@ class FlyPatchEditor {
         this.statsElem.textContent = text;
     }
 
-    /** Asks the server for the original and patched workflows for the current generate-tab parameters. */
-    runPreview() {
+    /**
+     * Asks the server for the original and patched workflows for the current generate-tab parameters.
+     * @param manual True for explicit refreshes (button, Ctrl+Enter, opening, loading). Automatic (live) refreshes keep showing the last working preview while the script has an error, since it's usually just half-typed.
+     */
+    runPreview(manual = true) {
         clearTimeout(this.previewTimer);
         let input;
         try {
@@ -445,25 +560,46 @@ class FlyPatchEditor {
             if (seq != this.previewSeq) {
                 return;
             }
-            this.view.setData(data);
-            this.renderMessages(data);
+            let keepOld = !manual && data.patch_error && this.lastGoodPreview;
+            if (keepOld) {
+                this.previewIsStale = true;
+            }
+            else {
+                this.previewIsStale = !!data.patch_error;
+                this.view.setData(data);
+                if (!data.patch_error) {
+                    this.lastGoodPreview = data;
+                }
+            }
+            this.renderMessages(data, keepOld);
             this.updateStats();
+            this.updateLineHighlight();
         }, 0, e => {
             if (seq != this.previewSeq) {
                 return;
             }
-            this.view.setData(null);
-            this.renderMessages({ patch_error: `${e}` });
-            this.statsElem.textContent = '';
+            let keepOld = !manual && this.lastGoodPreview;
+            if (!keepOld) {
+                this.view.setData(null);
+            }
+            this.previewIsStale = true;
+            this.renderMessages({ patch_error: `${e}` }, keepOld);
+            this.updateStats();
+            this.updateLineHighlight();
         });
     }
 
-    /** Shows the patch error, warnings, logs and dumps below the editor. */
-    renderMessages(data) {
+    /**
+     * Shows the patch error, warnings, logs and dumps below the editor.
+     * @param data The preview response.
+     * @param keptOld True if the workflow view still shows the last working preview instead of this one.
+     */
+    renderMessages(data, keptOld = false) {
         let html = '';
         this.errorLine = data.error_line || 0;
         if (data.patch_error) {
-            html += `<div class="flypatch-msg flypatch-msg-error" data-line="${this.errorLine}">${escapeHtmlNoBr(data.patch_error)}${data.partial ? '\n<i>The Patched view shows the workflow as it was when the error happened.</i>' : ''}</div>`;
+            let note = keptOld ? '\n<i>The workflow view still shows the last working version (press Refresh to see this one).</i>' : (data.partial ? '\n<i>The Patched view shows the workflow as it was when the error happened.</i>' : '');
+            html += `<div class="flypatch-msg flypatch-msg-error" data-line="${this.errorLine}">${escapeHtmlNoBr(data.patch_error)}${note}</div>`;
         }
         if (data.original_error) {
             html += `<div class="flypatch-msg flypatch-msg-error">Swarm couldn't build the workflow for the current parameters: ${escapeHtmlNoBr(data.original_error)}</div>`;

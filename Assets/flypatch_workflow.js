@@ -363,9 +363,46 @@ class FlyPatchWorkflowView {
         return `<div class="flypatch-wf-node fp-state-removed" data-id="${escapeHtmlNoBr(id)}"><div class="flypatch-wf-head"><span class="flypatch-wf-caret"> </span><span class="flypatch-wf-index">–</span><span class="flypatch-wf-class">${escapeHtmlNoBr(node.class_type)}</span><span class="flypatch-wf-id">#${escapeHtmlNoBr(id)}</span><span class="flypatch-wf-badge fp-badge-removed">removed</span><span class="flypatch-wf-summary">${escapeHtmlNoBr(summary.join('  '))}</span></div></div>`;
     }
 
+    /**
+     * Highlights the nodes a script line works on.
+     * @param highlight {affected: Set, referenced: Set} of node IDs, or null to clear.
+     */
+    setLineHighlight(highlight) {
+        this.lineHighlight = highlight;
+        this.applyLineHighlight();
+    }
+
+    /** Applies the current line highlight classes to the rendered rows (removed-node rows included). */
+    applyLineHighlight() {
+        for (let row of this.list.querySelectorAll('.fp-line-affected, .fp-line-ref')) {
+            row.classList.remove('fp-line-affected', 'fp-line-ref');
+        }
+        let highlight = this.lineHighlight;
+        if (!highlight) {
+            return;
+        }
+        for (let row of this.list.querySelectorAll('.flypatch-wf-node')) {
+            if (highlight.affected.has(row.dataset.id)) {
+                row.classList.add('fp-line-affected');
+            }
+            else if (highlight.referenced.has(row.dataset.id)) {
+                row.classList.add('fp-line-ref');
+            }
+        }
+    }
+
+    /** Scrolls to the first row highlighted for the cursor's line, if any. */
+    scrollToLineHighlight() {
+        let row = this.list.querySelector('.fp-line-affected') || this.list.querySelector('.fp-line-ref');
+        if (row) {
+            row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }
+    }
+
     /** Hides rows that don't match the filter. */
     applyFilter() {
         this.ghostCache = null;
+        this.applyLineHighlight();
         for (let row of this.list.querySelectorAll('.flypatch-wf-node')) {
             let show = this.filter.length == 0 || row.querySelector('.flypatch-wf-head').textContent.toLowerCase().includes(this.filter);
             row.style.display = show ? '' : 'none';

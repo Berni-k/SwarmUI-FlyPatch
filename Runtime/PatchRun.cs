@@ -167,6 +167,47 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     /// <summary>Messages from 'log', 'dump' and warnings, in order (for the editor's output panel).</summary>
     public List<JObject> Messages = [];
 
+    /// <summary>Nodes created, changed or removed by each source line (for the editor's cursor-line highlight).</summary>
+    public Dictionary<int, HashSet<string>> LineAffected = [];
+
+    /// <summary>Nodes each source line looked up or read from, without changing them (for the editor's cursor-line highlight).</summary>
+    public Dictionary<int, HashSet<string>> LineReferenced = [];
+
+    /// <summary>Records a node against the current source line in one of the per-line maps.</summary>
+    public void NoteLine(Dictionary<int, HashSet<string>> map, string id)
+    {
+        if (CurrentLine <= 0 || id is null)
+        {
+            return;
+        }
+        if (!map.TryGetValue(CurrentLine, out HashSet<string> set))
+        {
+            set = [];
+            map[CurrentLine] = set;
+        }
+        set.Add(id);
+    }
+
+    /// <summary>Records that the current line read from the node(s) a value refers to.</summary>
+    public void NoteReference(FlyValue value)
+    {
+        if (value is null)
+        {
+            return;
+        }
+        if (value.Kind == ValueKind.Node || value.Kind == ValueKind.Output)
+        {
+            NoteLine(LineReferenced, value.NodeId);
+        }
+        else if (value.Kind == ValueKind.NodeSet)
+        {
+            foreach (string id in value.NodeIds)
+            {
+                NoteLine(LineReferenced, id);
+            }
+        }
+    }
+
     /// <summary>Records a message for the editor.</summary>
     public void AddMessage(string kind, string text)
     {
@@ -179,7 +220,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     /// <summary>Records that an input of a node was changed on the current line.</summary>
     public void MarkChanged(string id, string input)
     {
-        Touched[id] = CurrentLine;
+        Touch(id);
         if (!Created.Contains(id))
         {
             if (!ChangedInputs.TryGetValue(id, out HashSet<string> set))

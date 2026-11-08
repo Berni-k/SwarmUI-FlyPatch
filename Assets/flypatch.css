@@ -413,6 +413,24 @@
 .fp-state-removed .flypatch-wf-class {
     text-decoration: line-through;
 }
+.flypatch-wf-node.fp-line-affected {
+    background: color-mix(in srgb, var(--emphasis) 26%, var(--background-soft));
+    outline: 2px solid color-mix(in srgb, var(--emphasis) 85%, transparent);
+    outline-offset: -1px;
+}
+.flypatch-wf-node.fp-line-ref {
+    background: color-mix(in srgb, var(--emphasis) 10%, var(--background-soft));
+    outline: 1px dashed color-mix(in srgb, var(--emphasis) 70%, transparent);
+    outline-offset: -1px;
+}
+.flypatch-line-info {
+    color: var(--emphasis);
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+.flypatch-line-info:empty {
+    display: none;
+}
 .flypatch-wf-node.fp-hovered {
     outline: 1px solid var(--emphasis);
 }

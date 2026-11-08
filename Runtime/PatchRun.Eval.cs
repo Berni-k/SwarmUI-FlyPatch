@@ -58,7 +58,11 @@ public partial class PatchRun
             case BuiltinExpr builtin:
                 return GetBuiltin(builtin.Name, env);
             case SlotExpr slot:
-                return GetSlot(slot.Name);
+                {
+                    FlyValue slotValue = GetSlot(slot.Name);
+                    NoteReference(slotValue);
+                    return slotValue;
+                }
             case SelectorExpr sel:
                 return EvalSelector(sel, env, false);
             case NodeLiteralExpr nodeLit:
@@ -140,6 +144,7 @@ public partial class PatchRun
         }
         if (env.TryGet(name.Name, out FlyValue value))
         {
+            NoteReference(value);
             return value;
         }
         RequireGraph();
@@ -264,6 +269,10 @@ public partial class PatchRun
                     matches = i >= 0 && i < matches.Count ? [matches[(int)i]] : [];
                     break;
                 }
+        }
+        foreach (string id in matches)
+        {
+            NoteLine(LineReferenced, id);
         }
         return matches;
     }

@@ -123,7 +123,7 @@ public static class FlyPatchAPI
     public static readonly Regex ErrorLineMatcher = new(@"FlyPatch line (\d+)", RegexOptions.Compiled);
 
     [API.APIDescription("Generates the workflow for the given generation input, both without and with the given FlyPatch script, for the editor's workflow view.",
-        "\"original\": {...}, \"patched\": {...}, \"created\": [ids], \"changed\": {id: [inputs]}, \"removed\": {id: node}, \"messages\": [...], \"patch_error\": \"...\", \"error_line\": 0, \"original_error\": \"...\"")]
+        "\"original\": {...}, \"patched\": {...}, \"created\": [ids], \"changed\": {id: [inputs]}, \"removed\": {id: node}, \"messages\": [...], \"line_nodes\": {\"line\": {\"affected\": [ids], \"referenced\": [ids]}}, \"patch_error\": \"...\", \"error_line\": 0, \"original_error\": \"...\"")]
     public static async Task<JObject> FlyPatchPreview(Session session, JObject rawInput)
     {
         if (rawInput["input"] is not JObject genInput)
@@ -174,6 +174,17 @@ public static class FlyPatchAPI
             }
             result["removed"] = removed;
             result["messages"] = new JArray(run.Messages);
+            JObject lineNodes = [];
+            foreach (int line in run.LineAffected.Keys.Union(run.LineReferenced.Keys).Order())
+            {
+                HashSet<string> affected = run.LineAffected.GetValueOrDefault(line) ?? [];
+                lineNodes[$"{line}"] = new JObject()
+                {
+                    ["affected"] = new JArray(affected.ToArray()),
+                    ["referenced"] = new JArray((run.LineReferenced.GetValueOrDefault(line) ?? []).Where(id => !affected.Contains(id)).ToArray())
+                };
+            }
+            result["line_nodes"] = lineNodes;
         }
         return result;
     }
