@@ -485,22 +485,6 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
             case SetStmt set:
                 ExecSet(set, env);
                 return;
-            case UnsetStmt unset:
-                {
-                    foreach (string id in EvalNodeIds(unset.Target, env))
-                    {
-                        JObject inputs = Inputs(id);
-                        NodeDef def = Info.Get(ClassOf(id));
-                        if (def is not null && !def.Inputs.ContainsKey(unset.Input) && !inputs.ContainsKey(unset.Input))
-                        {
-                            throw UnknownInputError(id, unset.Input, def);
-                        }
-                        inputs.Remove(unset.Input);
-                        MarkChanged(id, unset.Input);
-                    }
-                    G.UsedInputs = null;
-                    return;
-                }
             case RerouteStmt reroute:
                 {
                     FlyValue from = AsOutput(Eval(reroute.From, env), "reroute source");

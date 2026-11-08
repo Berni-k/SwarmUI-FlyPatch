@@ -195,13 +195,6 @@ public class Parser
                     return ParseOn();
                 case "set":
                     return ParseSet();
-                case "unset":
-                    {
-                        Next();
-                        MemberExpr target = ParseInputTarget("unset");
-                        ExpectStatementEnd();
-                        return new UnsetStmt() { Line = line, Target = target.Target, Input = target.Member };
-                    }
                 case "reroute":
                     {
                         Next();
@@ -314,6 +307,18 @@ public class Parser
             }
         }
         Expr expr = ParseExpr();
+        if (Peek.IsOp("="))
+        {
+            // 'Node.input = value' sets one input on every matching node.
+            Token eq = Next();
+            if (expr is not MemberExpr member || member.Mode == MemberMode.Out || member.IsIndex)
+            {
+                throw Error(eq, "only names ('name = value'), slots ('@slot = value') and node inputs ('Node.input = value') can be assigned");
+            }
+            Expr value = ParseExpr();
+            ExpectStatementEnd();
+            return new SetStmt() { Line = line, Target = member.Target, Fields = [new FieldAssign() { Name = member.Member, Value = value, Line = eq.Line }] };
+        }
         ExpectStatementEnd();
         return new ExprStmt() { Line = line, Value = expr };
     }
@@ -332,7 +337,7 @@ public class Parser
         return new OnStmt() { Line = onTok.Line, Hook = hook, Body = body };
     }
 
-    /// <summary>Parses 'set X.y = v' or 'set X { y: v }'.</summary>
+    /// <summary>Parses 'set X { a: 1, b: 2 }' (several inputs at once; a single input is written 'X.a = 1').</summary>
     public Stmt ParseSet()
     {
         Token setTok = Next();
@@ -343,17 +348,14 @@ public class Parser
             ExpectStatementEnd();
             return new SetStmt() { Line = setTok.Line, Target = target, Fields = fields };
         }
-        if (target is not MemberExpr member || member.Mode == MemberMode.Out || member.IsIndex)
+        if (target is MemberExpr member && Peek.IsOp("="))
         {
-            throw Error(Peek, "expected 'set Node.input = value' or 'set Node { input: value }'");
+            throw Error(setTok, $"'set' takes a block of inputs: 'set Node {{ a: 1, b: 2 }}'. A single input is written 'Node.{member.Member} = value'");
         }
-        Token eq = ExpectOp("=", "in 'set Node.input = value'");
-        Expr value = ParseExpr();
-        ExpectStatementEnd();
-        return new SetStmt() { Line = setTok.Line, Target = member.Target, Fields = [new FieldAssign() { Name = member.Member, Value = value, Line = eq.Line }] };
+        throw Error(Peek, "expected 'set Node { input: value, ... }'");
     }
 
-    /// <summary>Parses a 'Node.input' target, as used by unset and splice-before.</summary>
+    /// <summary>Parses a 'Node.input' target, as used by splice-before.</summary>
     public MemberExpr ParseInputTarget(string context)
     {
         Token start = Peek;

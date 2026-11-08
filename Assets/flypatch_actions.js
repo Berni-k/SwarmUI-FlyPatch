@@ -127,18 +127,18 @@ class FlyPatchSnippets {
             let srcRef = `${view.selectorFor(src)}.${view.outputMember(src, value[1])}`;
             let type = view.linkType(src, value[1], id, input);
             items.push({ label: `Insert a node before '${input}'`, code: `splice before ${target}:\n${this.spliceBody(type)}` });
-            items.push({ label: `Connect '${input}' to another output`, code: `set ${target} = ${srcRef}  # change to the new source` });
-            items.push({ label: `Disconnect '${input}'`, code: `unset ${target}` });
+            items.push({ label: `Connect '${input}' to another output`, code: `${target} = ${srcRef}  # change to the new source` });
+            items.push({ label: `Disconnect '${input}'`, code: `${target} = null` });
         }
         else {
-            items.push({ label: `Set '${input}'`, code: `set ${target} = ${this.literal(value)}` });
+            items.push({ label: `Set '${input}'`, code: `${target} = ${this.literal(value)}` });
             let info = this.classes[node.class_type];
             let def = info ? info.i.find(i => i[0] == input) : null;
             if (def && def[3] && def[3].length > 1) {
                 let others = def[3].filter(o => o != value).slice(0, 3).map(o => this.literal(o)).join(', ');
-                items.push({ label: `Set '${input}' to another choice`, code: `set ${target} = ${this.literal(def[3].find(o => o != value))}  # also: ${others}` });
+                items.push({ label: `Set '${input}' to another choice`, code: `${target} = ${this.literal(def[3].find(o => o != value))}  # also: ${others}` });
             }
-            items.push({ label: `Unset '${input}' (use its default)`, code: `unset ${target}` });
+            items.push({ label: `Remove '${input}' (use its default)`, code: `${target} = null` });
         }
         return { title: `${node.class_type} #${id} . ${input}`, items: items };
     }

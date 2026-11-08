@@ -2,7 +2,7 @@
 class FlyPatchSyntax {
     constructor() {
         /** Keywords that only count at the start of a statement. */
-        this.statementKeywords = ['on', 'set', 'unset', 'reroute', 'splice', 'remove', 'bypass', 'save', 'if', 'elif', 'else', 'for', 'require', 'log', 'dump', 'fail'];
+        this.statementKeywords = ['on', 'set', 'reroute', 'splice', 'remove', 'bypass', 'save', 'if', 'elif', 'else', 'for', 'require', 'log', 'dump', 'fail'];
         /** Keywords that count anywhere. */
         this.wordKeywords = ['and', 'or', 'not', 'in', 'after', 'before', 'via', 'as', 'first', 'last', 'new', 'has', 'from', 'to'];
         /** Literal constants. */
@@ -42,8 +42,7 @@ class FlyPatchSyntax {
         /** Autocomplete descriptions for keywords. */
         this.keywordDocs = {
             on: 'on <hook>:  run the block at a point in Swarm\'s build (model, pre_sample, image, final, ...)',
-            set: 'set Node.input = value   or   set Node { a: 1, b: 2 }\nChanges inputs on every matching node.',
-            unset: 'unset Node.input\nRemoves an input (back to its default, or disconnected).',
+            set: 'set Node { a: 1, b: 2 }\nChanges several inputs on every matching node. A single input is written Node.input = value; null removes an input.',
             reroute: 'reroute old -> new\nEverything that used output "old" now uses "new" instead.',
             splice: 'splice after Node:   or   splice before Node.input:\nInserts a chain of nodes; lines use $in (original) and $prev (previous line).',
             remove: 'remove Node\nDeletes nodes (only if nothing still uses them).',
@@ -98,7 +97,7 @@ class FlyPatchSyntax {
             'model.class': 'The main model\'s architecture ID, eg "flux-1-dev", "stable-diffusion-xl-v1-base"',
             'model.compat': 'The main model\'s family, eg "flux-1", "stable-diffusion-xl-v1". Best for "is this any Flux model" checks.',
             'load.type': 'In "on every_model": which model is loading ("Base", "Refiner", "Video", ...)',
-            'param.': 'Any Swarm parameter by ID, eg $param.refinerupscale, $param.loras (null if unset)',
+            'param.': 'Any Swarm parameter by ID, eg $param.refinerupscale, $param.loras (null if not set)',
             'in': 'In a splice block: the original value being spliced',
             'prev': 'In a splice block: the previous line\'s result ($in on the first line)'
         };

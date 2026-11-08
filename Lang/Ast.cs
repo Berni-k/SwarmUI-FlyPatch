@@ -244,7 +244,7 @@ public class OnStmt : Stmt
     public List<Stmt> Body = [];
 }
 
-/// <summary>'set target.input = value' or 'set target { a: 1, b: 2 }'.</summary>
+/// <summary>'target.input = value' or 'set target { a: 1, b: 2 }' (a null value removes the input).</summary>
 public class SetStmt : Stmt
 {
     /// <summary>The node(s) to modify.</summary>
@@ -252,16 +252,6 @@ public class SetStmt : Stmt
 
     /// <summary>The inputs to set.</summary>
     public List<FieldAssign> Fields = [];
-}
-
-/// <summary>'unset target.input'.</summary>
-public class UnsetStmt : Stmt
-{
-    /// <summary>The node(s) to modify.</summary>
-    public Expr Target;
-
-    /// <summary>The input to remove.</summary>
-    public string Input;
 }
 
 /// <summary>'reroute old -> new'.</summary>

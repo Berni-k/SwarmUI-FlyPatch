@@ -16,8 +16,8 @@ FlyPatch is a SwarmUI extension that lets you change the ComfyUI workflow Swarm 
 # Comments start with '#'. One statement per line; a line ending in ':' opens an indented block.
 
 # Change inputs on nodes Swarm created (even ones Swarm has no parameter for)
+SwarmKSampler[first].cfg = 4.5
 set SwarmKSampler { sigma_max: 14.6, rho: 7 }
-set SwarmKSampler[first].cfg = 4.5
 
 # Create a node: ClassName { input: value, ... }
 loader = UpscaleModelLoader { model_name: model("4x-UltraSharp") }
@@ -36,7 +36,7 @@ splice after VAEDecode[last]:
 
 # Flow control
 if $model.compat ~ "flux":
-    set SwarmKSampler.cfg = 1
+    SwarmKSampler.cfg = 1
 
 for dec in VAEDecode:
     tiled = VAEDecodeTiled { samples: dec.samples, vae: dec.vae, tile_size: 768 }
@@ -48,8 +48,9 @@ The main ideas:
 - **Nodes are found by class, not by ID.** `VAEDecode` means "the VAEDecode node(s)". `VAEDecode[last]` picks the last one, and `CLIPTextEncode(text ~ "cat")` filters by input value. Swarm's node IDs change from one generation to the next, so patches never need them.
 - **`Class { ... }` creates a node.** `name = ...` gives it a name for later lines.
 - **`node.thing`** is an output of the node (`loader.VAE`) or, failing that, the current value of one of its inputs (`dec.samples`).
+- **`Node.input = value` changes an input** on every matching node; `set Node { a: 1, b: 2 }` changes several at once, and `= null` removes an input.
 - **`on <hook>:` blocks** run at a fixed point while Swarm builds the workflow. Inside them, **slots** (`@model`, `@image`, ...) are Swarm's own "current model", "current image", and so on. Assign a slot and every later Swarm step builds on your version.
-- **Statements outside any `on` block** run at the end, on the finished graph. A simple `set` tweak needs no `on` block.
+- **Statements outside any `on` block** run at the end, on the finished graph. A simple input tweak needs no `on` block.
 
 ## 2. Values
 
@@ -79,7 +80,7 @@ Functions: `min max round floor ceil abs int float str lower upper`, `exists(sel
 | `$seed`, `$steps`, `$cfg`, `$width`, `$height` | The main generation parameters |
 | `$prompt`, `$negative` | Prompt texts |
 | `$model.name`, `$model.class`, `$model.compat` | The main model's file, architecture (`flux-1-dev`), family (`flux-1`) |
-| `$param.<id>` | Any Swarm parameter by ID, eg `$param.refinerupscale` (`null` if unset) |
+| `$param.<id>` | Any Swarm parameter by ID, eg `$param.refinerupscale` (`null` if not set) |
 | `$load.type` | In `on every_model`: which model is loading (`"Base"`, `"Refiner"`, ...) |
 | `$features` | The backend's feature flags (a list) |
 | `$in`, `$prev` | In `splice` blocks: the original value, and the previous line's result |
@@ -118,8 +119,8 @@ Statements outside any `on` block run as part of `on final`.
 |---|---|
 | `name = value` | Names a node, output or value for later lines |
 | `@slot = value` | Replaces Swarm's current model / image / ... (inside a hook) |
-| `set Sel.input = value` / `set Sel { a: 1, b: 2 }` | Sets inputs on every matching node |
-| `unset Sel.input` | Removes an input (back to its default, or disconnected) |
+| `Sel.input = value` | Sets an input on every matching node (`null` removes it) |
+| `set Sel { a: 1, b: 2 }` | Sets several inputs at once |
 | `reroute old -> new` | Moves everything that used output `old` over to `new` |
 | `splice after Sel:` / `splice before Sel.input:` | Inserts a chain of nodes (block lines use `$in`, `$prev`) |
 | `remove Sel` | Deletes nodes (only if nothing still uses them) |
@@ -142,10 +143,10 @@ That's the whole language. Part 2 has the exact rules, and section 14 has ready-
 - **Comments:** `#` to the end of the line, except inside strings.
 - **Blocks:** a line ending in `:` opens a block made of the following lines indented further. Spaces or tabs both work, but don't mix them within a block. Blank and comment-only lines are ignored.
 - **Line continuation:** a statement continues over several lines while a `{`, `[` or `(` is open, so node literals can be written vertically.
-- **Identifiers:** `[A-Za-z_][A-Za-z0-9_]*`. Names that aren't valid identifiers (common in custom node packs) can be quoted: `"Image Blend (WAS)" { ... }`, `set "CR Upscale Image"."rescale_factor" = 2`.
+- **Identifiers:** `[A-Za-z_][A-Za-z0-9_]*`. Names that aren't valid identifiers (common in custom node packs) can be quoted: `"Image Blend (WAS)" { ... }`, `"CR Upscale Image"."rescale_factor" = 2`.
 - **Keywords** (case-sensitive):
   - Always reserved: `and or not true false null in elif else`.
-  - Only at the start of a statement: `on set unset reroute splice remove bypass save if for require log dump fail`.
+  - Only at the start of a statement: `on set reroute splice remove bypass save if for require log dump fail`.
   - Only in their spot: `after before via as first last`, and the filter words `new has from to`.
 
   A class whose name collides with a keyword must be quoted.
@@ -186,7 +187,7 @@ In a value position, `node.X` is resolved in this order:
 
 If `X` exactly matches both an output and an input, it's an error; write `node.out.X` or `node.in.X`. Since exact case is tried first, `lora.model` is the input and `lora.MODEL` the output.
 
-After `set`, `unset` and `splice before`, `node.X` always means **input** `X`.
+On the left of `=` and after `splice before`, `node.X` always means **input** `X`.
 
 ### 7.4 Names
 
@@ -240,19 +241,19 @@ Deferred statements and explicit `on final` blocks run in source order.
 
 ## 9. Statements in detail
 
-### 9.1 `set` and `unset`
+### 9.1 Changing inputs: `Node.input = value` and `set`
 
 ```
-set SwarmKSampler.sigma_max = 14.6
+SwarmKSampler.sigma_max = 14.6
+dec.vae = loader.VAE                             # connect an input to an output
+SwarmKSampler.model_negative = null              # remove an input
+VAEDecodeTiled?.tile_size = 768                  # optional: no error if there's no match
 set SwarmKSampler { sigma_max: 14.6, rho: 7 }    # several inputs at once
-set dec.vae = loader.VAE                         # connect an input to an output
-set VAEDecodeTiled? { tile_size: 768 }           # optional: no error if there's no match
-unset SwarmKSampler.model_negative
 ```
 
-- The target is a selector or a name. With several matches, **every** match changes.
+- The node is a selector or a name. With several matches, **every** match changes.
 - No match is an error unless the selector is optional (`?`).
-- `null` removes the input, the same as `unset`.
+- `null` removes the input, so it falls back to its default (or becomes disconnected).
 - A float given to an integer input is rounded, with a warning.
 - Values are checked against the input: dropdown values must be valid choices (with suggestions), and links must have a compatible type.
 
@@ -306,7 +307,7 @@ Adds an extra output through Swarm's own save node, so it shows up in the UI and
 
 ```
 if $model.compat ~ "flux":
-    set SwarmKSampler.cfg = 1
+    SwarmKSampler.cfg = 1
 elif $model.compat == "stable-diffusion-xl-v1":
     on model:
         @model = FreeU_V2 { model: @model, b1: 1.3, b2: 1.4, s1: 0.9, s2: 0.2 }
@@ -395,7 +396,7 @@ SwarmKSampler(not new)                   # created by Swarm
 
 ### 11.4 How many matches
 
-- **Any number** is fine for `set`, `unset`, `remove`, `bypass`, `for`, `splice`, `count` and `exists`.
+- **Any number** is fine for input changes (`Sel.input = value`, `set`), `remove`, `bypass`, `for`, `splice`, `count` and `exists`.
 - **Exactly one** is needed for `name = Sel` (otherwise the name holds them all, section 7.4), outputs, `reroute`, slots and node-literal fields. More than one is an error that suggests `[first]` or `[last]`.
 
 ### 11.5 Optional `?`
