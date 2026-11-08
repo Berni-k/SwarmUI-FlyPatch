@@ -184,6 +184,10 @@ class FlyPatchEditor {
      * (one level deeper after a line ending in ':'). Without a known cursor position, it goes at the end of the script.
      */
     insertSnippet(code) {
+        if (this.snippetOpensBlock(code)) {
+            this.insertTopLevelSnippet(code);
+            return;
+        }
         let ta = this.textarea;
         let value = ta.value;
         let pos = this.caretKnown ? ta.selectionEnd : value.length;
@@ -216,7 +220,60 @@ class FlyPatchEditor {
         let end = insertAt + text.length;
         ta.setSelectionRange(end, end);
         this.caretKnown = true;
-        let lineNumber = value.substring(0, insertAt).split('\n').length + (text.startsWith('\n') ? 1 : 0);
+        this.scrollToOffset(insertAt + (text.startsWith('\n') ? 1 : 0));
+    }
+
+    /** True if a snippet opens an indented block (eg 'splice after X:'), which then gets inserted at the top level. */
+    snippetOpensBlock(code) {
+        return code.split('\n').some(line => line.replace(/#.*$/, '').trimEnd().endsWith(':'));
+    }
+
+    /**
+     * Inserts a block snippet at the top level, unindented, after the end of the top-level statement the cursor is in (so it never splits an
+     * existing block), separated by a blank line. On a blank top-level line it simply goes there. Without a known cursor it goes at the end.
+     */
+    insertTopLevelSnippet(code) {
+        let ta = this.textarea;
+        let value = ta.value;
+        let lines = value.split('\n');
+        let isBlank = line => line.trim().length == 0 || line.trim().startsWith('#');
+        let startsStatement = line => !isBlank(line) && !/^[ \t]/.test(line) && !/^[}\])]/.test(line);
+        let cursorLine = this.caretKnown ? value.substring(0, ta.selectionEnd).split('\n').length - 1 : lines.length - 1;
+        let lastLine = cursorLine;
+        for (let i = cursorLine + 1; i < lines.length && !startsStatement(lines[i]); i++) {
+            lastLine = i;
+        }
+        while (lastLine > cursorLine && lines[lastLine].trim().length == 0) {
+            lastLine--;
+        }
+        let lineStart = lines.slice(0, lastLine).reduce((sum, l) => sum + l.length + 1, 0);
+        let lineEnd = lineStart + lines[lastLine].length;
+        let nextIsCode = lastLine + 1 < lines.length && lines[lastLine + 1].trim().length > 0;
+        let text;
+        let codeStart;
+        ta.focus();
+        if (lines[lastLine].trim().length == 0) {
+            let previousIsCode = lastLine > 0 && lines[lastLine - 1].trim().length > 0;
+            ta.setSelectionRange(lineStart, lineEnd);
+            text = (previousIsCode ? '\n' : '') + code + (nextIsCode ? '\n' : '');
+            codeStart = lineStart + (previousIsCode ? 1 : 0);
+        }
+        else {
+            ta.setSelectionRange(lineEnd, lineEnd);
+            text = '\n\n' + code + (nextIsCode ? '\n' : '');
+            codeStart = lineEnd + 2;
+        }
+        this.codeKeys.insertText(text);
+        let caret = codeStart + code.length;
+        ta.setSelectionRange(caret, caret);
+        this.caretKnown = true;
+        this.scrollToOffset(codeStart);
+    }
+
+    /** Scrolls the editor so the line at the given text offset is comfortably in view. */
+    scrollToOffset(offset) {
+        let ta = this.textarea;
+        let lineNumber = ta.value.substring(0, offset).split('\n').length;
         let lineHeight = parseFloat(window.getComputedStyle(ta).lineHeight) || 19;
         let wantedTop = (lineNumber - 1) * lineHeight;
         if (wantedTop < ta.scrollTop || wantedTop > ta.scrollTop + ta.clientHeight - lineHeight * 3) {

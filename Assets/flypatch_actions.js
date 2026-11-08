@@ -58,13 +58,13 @@ class FlyPatchSnippets {
         return result;
     }
 
-    /** A 'splice' block body line for a data type: an example node if one fits, otherwise a no-op placeholder. */
+    /** A 'splice' block body line for a data type: a fitting node to start from, otherwise '$in' (a pass-through line to replace). */
     spliceBody(type) {
         let example = this.spliceExamples[type];
         if (example && (!this.editor.nodeClasses || this.classes[example.split(' ')[0]])) {
-            return `    ${example}  # example: edit or replace`;
+            return `    ${example}`;
         }
-        return `    $in  # replace with a node that takes $in, eg: SomeNode { input: $in }`;
+        return `    $in`;
     }
 
     /** Writes 'set target { ... }' on one line, or on several if it would be long. */
