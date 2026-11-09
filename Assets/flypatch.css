@@ -1,3 +1,15 @@
+/* ---------- Theme-derived status colors ----------
+   Swarm themes define --green/--yellow/--red, mostly as pure #00ff00/#ffff00/#ff0000 (a few, like Catppuccin, are pastel).
+   FlyPatch keeps each theme's hue but mixes in its soft text color, so status colors (new/changed/removed, errors,
+   snippet categories) stay recognizable without being neon. On light themes --text-soft is dark, so the mix also darkens
+   neon colors enough to stay readable on a light background. */
+.flypatch-modal,
+.flypatch-param-tools {
+    --fp-green: color-mix(in oklab, var(--green, #98c379) 60%, var(--text-soft, #888));
+    --fp-yellow: color-mix(in oklab, var(--yellow, #e5c07b) 60%, var(--text-soft, #888));
+    --fp-red: color-mix(in oklab, var(--red, #e06c75) 60%, var(--text-soft, #888));
+}
+
 /* ---------- Syntax highlight overlay ---------- */
 .flypatch-hl-wrap {
     position: relative;
@@ -106,7 +118,7 @@
     font-size: 0.85rem;
 }
 .flypatch-file-status.flypatch-dirty {
-    color: var(--yellow, #e5c07b);
+    color: var(--fp-yellow);
 }
 .flypatch-spacer {
     flex: 1;
@@ -151,9 +163,9 @@
     padding: 8px 8px 8px 0;
 }
 .flypatch-gutter-error {
-    color: var(--red, #e06c75);
+    color: var(--fp-red);
     font-weight: 700;
-    background: color-mix(in srgb, var(--red, #e06c75) 20%, transparent);
+    background: color-mix(in srgb, var(--fp-red) 20%, transparent);
 }
 .flypatch-editor-host {
     flex: 1;
@@ -197,14 +209,14 @@
     cursor: pointer;
 }
 .flypatch-msg-error {
-    color: var(--red, #e06c75);
-    background: color-mix(in srgb, var(--red, #e06c75) 10%, transparent);
+    color: var(--fp-red);
+    background: color-mix(in srgb, var(--fp-red) 10%, transparent);
 }
 .flypatch-msg-warning {
-    color: var(--yellow, #e5c07b);
+    color: var(--fp-yellow);
 }
 .flypatch-msg-ok {
-    color: var(--green, #98c379);
+    color: var(--fp-green);
 }
 .flypatch-msg-line {
     color: var(--text-soft);
@@ -420,25 +432,25 @@
     font-weight: 600;
 }
 .fp-badge-created {
-    background: color-mix(in srgb, var(--green, #98c379) 30%, transparent);
-    color: var(--green, #98c379);
+    background: color-mix(in srgb, var(--fp-green) 30%, transparent);
+    color: var(--fp-green);
 }
 .fp-badge-changed {
-    background: color-mix(in srgb, var(--yellow, #e5c07b) 30%, transparent);
-    color: var(--yellow, #e5c07b);
+    background: color-mix(in srgb, var(--fp-yellow) 30%, transparent);
+    color: var(--fp-yellow);
 }
 .fp-badge-removed {
-    background: color-mix(in srgb, var(--red, #e06c75) 30%, transparent);
-    color: var(--red, #e06c75);
+    background: color-mix(in srgb, var(--fp-red) 30%, transparent);
+    color: var(--fp-red);
 }
 .fp-state-created {
-    border-left-color: var(--green, #98c379);
+    border-left-color: var(--fp-green);
 }
 .fp-state-changed {
-    border-left-color: var(--yellow, #e5c07b);
+    border-left-color: var(--fp-yellow);
 }
 .fp-state-removed {
-    border-left-color: var(--red, #e06c75);
+    border-left-color: var(--fp-red);
     opacity: 0.65;
 }
 .fp-state-removed .flypatch-wf-class {
@@ -500,7 +512,7 @@
     border-radius: 3px;
 }
 .flypatch-wf-row.fp-input-changed {
-    background: color-mix(in srgb, var(--yellow, #e5c07b) 18%, transparent);
+    background: color-mix(in srgb, var(--fp-yellow) 18%, transparent);
 }
 .flypatch-wf-name {
     min-width: 9rem;
@@ -570,7 +582,7 @@
     background: var(--background);
 }
 .flypatch-wf-copy.fp-copied {
-    color: var(--green, #98c379);
+    color: var(--fp-green);
 }
 .flypatch-wf-row {
     align-items: center;
@@ -638,13 +650,13 @@
     --fp-kind-color: #c678dd;
 }
 .flypatch-menu-item.fp-kind-add {
-    --fp-kind-color: var(--green, #98c379);
+    --fp-kind-color: var(--fp-green);
 }
 .flypatch-menu-item.fp-kind-change {
-    --fp-kind-color: var(--yellow, #e5c07b);
+    --fp-kind-color: var(--fp-yellow);
 }
 .flypatch-menu-item.fp-kind-remove {
-    --fp-kind-color: var(--red, #e06c75);
+    --fp-kind-color: var(--fp-red);
 }
 .flypatch-menu-item:hover {
     background: var(--box-selected-background, color-mix(in srgb, var(--emphasis) 25%, transparent));
