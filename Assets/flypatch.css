@@ -736,3 +736,158 @@
     color: var(--text);
     text-decoration: underline;
 }
+
+/* ---------- Diff workflow dialog ---------- */
+.flypatch-diff-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 1070;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 4vh 16px;
+    background: rgba(0, 0, 0, 0.45);
+}
+.flypatch-diff-panel {
+    width: 46rem;
+    max-width: 100%;
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: var(--popup-back, var(--background-soft));
+    border: 1px solid var(--light-border);
+    border-radius: 6px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+}
+.flypatch-diff-head {
+    display: flex;
+    align-items: center;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--light-border);
+}
+.flypatch-diff-title {
+    font-weight: 600;
+}
+.flypatch-diff-x {
+    background: none;
+    border: none;
+    color: var(--text-soft);
+    font-size: 1.3rem;
+    line-height: 1;
+    cursor: pointer;
+}
+.flypatch-diff-x:hover {
+    color: var(--text);
+}
+.flypatch-diff-intro {
+    padding: 0.5rem 0.75rem 0;
+    color: var(--text-soft);
+    font-size: 0.85rem;
+}
+.flypatch-diff-drop {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0.6rem 0.75rem;
+    padding: 0.8rem;
+    border: 2px dashed var(--light-border);
+    border-radius: 6px;
+    color: var(--text-soft);
+}
+.flypatch-diff-drop span {
+    flex: 1;
+    min-width: 12rem;
+}
+.flypatch-diff-drop.fp-drag {
+    border-color: var(--emphasis);
+    background: color-mix(in srgb, var(--emphasis) 10%, transparent);
+}
+.flypatch-diff-result {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 0.75rem;
+    font-size: 0.85rem;
+}
+.flypatch-diff-status {
+    color: var(--text-soft);
+    padding: 0.25rem 0;
+}
+.flypatch-diff-status.fp-error,
+.flypatch-diff-verify.fp-error {
+    color: var(--fp-red);
+}
+.flypatch-diff-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+.fp-diff-new {
+    color: var(--fp-green);
+}
+.fp-diff-removed {
+    color: var(--fp-red);
+}
+.flypatch-diff-verify {
+    margin-top: 0.4rem;
+}
+.flypatch-diff-verify.fp-ok {
+    color: var(--fp-green);
+}
+.flypatch-diff-verify.fp-warn {
+    color: var(--fp-yellow);
+}
+.flypatch-diff-notes {
+    margin-top: 0.4rem;
+    color: var(--text-soft);
+}
+.flypatch-diff-list {
+    margin: 0.1rem 0 0;
+    padding-left: 1.25rem;
+    color: var(--text-soft);
+}
+.flypatch-diff-more {
+    list-style: none;
+    font-style: italic;
+}
+.flypatch-diff-params {
+    margin-top: 0.5rem;
+    color: var(--text-soft);
+}
+.flypatch-diff-param-row {
+    display: block;
+    margin: 0.15rem 0 0 0.25rem;
+    color: var(--text);
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+.flypatch-diff-param-name {
+    font-family: var(--font-monospace), monospace;
+}
+.flypatch-diff-param-from {
+    color: var(--text-soft);
+}
+.flypatch-diff-code {
+    margin: 0.5rem 0 0.25rem;
+    padding: 0.5rem 0.6rem;
+    border-radius: 4px;
+    background: var(--background);
+    font-family: var(--font-monospace), monospace;
+    font-size: 0.8rem;
+    line-height: 1.4;
+    white-space: pre;
+    overflow-x: auto;
+    color: var(--text);
+}
+.flypatch-diff-code.fp-empty {
+    color: var(--text-soft);
+    font-style: italic;
+}
+.flypatch-diff-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    border-top: 1px solid var(--light-border);
+}

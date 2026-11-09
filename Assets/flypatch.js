@@ -59,6 +59,7 @@ class FlyPatchEditor {
                             <div class="flypatch-wf-scroll"></div>
                             <div class="flypatch-wf-footer">
                                 <button class="basic-button flypatch-add-node-button" title="Search for a node class and insert a line that creates it">+ Add node</button>
+                                <button class="basic-button flypatch-diff-button" title="Compare a workflow you changed in ComfyUI with Swarm's, and get a patch for the differences">Diff workflow</button>
                                 <span class="flypatch-wf-hint">Tip: the wrench on a node, input or output inserts a patch line for it at the cursor.</span>
                             </div>
                         </div>
@@ -106,6 +107,12 @@ class FlyPatchEditor {
                 });
             }
             this.picker.show(e.currentTarget, code => this.insertSnippet(code));
+        });
+        this.diffDialog = new FlyPatchDiffDialog(this);
+        q('.flypatch-diff-button').addEventListener('click', () => {
+            this.menu.close();
+            this.picker.close();
+            this.diffDialog.open();
         });
         /** True once the user has placed the caret in the editor (otherwise snippets go at the end). */
         this.caretKnown = false;

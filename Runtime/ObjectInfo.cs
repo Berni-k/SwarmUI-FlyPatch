@@ -26,6 +26,18 @@ public class InputDef
 
     /// <summary>True if this input takes a link (rather than a widget value).</summary>
     public bool IsLinkType => !WidgetTypes.Contains(Type);
+
+    /// <summary>True if the node declares the input with 'forceInput', so ComfyUI's frontend shows a socket instead of a widget.</summary>
+    public bool ForceInput;
+
+    /// <summary>True if ComfyUI's frontend adds a "control after generate" widget after this one (its value follows this one in saved workflows).</summary>
+    public bool ControlAfterGenerate;
+
+    /// <summary>True if ComfyUI's frontend adds an upload button widget after this one (eg LoadImage's 'image'), which also stores a value in saved workflows.</summary>
+    public bool HasUpload;
+
+    /// <summary>True if ComfyUI's frontend shows this input as a widget, so saved (UI-format) workflows store its value in 'widgets_values'.</summary>
+    public bool IsWidget => !IsLinkType && !ForceInput;
 }
 
 /// <summary>Definition of one node class, from Comfy's object_info.</summary>
@@ -103,6 +115,9 @@ public class NodeDef
                 }
             }
             input.Default = opts?["default"];
+            input.ForceInput = opts?["forceInput"]?.Type == JTokenType.Boolean && opts["forceInput"].Value<bool>();
+            input.ControlAfterGenerate = opts?["control_after_generate"]?.Type == JTokenType.Boolean && opts["control_after_generate"].Value<bool>();
+            input.HasUpload = opts is not null && opts.Properties().Any(p => p.Name.EndsWith("_upload") && p.Value.Type == JTokenType.Boolean && p.Value.Value<bool>());
             if (input.Default is null && input.Options is not null && input.Options.Count > 0)
             {
                 input.Default = input.Options[0];

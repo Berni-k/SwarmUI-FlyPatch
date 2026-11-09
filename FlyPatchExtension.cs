@@ -35,6 +35,7 @@ public class FlyPatchExtension : Extension
         ScriptFiles.Add("Assets/flypatch_autocomplete.js");
         ScriptFiles.Add("Assets/flypatch_workflow.js");
         ScriptFiles.Add("Assets/flypatch_actions.js");
+        ScriptFiles.Add("Assets/flypatch_diff.js");
         ScriptFiles.Add("Assets/flypatch.js");
         StyleSheetFiles.Add("Assets/flypatch.css");
     }

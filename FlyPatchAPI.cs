@@ -34,6 +34,7 @@ public static class FlyPatchAPI
         API.RegisterAPICall(FlyPatchDeleteScript, true, Permission);
         API.RegisterAPICall(FlyPatchPreview, false, Permission);
         API.RegisterAPICall(FlyPatchNodeInfo, false, Permission);
+        API.RegisterAPICall(FlyPatchDiffWorkflow, false, Permission);
     }
 
     /// <summary>Cleans a script name into a safe relative path (no extension), or returns null if nothing is left.</summary>
@@ -389,6 +390,188 @@ public static class FlyPatchAPI
             result["patched_markers"] = HookMarkersJson(run, patched);
         }
         return result;
+    }
+
+    [API.APIDescription("Compares a ComfyUI workflow (API or saved UI format) with the workflow Swarm generates for the given input, and writes FlyPatch statements for the differences.",
+        "\"format\": \"api|ui\", \"original_count\": 0, \"edited_count\": 0, \"matched_by_id\": 0, \"matched_by_structure\": 0, \"new_nodes\": [\"Class\"], \"removed_nodes\": [\"Class\"], \"statements\": [\"...\"], \"params\": [{\"node\", \"input\", \"param\", \"from\", \"to\", \"code\"}], \"notes\": [\"...\"], \"remaining\": [\"...\"], \"verify_error\": \"...\"")]
+    public static async Task<JObject> FlyPatchDiffWorkflow(Session session, JObject rawInput)
+    {
+        if (rawInput["input"] is not JObject genInput)
+        {
+            return new JObject() { ["error"] = "Missing 'input'." };
+        }
+        JToken file = rawInput["workflow"];
+        if (file is not null && file.Type == JTokenType.String)
+        {
+            try
+            {
+                file = JToken.Parse($"{file}");
+            }
+            catch (Exception ex)
+            {
+                return new JObject() { ["error"] = $"That file isn't valid JSON: {ex.Message}" };
+            }
+        }
+        Dictionary<string, string> pathFingerprints = ResolveCachedValues(session, genInput, rawInput["new_fingerprints"] as JObject);
+        if (pathFingerprints is null)
+        {
+            return new JObject() { ["need_full"] = true };
+        }
+        ComfyUIAPIAbstractBackend backend = ComfyUIBackendExtension.RunningComfyBackends.FirstOrDefault();
+        if (backend is null)
+        {
+            return new JObject() { ["error"] = "Diffing a workflow needs a running local ComfyUI backend." };
+        }
+        ObjectInfo info = ObjectInfo.Current();
+        List<string> notes = [];
+        JObject edited;
+        string format;
+        try
+        {
+            edited = Diff.WorkflowFormat.ToApi(file, info, notes, out format);
+        }
+        catch (Lang.FlyPatchException ex)
+        {
+            return new JObject() { ["error"] = $"Couldn't read the workflow: {ex.Message}" };
+        }
+        string pathFormat = backend.SupportedFeatures.Contains("folderbackslash") ? "\\" : "/";
+        HashSet<string> features = [.. backend.SupportedFeatures];
+        (JObject original, string originalError, PatchRun originalRun) = GenerateWith(session, genInput, "", pathFormat, features, pathFingerprints);
+        if (original is null)
+        {
+            return new JObject() { ["error"] = $"Couldn't generate Swarm's workflow to compare with: {originalError}" };
+        }
+        Func<string, string, JToken, string> paramOf = SwarmParamLookup(originalRun);
+        Diff.WorkflowDiff diff = new() { Original = original, Edited = edited, Info = info, ParamOf = paramOf };
+        if (rawInput["names"] is JArray names)
+        {
+            diff.TakenNames.UnionWith(names.Select(n => $"{n}"));
+        }
+        diff.Match();
+        diff.Generate();
+        notes.AddRange(diff.Notes.Distinct());
+        JObject result = new()
+        {
+            ["format"] = format,
+            ["original_count"] = original.Count,
+            ["edited_count"] = edited.Count,
+            ["matched_by_id"] = diff.MatchedById,
+            ["matched_by_structure"] = diff.MatchedByStructure,
+            ["new_nodes"] = new JArray(diff.NewNodes.Select(id => Diff.WorkflowDiff.ClassOf(edited, id)).ToArray()),
+            ["removed_nodes"] = new JArray(diff.RemovedNodes.Select(id => Diff.WorkflowDiff.ClassOf(original, id)).ToArray()),
+            ["statements"] = new JArray(diff.Statements.ToArray()),
+            ["params"] = new JArray(diff.ParamChanges.ToArray()),
+            ["notes"] = new JArray(notes.ToArray())
+        };
+        // Check the result: apply the generated patch and compare again.
+        string script = Diff.WorkflowDiff.Compose(diff.Statements);
+        if (script.Length > 0)
+        {
+            (JObject patched, string patchError, PatchRun _) = GenerateWith(session, genInput, script, pathFormat, features, pathFingerprints);
+            if (patched is null)
+            {
+                result["verify_error"] = patchError;
+            }
+            else
+            {
+                result["remaining"] = new JArray(Diff.WorkflowDiff.Remaining(patched, edited, info, paramOf).Take(20).ToArray());
+            }
+        }
+        else
+        {
+            result["remaining"] = new JArray(Diff.WorkflowDiff.Remaining(original, edited, info, paramOf).Take(20).ToArray());
+        }
+        return result;
+    }
+
+    /// <summary>File extensions dropped when comparing model names with parameter values.</summary>
+    public static readonly string[] ModelExtensions = [".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf", ".sft"];
+
+    /// <summary>A comparable form of a value for spotting Swarm parameter values in a workflow: lowercased text with '/' and no model extension, or an invariant number. Null for values too common or too large to tell anything.</summary>
+    public static string ComparableValue(object value)
+    {
+        switch (value)
+        {
+            case T2IModel model:
+                return ComparableValue(model.Name);
+            case JValue json:
+                return ComparableValue(json.Value);
+            case string text:
+                {
+                    if (text.Length == 0 || text.Length > MaxPreviewTextLength)
+                    {
+                        return null;
+                    }
+                    string clean = text.Trim().Replace('\\', '/').ToLowerFast();
+                    foreach (string ext in ModelExtensions)
+                    {
+                        if (clean.EndsWith(ext))
+                        {
+                            clean = clean[..^ext.Length];
+                            break;
+                        }
+                    }
+                    return "s:" + clean;
+                }
+            case long or int or double or float or decimal:
+                {
+                    double number = Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
+                    if (number == 0 || number == 1 || number == -1)
+                    {
+                        return null;
+                    }
+                    return "n:" + number.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+                }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Builds the lookup that says which original workflow values come from Swarm parameters (so a diff doesn't freeze them into the patch):
+    /// seeds by input name, the prompt nodes by where 'on pre_sample' found the conditioning, and anything equal to a parameter's value.
+    /// </summary>
+    public static Func<string, string, JToken, string> SwarmParamLookup(PatchRun run)
+    {
+        Dictionary<string, string> byValue = [];
+        Dictionary<string, string> promptNodes = [];
+        if (run?.G?.UserInput is T2IParamInput userInput)
+        {
+            foreach ((string key, object value) in userInput.InternalSet.ValuesInput)
+            {
+                string comparable = ComparableValue(value);
+                if (comparable is not null)
+                {
+                    byValue.TryAdd(comparable, key);
+                }
+            }
+        }
+        if (run is not null)
+        {
+            foreach ((string id, List<JObject> markers) in run.HookMarkers)
+            {
+                foreach (JObject marker in markers)
+                {
+                    if ($"{marker["hook"]}" == "pre_sample" && $"{marker["slot"]}" is "positive" or "negative")
+                    {
+                        promptNodes[id] = $"{marker["slot"]}" == "positive" ? "prompt" : "negativeprompt";
+                    }
+                }
+            }
+        }
+        return (id, input, value) =>
+        {
+            string lower = input.ToLowerFast();
+            if (lower == "seed" || lower == "noise_seed")
+            {
+                return "seed";
+            }
+            if (value?.Type == JTokenType.String && promptNodes.TryGetValue(id, out string promptParam))
+            {
+                return promptParam;
+            }
+            string comparable = ComparableValue(value);
+            return comparable is not null && byValue.TryGetValue(comparable, out string param) ? param : null;
+        };
     }
 
     /// <summary>The run's hook markers (which node each hook's slots point at) for nodes still in the workflow, eg {"4": [{"hook": "model", "slot": "model", "output": 0}]}.</summary>
