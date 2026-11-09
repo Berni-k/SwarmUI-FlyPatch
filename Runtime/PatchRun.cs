@@ -269,7 +269,9 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
 
     /// <summary>
     /// Records where the hook's writable slots point, straight from Swarm's trackers (no conversion nodes are created).
-    /// The editor shows these as 'on hook' tags, so you can see which node a hook block would build on.
+    /// The editor offers these as 'on hook' snippets on the node a hook block would build on.
+    /// When several hooks point the same slot at the same output, only the earliest is kept (patching there does practically the same),
+    /// except that 'on model' replaces the base model's 'every_model' marker.
     /// </summary>
     public void RecordHookSlots(HookKind hook)
     {
@@ -287,9 +289,29 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                 list = [];
                 HookMarkers[id] = list;
             }
-            if (list.Any(m => $"{m["hook"]}" == hookName && $"{m["slot"]}" == slot && $"{m["load"]}" == (loadType ?? "")))
+            string output = $"{path[1]}";
+            string everyModel = HookInfo.Name(HookKind.EveryModel);
+            bool sameSpot(JObject m) => $"{m["slot"]}" == slot && $"{m["output"]}" == output;
+            if (hook == HookKind.EveryModel)
             {
-                return;
+                // Each load gets its own every_model snippet, unless an earlier hook already covers this output.
+                if (list.Any(m => sameSpot(m) && ($"{m["hook"]}" != everyModel || $"{m["load"]}" == loadType)))
+                {
+                    return;
+                }
+            }
+            else
+            {
+                // Hooks run in order, so an existing marker for the same slot and output is from an earlier hook: keep only that one.
+                if (list.Any(m => sameSpot(m) && $"{m["hook"]}" != everyModel))
+                {
+                    return;
+                }
+                // The base model's every_model load runs before 'on model'; for the same output, 'on model' is the simpler place to patch.
+                if (hook == HookKind.Model)
+                {
+                    list.RemoveAll(m => sameSpot(m) && $"{m["hook"]}" == everyModel);
+                }
             }
             JObject marker = new() { ["hook"] = hookName, ["slot"] = slot, ["output"] = path[1] };
             if (loadType is not null)
