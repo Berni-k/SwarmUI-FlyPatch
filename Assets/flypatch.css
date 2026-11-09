@@ -292,19 +292,6 @@
     border-bottom: 1px solid var(--light-border);
     flex-wrap: wrap;
 }
-.flypatch-mode-toggle .basic-button {
-    border-radius: 0;
-}
-.flypatch-mode-toggle .basic-button:first-child {
-    border-radius: 4px 0 0 4px;
-}
-.flypatch-mode-toggle .basic-button:last-child {
-    border-radius: 0 4px 4px 0;
-}
-.flypatch-mode-button.flypatch-mode-active {
-    background: var(--emphasis);
-    color: var(--emphasis-text, var(--text));
-}
 .flypatch-live-label {
     display: flex;
     align-items: center;

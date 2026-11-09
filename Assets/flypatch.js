@@ -49,9 +49,7 @@ class FlyPatchEditor {
                         </div>
                         <div class="flypatch-right">
                             <div class="flypatch-wf-toolbar">
-                                <span class="flypatch-mode-toggle">
-                                    <button class="basic-button flypatch-mode-button" data-mode="original">Original</button><button class="basic-button flypatch-mode-button" data-mode="patched">Patched</button>
-                                </span>
+                                <label class="flypatch-live-label" title="Show the workflow with the patch applied (untick to see Swarm's original workflow)"><input type="checkbox" class="flypatch-patched-check" checked> Patched</label>
                                 <label class="flypatch-live-label" title="Re-generate the preview shortly after each edit"><input type="checkbox" class="flypatch-live-check" checked> Live</label>
                                 <button class="basic-button flypatch-refresh-button" title="Re-generate the preview (Ctrl+Enter)">Refresh</button>
                                 <input type="text" class="auto-input-text flypatch-wf-filter" placeholder="Filter nodes...">
@@ -139,20 +137,17 @@ class FlyPatchEditor {
         q('.flypatch-close-button').addEventListener('click', () => this.close());
         q('.flypatch-refresh-button').addEventListener('click', () => this.runPreview());
         q('.flypatch-wf-filter').addEventListener('input', e => this.view.setFilter(e.target.value));
-        for (let button of this.modal.querySelectorAll('.flypatch-mode-button')) {
-            button.addEventListener('click', () => {
-                this.view.setMode(button.dataset.mode);
-                this.updateModeButtons();
-                this.updateStats();
-            });
-        }
+        this.patchedCheck = q('.flypatch-patched-check');
+        this.patchedCheck.addEventListener('change', () => {
+            this.view.setMode(this.patchedCheck.checked ? 'patched' : 'original');
+            this.updateStats();
+        });
         this.messages.addEventListener('click', e => {
             let item = e.target.closest('[data-line]');
             if (item && parseInt(item.dataset.line) > 0) {
                 this.goToLine(parseInt(item.dataset.line));
             }
         });
-        this.updateModeButtons();
     }
 
     /** Opens the editor for the given parameter textarea. */
@@ -652,13 +647,6 @@ class FlyPatchEditor {
         this.fileStatus.classList.toggle('flypatch-dirty', isError);
         clearTimeout(this.statusTimer);
         this.statusTimer = setTimeout(() => this.updateFileStatus(), 4000);
-    }
-
-    /** Highlights the active mode button. */
-    updateModeButtons() {
-        for (let button of this.modal.querySelectorAll('.flypatch-mode-button')) {
-            button.classList.toggle('flypatch-mode-active', button.dataset.mode == this.view.mode);
-        }
     }
 
     /** Updates the node count / diff summary. */
