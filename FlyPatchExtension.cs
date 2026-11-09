@@ -67,7 +67,12 @@ public class FlyPatchExtension : Extension
         }
         if (string.IsNullOrWhiteSpace(text))
         {
-            return;
+            // Editor previews still need a (patch-less) run, to record which nodes each hook's slots point at.
+            if (Capture.Value is null)
+            {
+                return;
+            }
+            text = "";
         }
         Script script = ScriptCache.Get(text);
         PatchRun run = new(g, script);

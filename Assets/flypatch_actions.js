@@ -67,6 +67,39 @@ class FlyPatchSnippets {
         return `    $in`;
     }
 
+    /** Comfy data type of each slot. */
+    get slotTypes() {
+        return { model: 'MODEL', clip: 'CLIP', vae: 'VAE', positive: 'CONDITIONING', negative: 'CONDITIONING', latent: 'LATENT', image: 'IMAGE' };
+    }
+
+    /**
+     * A snippet that patches a slot in a hook, eg 'on model:' with '@model = FreeU_V2 { model: @model, ... }'.
+     * Uses a fitting node for the slot's type when there is one, otherwise a pass-through '@slot = @slot' to replace.
+     * For 'every_model' the line is wrapped in an 'if $load.type == ...' check for the load it was recorded in.
+     */
+    hookSnippet(marker) {
+        let slot = `@${marker.slot}`;
+        let example = this.spliceExamples[this.slotTypes[marker.slot]];
+        let line = example && (!this.editor.nodeClasses || this.classes[example.split(' ')[0]]) ? `${slot} = ${example.replaceAll('$in', slot)}` : `${slot} = ${slot}`;
+        if (marker.hook == 'every_model' && marker.load) {
+            return `on every_model:\n    if $load.type == ${this.literal(marker.load)}:\n        ${line}`;
+        }
+        return `on ${marker.hook}:\n    ${line}`;
+    }
+
+    /** Menu items for patching a node through the hooks whose slots point at it (optionally only those for one output). */
+    hookActions(id, outputIndex = null) {
+        let items = [];
+        for (let marker of this.view.markersFor(id)) {
+            if (outputIndex != null && marker.output != outputIndex) {
+                continue;
+            }
+            let where = marker.load ? `"on ${marker.hook}" (${marker.load})` : `"on ${marker.hook}"`;
+            items.push({ label: `Patch @${marker.slot} in ${where}`, code: this.hookSnippet(marker) });
+        }
+        return items;
+    }
+
     /** Writes 'set target { ... }' on one line, or on several if it would be long. */
     setBlock(target, entries) {
         let oneLine = `set ${target} { ${entries.join(', ')} }`;
@@ -99,7 +132,7 @@ class FlyPatchSnippets {
         let sel = view.selectorFor(id);
         let inputs = node.inputs || {};
         let widgets = Object.keys(inputs).filter(n => !view.isLink(inputs[n], workflow));
-        let items = [];
+        let items = this.hookActions(id);
         items.push({ label: 'Give it a name (to use it later)', code: `${this.uniqueName(node.class_type)} = ${sel}` });
         if (widgets.length > 0) {
             items.push({ label: 'Set its values', code: this.setBlock(sel, widgets.map(n => `${this.member(n)}: ${this.literal(inputs[n])}`)) });
@@ -149,7 +182,7 @@ class FlyPatchSnippets {
         let node = view.graph.workflow[id];
         let ref = `${view.selectorFor(id)}.${view.outputMember(id, index)}`;
         let type = view.outputType(id, index);
-        let items = [];
+        let items = this.hookActions(id, index);
         items.push({ label: 'Insert a node after this output', code: `splice after ${ref}:\n${this.spliceBody(type)}` });
         items.push({ label: 'Give it a name (to use it later)', code: `${this.uniqueName(view.outputName(node.class_type, index))} = ${ref}` });
         if (type == 'IMAGE' || type == 'LATENT') {

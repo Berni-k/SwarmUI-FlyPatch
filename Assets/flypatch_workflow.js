@@ -264,7 +264,7 @@ class FlyPatchWorkflowView {
             nameHtml = `<span class="flypatch-wf-varname" title="${escapeHtmlNoBr('Names in the patch script:\n' + names.join('\n'))}">${shown}${more}</span>`;
         }
         let html = `<div class="flypatch-wf-node fp-state-${state}${expanded ? ' fp-expanded' : ''}" data-id="${escapeHtmlNoBr(id)}">`;
-        html += `<div class="flypatch-wf-head"><span class="flypatch-wf-caret">${expanded ? '▾' : '▸'}</span><span class="flypatch-wf-index"><span class="flypatch-wf-index-num">${index}</span>${this.copyHtml(this.nodeReference(id))}</span>${nameHtml}<span class="flypatch-wf-class">${escapeHtmlNoBr(node.class_type)}</span><span class="flypatch-wf-id">#${escapeHtmlNoBr(id)}</span>${badge}<span class="flypatch-wf-summary">${escapeHtmlNoBr(summary.join('  '))}</span>${this.wrenchHtml('node', '')}</div>`;
+        html += `<div class="flypatch-wf-head"><span class="flypatch-wf-caret">${expanded ? '▾' : '▸'}</span><span class="flypatch-wf-index"><span class="flypatch-wf-index-num">${index}</span>${this.copyHtml(this.nodeReference(id))}</span>${nameHtml}<span class="flypatch-wf-class">${escapeHtmlNoBr(node.class_type)}</span><span class="flypatch-wf-id">#${escapeHtmlNoBr(id)}</span>${badge}${this.hookTagsHtml(id)}<span class="flypatch-wf-summary">${escapeHtmlNoBr(summary.join('  '))}</span>${this.wrenchHtml('node', '')}</div>`;
         if (expanded) {
             html += this.bodyHtml(graph, id, changedInputs);
         }
@@ -354,6 +354,34 @@ class FlyPatchWorkflowView {
     /** HTML for a wrench button that opens the patch-action menu for a node, input or output. */
     wrenchHtml(kind, attrs) {
         return `<button class="flypatch-wf-wrench" data-kind="${kind}" ${attrs} title="Patch actions: insert a line into the script"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z"/></svg></button>`;
+    }
+
+    /** The hook markers for a node in the current view (which hook slots point at it): [{hook, slot, output, load?}]. */
+    markersFor(id) {
+        if (!this.data) {
+            return [];
+        }
+        let markers = this.mode == 'patched' ? this.data.patched_markers : this.data.original_markers;
+        return (markers && markers[id]) || [];
+    }
+
+    /** HTML for the 'on hook' tags of a node, one per hook in run order, with the slots (and load types) in the tooltip. */
+    hookTagsHtml(id) {
+        let markers = this.markersFor(id);
+        if (markers.length == 0) {
+            return '';
+        }
+        let html = '';
+        for (let hook of flyPatchSyntax.hooks) {
+            let mine = markers.filter(m => m.hook == hook);
+            if (mine.length == 0) {
+                continue;
+            }
+            let slots = [...new Set(mine.map(m => `@${m.slot}${m.load ? ` (${m.load})` : ''}`))].join(', ');
+            let tip = `In "on ${hook}", ${slots} ${mine.length == 1 ? 'comes' : 'come'} from this node. Use the wrench to patch ${mine.length == 1 ? 'it' : 'them'} there.`;
+            html += `<span class="flypatch-wf-hook" title="${escapeHtmlNoBr(tip)}">on ${escapeHtmlNoBr(hook)}</span>`;
+        }
+        return html;
     }
 
     /** A FlyPatch class name, quoted if it isn't a plain identifier. */

@@ -332,8 +332,9 @@ public static class FlyPatchAPI
         string format = backend.SupportedFeatures.Contains("folderbackslash") ? "\\" : "/";
         HashSet<string> features = [.. backend.SupportedFeatures];
         JObject result = [];
-        (JObject original, string originalError, _) = GenerateWith(session, genInput, "", format, features, pathFingerprints);
+        (JObject original, string originalError, PatchRun originalRun) = GenerateWith(session, genInput, "", format, features, pathFingerprints);
         result["original"] = StripLargeStrings(original);
+        result["original_markers"] = HookMarkersJson(originalRun, original);
         if (originalError is not null)
         {
             result["original_error"] = originalError;
@@ -379,6 +380,25 @@ public static class FlyPatchAPI
             }
             result["line_nodes"] = lineNodes;
             result["node_names"] = NodeNames(run, patched);
+            result["patched_markers"] = HookMarkersJson(run, patched);
+        }
+        return result;
+    }
+
+    /// <summary>The run's hook markers (which node each hook's slots point at) for nodes still in the workflow, eg {"4": [{"hook": "model", "slot": "model", "output": 0}]}.</summary>
+    public static JObject HookMarkersJson(PatchRun run, JObject workflow)
+    {
+        JObject result = [];
+        if (run is null)
+        {
+            return result;
+        }
+        foreach ((string id, List<JObject> markers) in run.HookMarkers)
+        {
+            if (workflow is not null && workflow.ContainsKey(id))
+            {
+                result[id] = new JArray(markers.ToArray());
+            }
         }
         return result;
     }

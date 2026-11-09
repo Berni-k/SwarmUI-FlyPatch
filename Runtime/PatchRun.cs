@@ -261,6 +261,72 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
         }
     }
 
+    /// <summary>For the editor: which node each hook's writable slots point at when the hook starts, by node ID ({hook, slot, output, load?}).</summary>
+    public Dictionary<string, List<JObject>> HookMarkers = [];
+
+    /// <summary>
+    /// Records where the hook's writable slots point, straight from Swarm's trackers (no conversion nodes are created).
+    /// The editor shows these as 'on hook' tags, so you can see which node a hook block would build on.
+    /// </summary>
+    public void RecordHookSlots(HookKind hook)
+    {
+        string hookName = HookInfo.Name(hook);
+        string loadType = hook == HookKind.EveryModel ? G.LoadingModelType : null;
+        void add(string slot, JArray path)
+        {
+            if (path is null || path.Count != 2 || !G.Workflow.ContainsKey($"{path[0]}"))
+            {
+                return;
+            }
+            string id = $"{path[0]}";
+            if (!HookMarkers.TryGetValue(id, out List<JObject> list))
+            {
+                list = [];
+                HookMarkers[id] = list;
+            }
+            if (list.Any(m => $"{m["hook"]}" == hookName && $"{m["slot"]}" == slot && $"{m["load"]}" == (loadType ?? "")))
+            {
+                return;
+            }
+            JObject marker = new() { ["hook"] = hookName, ["slot"] = slot, ["output"] = path[1] };
+            if (loadType is not null)
+            {
+                marker["load"] = loadType;
+            }
+            list.Add(marker);
+        }
+        switch (hook)
+        {
+            case HookKind.Model:
+                add("model", G.CurrentModel?.Path);
+                add("clip", G.CurrentTextEnc?.Path);
+                add("vae", G.CurrentVae?.Path);
+                break;
+            case HookKind.EveryModel:
+                add("model", G.LoadingModel);
+                add("clip", G.LoadingClip);
+                add("vae", G.LoadingVAE);
+                break;
+            case HookKind.PreSample:
+                add("model", G.CurrentModel?.Path);
+                add("positive", G.FinalPrompt);
+                add("negative", G.FinalNegativePrompt);
+                add("latent", G.CurrentMedia?.Path);
+                break;
+            case HookKind.PostSample:
+                add("latent", G.CurrentMedia?.Path);
+                break;
+            case HookKind.PreDecode:
+                add("latent", G.CurrentMedia?.Path);
+                add("vae", G.CurrentVae?.Path);
+                break;
+            case HookKind.Image:
+            case HookKind.FinalImage:
+                add("image", G.CurrentMedia?.Path);
+                break;
+        }
+    }
+
     /// <summary>Records a message for the editor.</summary>
     public void AddMessage(string kind, string text)
     {
@@ -415,6 +481,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     public void RunHook(HookKind hook)
     {
         CurrentHook = hook;
+        RecordHookSlots(hook);
         try
         {
             foreach (ScheduledBlock block in Schedule)
