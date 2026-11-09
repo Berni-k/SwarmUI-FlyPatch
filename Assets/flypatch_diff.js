@@ -238,8 +238,12 @@ class FlyPatchDiffDialog {
         else if (data.remaining) {
             html += `<div class="flypatch-diff-verify fp-warn">Checked: ${data.remaining.length}${data.remaining.length >= 20 ? '+' : ''} difference${data.remaining.length == 1 ? '' : 's'} the patch doesn't cover:</div>${this.listHtml(data.remaining)}`;
         }
-        if (data.notes.length > 0) {
-            html += `<div class="flypatch-diff-notes">Notes:</div>${this.listHtml(data.notes)}`;
+        let notes = data.notes.slice();
+        if (data.raw) {
+            notes.unshift('Written in an \'on raw:\' block: Swarm\'s cleanup step changes this workflow after top-level code runs, so the patch has to run after it.');
+        }
+        if (notes.length > 0) {
+            html += `<div class="flypatch-diff-notes">Notes:</div>${this.listHtml(notes)}`;
         }
         if (data.params.length > 0) {
             html += `<div class="flypatch-diff-params"><div>Values that come from Swarm parameters are left out, so they keep following your settings. Tick any to fix them in the patch:</div>`;
@@ -254,7 +258,7 @@ class FlyPatchDiffDialog {
         this.renderCode();
     }
 
-    /** The patch text: the generated statements, plus any ticked Swarm-parameter values, in an 'on raw:' block. */
+    /** The patch text: the generated statements plus any ticked Swarm-parameter values, at the top level, or in an 'on raw:' block when the server needed that. */
     script() {
         if (!this.result) {
             return '';
@@ -265,6 +269,9 @@ class FlyPatchDiffDialog {
         }
         if (statements.length == 0) {
             return '';
+        }
+        if (!this.result.raw) {
+            return statements.join('\n');
         }
         let indent = '    ';
         let lines = ['on raw:'];

@@ -393,7 +393,7 @@ public static class FlyPatchAPI
     }
 
     [API.APIDescription("Compares a ComfyUI workflow (API or saved UI format) with the workflow Swarm generates for the given input, and writes FlyPatch statements for the differences.",
-        "\"format\": \"api|ui\", \"original_count\": 0, \"edited_count\": 0, \"matched_by_id\": 0, \"matched_by_structure\": 0, \"new_nodes\": [\"Class\"], \"removed_nodes\": [\"Class\"], \"statements\": [\"...\"], \"params\": [{\"node\", \"input\", \"param\", \"from\", \"to\", \"code\"}], \"notes\": [\"...\"], \"remaining\": [\"...\"], \"verify_error\": \"...\"")]
+        "\"format\": \"api|ui\", \"original_count\": 0, \"edited_count\": 0, \"matched_by_id\": 0, \"matched_by_structure\": 0, \"new_nodes\": [\"Class\"], \"removed_nodes\": [\"Class\"], \"statements\": [\"...\"], \"params\": [{\"node\", \"input\", \"param\", \"from\", \"to\", \"code\"}], \"notes\": [\"...\"], \"raw\": false, \"remaining\": [\"...\"], \"verify_error\": \"...\"")]
     public static async Task<JObject> FlyPatchDiffWorkflow(Session session, JObject rawInput)
     {
         if (rawInput["input"] is not JObject genInput)
@@ -463,23 +463,36 @@ public static class FlyPatchAPI
             ["params"] = new JArray(diff.ParamChanges.ToArray()),
             ["notes"] = new JArray(notes.ToArray())
         };
-        // Check the result: apply the generated patch and compare again.
-        string script = Diff.WorkflowDiff.Compose(diff.Statements);
-        if (script.Length > 0)
+        // Check the result: apply the generated patch and compare again. Top-level statements read best, but run before Swarm's post-cleanup,
+        // so if that version doesn't reproduce the file, try them in an 'on raw:' block (which sees exactly the finished workflow).
+        result["raw"] = false;
+        if (diff.Statements.Count == 0)
         {
-            (JObject patched, string patchError, PatchRun _) = GenerateWith(session, genInput, script, pathFormat, features, pathFingerprints);
-            if (patched is null)
+            result["remaining"] = new JArray(Diff.WorkflowDiff.Remaining(original, edited, info, paramOf).Take(20).ToArray());
+            return result;
+        }
+        (string error, List<string> remaining) check(bool raw)
+        {
+            (JObject patched, string patchError, PatchRun _) = GenerateWith(session, genInput, Diff.WorkflowDiff.Compose(diff.Statements, raw), pathFormat, features, pathFingerprints);
+            return patched is null ? (patchError, null) : (null, Diff.WorkflowDiff.Remaining(patched, edited, info, paramOf));
+        }
+        (string error, List<string> remaining) = check(false);
+        if (error is not null || remaining.Count > 0)
+        {
+            (string rawError, List<string> rawRemaining) = check(true);
+            if (rawError is null && (error is not null || rawRemaining.Count < remaining.Count))
             {
-                result["verify_error"] = patchError;
+                (error, remaining) = (rawError, rawRemaining);
+                result["raw"] = true;
             }
-            else
-            {
-                result["remaining"] = new JArray(Diff.WorkflowDiff.Remaining(patched, edited, info, paramOf).Take(20).ToArray());
-            }
+        }
+        if (error is not null)
+        {
+            result["verify_error"] = error;
         }
         else
         {
-            result["remaining"] = new JArray(Diff.WorkflowDiff.Remaining(original, edited, info, paramOf).Take(20).ToArray());
+            result["remaining"] = new JArray(remaining.Take(20).ToArray());
         }
         return result;
     }

@@ -11,7 +11,7 @@ namespace FlyPatch.Diff;
 
 /// <summary>
 /// Matches an edited workflow (eg changed in ComfyUI) against the workflow Swarm generated, and writes FlyPatch statements that turn the original into the edited one.
-/// Statements are written for an 'on raw:' block, so they see exactly the final workflow that was compared.
+/// Selectors are written for the finished workflow that was compared; see <see cref="Compose"/> for where the statements can run.
 /// </summary>
 public class WorkflowDiff
 {
@@ -426,6 +426,10 @@ public class WorkflowDiff
         List<string> fields = [];
         foreach (JProperty input in InputsOf(Edited, editId).Properties())
         {
+            if (Present(input.Value) is null)
+            {
+                continue;
+            }
             string text = ValueText(input.Value, spliceIn, splicePrev);
             if (text is null)
             {
@@ -600,8 +604,8 @@ public class WorkflowDiff
                 {
                     continue;
                 }
-                JToken was = origInputs[name];
-                JToken now = editInputs[name];
+                JToken was = Present(origInputs[name]);
+                JToken now = Present(editInputs[name]);
                 if (SameValue(was, now))
                 {
                     continue;
@@ -654,9 +658,17 @@ public class WorkflowDiff
         return text.Length > 80 ? text[..77] + "..." : text;
     }
 
-    /// <summary>True if an original and an edited input value mean the same (links compared through the node matching).</summary>
+    /// <summary>An input value with JSON null read as missing (Swarm writes some optional inputs as null; ComfyUI drops them when loading a workflow).</summary>
+    public static JToken Present(JToken value)
+    {
+        return value is null || value.Type == JTokenType.Null ? null : value;
+    }
+
+    /// <summary>True if an original and an edited input value mean the same (links compared through the node matching; null same as missing).</summary>
     public bool SameValue(JToken was, JToken now)
     {
+        was = Present(was);
+        now = Present(now);
         if (was is null || now is null)
         {
             return was is null && now is null;
@@ -844,20 +856,24 @@ public class WorkflowDiff
 
     #region Reporting
 
-    /// <summary>Puts statements into an 'on raw:' block (empty text if there are none).</summary>
-    public static string Compose(IEnumerable<string> statements)
+    /// <summary>
+    /// Writes the statements as a script (empty text if there are none): at the top level, where they run at 'on final', or in an 'on raw:' block.
+    /// Top level reads better, but runs before Swarm's post-cleanup step, which can remove or merge nodes (shifting selector positions, or undoing an edit);
+    /// 'on raw' runs on exactly the finished workflow that was compared.
+    /// </summary>
+    public static string Compose(IEnumerable<string> statements, bool raw)
     {
         List<string> list = [.. statements];
         if (list.Count == 0)
         {
             return "";
         }
-        StringBuilder sb = new("on raw:\n");
+        StringBuilder sb = new(raw ? "on raw:\n" : "");
         foreach (string statement in list)
         {
             foreach (string line in statement.Split('\n'))
             {
-                sb.Append(line.Length > 0 ? "    " + line : line).Append('\n');
+                sb.Append(raw && line.Length > 0 ? "    " + line : line).Append('\n');
             }
         }
         return sb.ToString();
