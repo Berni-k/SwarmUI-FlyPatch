@@ -431,14 +431,6 @@
     background: color-mix(in srgb, var(--red, #e06c75) 30%, transparent);
     color: var(--red, #e06c75);
 }
-/* 'on hook' tags: which hook's slots point at this node (same color as hooks in the code). */
-.flypatch-wf-hook {
-    font-family: var(--font-monospace), monospace;
-    font-size: 0.75rem;
-    color: #c678dd;
-    white-space: nowrap;
-    cursor: help;
-}
 .fp-state-created {
     border-left-color: var(--green, #98c379);
 }

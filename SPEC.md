@@ -535,7 +535,7 @@ on raw:
   - load / save / save-as / delete for saved scripts (Ctrl+S saves),
   - a live view of the original or patched workflow for the current Generate-tab parameters (Ctrl+Enter refreshes). While you type, it keeps showing the last working version until the script works again. In it:
     - new, changed and removed nodes are colored, and nodes show your script's names for them (and `save` labels),
-    - `on hook` tags mark the nodes each hook's writable slots point at (eg the model after its LoRAs gets `on model`, the decoded image `on image`); the wrench on a tagged node offers a ready `on hook:` block for it,
+    - the wrench on a node that a hook's writable slot points at (eg the model after its LoRAs at `on model`, the decoded image at `on image`) offers a ready `on hook:` block for it,
     - hovering a node lights up its links, colored by data type,
     - the nodes the cursor's line affects are highlighted,
     - wrench buttons insert patch lines, copy buttons copy a node's script reference, and **+ Add node** inserts a new-node template.
