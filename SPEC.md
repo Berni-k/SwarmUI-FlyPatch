@@ -534,7 +534,7 @@ on raw:
   - a code area with line numbers, indentation help and autocomplete (Ctrl+Space), with a description of the highlighted suggestion (statements, hooks and their slots, built-ins, functions, node signatures, input types/defaults/choices),
   - load / save / save-as / delete for saved scripts (Ctrl+S saves),
   - a live view of the original or patched workflow for the current Generate-tab parameters (Ctrl+Enter refreshes). While you type, it keeps showing the last working version until the script works again. In it:
-    - new, changed and removed nodes are colored, and nodes show your script's names for them (and `save` labels),
+    - new, changed and removed nodes are colored, and nodes show your script's names for them (and `save` labels). A node whose input *values* the patch set is **changed**; one where only connections moved (eg the node after a `splice`, or the users of a `reroute` or `bypass`) is **rewired**, in a quieter grey,
     - the wrench on a node that a hook's writable slot points at (eg the model after its LoRAs at `on model`, the decoded image at `on image`) offers a ready `on hook:` block for it,
     - hovering a node lights up its links, colored by data type,
     - the nodes the cursor's line affects are highlighted,

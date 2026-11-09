@@ -187,6 +187,7 @@ public partial class PatchRun
             throw UnknownInputError(id, inputName, def);
         }
         JToken json = CoerceForInput(className, inputName, inputDef, value);
+        bool rewire = FlyValue.IsLinkArray(json, null) || FlyValue.IsLinkArray(inputs[inputName], null);
         if (json is null)
         {
             inputs.Remove(inputName);
@@ -195,7 +196,7 @@ public partial class PatchRun
         {
             inputs[inputName] = json;
         }
-        MarkChanged(id, inputName);
+        MarkChanged(id, inputName, rewire);
     }
 
     #endregion
@@ -313,7 +314,7 @@ public partial class PatchRun
                 if (IsLinkTo(input.Value, from.NodeId, from.OutputIndex))
                 {
                     inputs[input.Name] = to.ToPath();
-                    MarkChanged(nodeProp.Name, input.Name);
+                    MarkChanged(nodeProp.Name, input.Name, true);
                     count++;
                 }
             }
@@ -414,7 +415,7 @@ public partial class PatchRun
                     if (IsLinkTo(input.Value, id, outIndex))
                     {
                         otherInputs[input.Name] = new JArray(passPath[0], passPath[1]);
-                        MarkChanged(nodeProp.Name, input.Name);
+                        MarkChanged(nodeProp.Name, input.Name, true);
                     }
                 }
             }

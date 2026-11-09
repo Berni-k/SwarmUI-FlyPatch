@@ -439,6 +439,10 @@
     background: color-mix(in srgb, var(--fp-yellow) 30%, transparent);
     color: var(--fp-yellow);
 }
+.fp-badge-rewired {
+    background: color-mix(in srgb, var(--text-soft) 22%, transparent);
+    color: var(--text-soft);
+}
 .fp-badge-removed {
     background: color-mix(in srgb, var(--fp-red) 30%, transparent);
     color: var(--fp-red);
@@ -448,6 +452,9 @@
 }
 .fp-state-changed {
     border-left-color: var(--fp-yellow);
+}
+.fp-state-rewired {
+    border-left-color: var(--text-soft);
 }
 .fp-state-removed {
     border-left-color: var(--fp-red);
@@ -513,6 +520,9 @@
 }
 .flypatch-wf-row.fp-input-changed {
     background: color-mix(in srgb, var(--fp-yellow) 18%, transparent);
+}
+.flypatch-wf-row.fp-input-rewired {
+    background: color-mix(in srgb, var(--text-soft) 16%, transparent);
 }
 .flypatch-wf-name {
     min-width: 9rem;

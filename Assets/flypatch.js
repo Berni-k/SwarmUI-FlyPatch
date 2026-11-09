@@ -670,7 +670,7 @@ class FlyPatchEditor {
         }
         let text = `${stats.nodes} nodes`;
         if (this.view.mode == 'patched') {
-            text += ` · ${stats.created} new · ${stats.changed} changed · ${stats.removed} removed`;
+            text += ` · ${stats.created} new · ${stats.changed} changed · ${stats.rewired} rewired · ${stats.removed} removed`;
         }
         this.statsElem.textContent = text;
     }

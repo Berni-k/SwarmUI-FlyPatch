@@ -161,8 +161,11 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     /// <summary>Warnings already logged, to avoid spam from loops.</summary>
     public HashSet<string> WarnedOnce = [];
 
-    /// <summary>Inputs changed by the patch on pre-existing nodes, by node ID (for the editor's diff view).</summary>
+    /// <summary>Inputs whose value was changed by the patch on pre-existing nodes, by node ID (for the editor's diff view).</summary>
     public Dictionary<string, HashSet<string>> ChangedInputs = [];
+
+    /// <summary>Inputs on pre-existing nodes where the patch only changed connections (eg a splice or reroute moved the link), by node ID (for the editor's diff view). An input is never in both maps.</summary>
+    public Dictionary<string, HashSet<string>> RewiredInputs = [];
 
     /// <summary>Copies of nodes removed by the patch, by node ID (for the editor's diff view).</summary>
     public Dictionary<string, JObject> RemovedNodes = [];
@@ -336,19 +339,41 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
         }
     }
 
-    /// <summary>Records that an input of a node was changed on the current line.</summary>
-    public void MarkChanged(string id, string input)
+    /// <summary>Records that an input of a node was changed on the current line. <paramref name="rewire"/> means only a connection changed (link to link, or a link added or removed), which the editor shows as "rewired"; any value change wins over that.</summary>
+    public void MarkChanged(string id, string input, bool rewire)
     {
         Touch(id);
-        if (!Created.Contains(id))
+        if (Created.Contains(id))
         {
-            if (!ChangedInputs.TryGetValue(id, out HashSet<string> set))
-            {
-                set = [];
-                ChangedInputs[id] = set;
-            }
-            set.Add(input);
+            return;
         }
+        if (rewire)
+        {
+            if (ChangedInputs.TryGetValue(id, out HashSet<string> changed) && changed.Contains(input))
+            {
+                return;
+            }
+            AddToSet(RewiredInputs, id, input);
+        }
+        else
+        {
+            AddToSet(ChangedInputs, id, input);
+            if (RewiredInputs.TryGetValue(id, out HashSet<string> rewired) && rewired.Remove(input) && rewired.Count == 0)
+            {
+                RewiredInputs.Remove(id);
+            }
+        }
+    }
+
+    /// <summary>Adds a value to the set stored under a key, creating the set if needed.</summary>
+    public static void AddToSet(Dictionary<string, HashSet<string>> map, string key, string value)
+    {
+        if (!map.TryGetValue(key, out HashSet<string> set))
+        {
+            set = [];
+            map[key] = set;
+        }
+        set.Add(value);
     }
 
     /// <summary>Logs a warning for the current line.</summary>

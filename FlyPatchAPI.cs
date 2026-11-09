@@ -311,7 +311,7 @@ public static class FlyPatchAPI
     public static readonly Regex ErrorLineMatcher = new(@"FlyPatch line (\d+)", RegexOptions.Compiled);
 
     [API.APIDescription("Generates the workflow for the given generation input, both without and with the given FlyPatch script, for the editor's workflow view.",
-        "\"original\": {...}, \"patched\": {...}, \"created\": [ids], \"changed\": {id: [inputs]}, \"removed\": {id: node}, \"messages\": [...], \"line_nodes\": {\"line\": {\"affected\": [ids], \"referenced\": [ids]}}, \"patch_error\": \"...\", \"error_line\": 0, \"original_error\": \"...\"")]
+        "\"original\": {...}, \"patched\": {...}, \"created\": [ids], \"changed\": {id: [inputs with new values]}, \"rewired\": {id: [inputs with only new connections]},\"removed\": {id: node}, \"messages\": [...], \"line_nodes\": {\"line\": {\"affected\": [ids], \"referenced\": [ids]}}, \"patch_error\": \"...\", \"error_line\": 0, \"original_error\": \"...\"")]
     public static async Task<JObject> FlyPatchPreview(Session session, JObject rawInput)
     {
         if (rawInput["input"] is not JObject genInput)
@@ -361,6 +361,12 @@ public static class FlyPatchAPI
                 changed[id] = new JArray(inputs.ToArray());
             }
             result["changed"] = changed;
+            JObject rewired = [];
+            foreach ((string id, HashSet<string> inputs) in run.RewiredInputs)
+            {
+                rewired[id] = new JArray(inputs.ToArray());
+            }
+            result["rewired"] = rewired;
             JObject removed = [];
             foreach ((string id, JObject node) in run.RemovedNodes)
             {

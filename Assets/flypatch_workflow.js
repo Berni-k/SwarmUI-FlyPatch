@@ -219,12 +219,13 @@ class FlyPatchWorkflowView {
         this.graph = graph;
         let created = new Set(patchedMode ? (data.created || []) : []);
         let changed = patchedMode ? (data.changed || {}) : {};
+        let rewired = patchedMode ? (data.rewired || {}) : {};
         let html = `<svg class="flypatch-wf-arcs" width="${this.gutter}"></svg>`;
         let index = 0;
         for (let id of graph.order) {
             index++;
-            let state = created.has(id) ? 'created' : (changed[id] ? 'changed' : 'normal');
-            html += this.nodeHtml(graph, id, index, state, new Set(changed[id] || []));
+            let state = created.has(id) ? 'created' : (changed[id] ? 'changed' : (rewired[id] ? 'rewired' : 'normal'));
+            html += this.nodeHtml(graph, id, index, state, new Set(changed[id] || []), new Set(rewired[id] || []));
         }
         let removed = patchedMode ? Object.keys(data.removed || {}) : [];
         if (removed.length > 0) {
@@ -238,8 +239,8 @@ class FlyPatchWorkflowView {
         this.applyFilter();
     }
 
-    /** HTML for one node row. */
-    nodeHtml(graph, id, index, state, changedInputs) {
+    /** HTML for one node row. State is 'created', 'changed' (an input value changed), 'rewired' (only connections changed) or 'normal'. */
+    nodeHtml(graph, id, index, state, changedInputs, rewiredInputs) {
         let node = graph.workflow[id];
         let inputs = node.inputs || {};
         let summary = [];
@@ -248,7 +249,8 @@ class FlyPatchWorkflowView {
                 summary.push(`${name}=${this.formatValue(inputs[name], 28)}`);
             }
         }
-        let badge = state == 'created' ? '<span class="flypatch-wf-badge fp-badge-created">new</span>' : (state == 'changed' ? '<span class="flypatch-wf-badge fp-badge-changed">changed</span>' : '');
+        let badgeText = { created: 'new', changed: 'changed', rewired: 'rewired' }[state];
+        let badge = badgeText ? `<span class="flypatch-wf-badge fp-badge-${state}">${badgeText}</span>` : '';
         let expanded = this.expanded.has(id);
         // The patch's names for this node, with the blocks they were given in (eg 'sharp =', 'for dec: tiled =', 'for dec'). Patched view only: node IDs can differ in the original workflow.
         let names = this.mode == 'patched' && this.data && this.data.node_names ? this.data.node_names[id] : null;
@@ -266,14 +268,14 @@ class FlyPatchWorkflowView {
         let html = `<div class="flypatch-wf-node fp-state-${state}${expanded ? ' fp-expanded' : ''}" data-id="${escapeHtmlNoBr(id)}">`;
         html += `<div class="flypatch-wf-head"><span class="flypatch-wf-caret">${expanded ? '▾' : '▸'}</span><span class="flypatch-wf-index"><span class="flypatch-wf-index-num">${index}</span>${this.copyHtml(this.nodeReference(id))}</span>${nameHtml}<span class="flypatch-wf-class">${escapeHtmlNoBr(node.class_type)}</span><span class="flypatch-wf-id">#${escapeHtmlNoBr(id)}</span>${badge}<span class="flypatch-wf-summary">${escapeHtmlNoBr(summary.join('  '))}</span>${this.wrenchHtml('node', '')}</div>`;
         if (expanded) {
-            html += this.bodyHtml(graph, id, changedInputs);
+            html += this.bodyHtml(graph, id, changedInputs, rewiredInputs);
         }
         html += '</div>';
         return html;
     }
 
     /** HTML for an expanded node's inputs and outputs. */
-    bodyHtml(graph, id, changedInputs) {
+    bodyHtml(graph, id, changedInputs, rewiredInputs) {
         let node = graph.workflow[id];
         let inputs = node.inputs || {};
         let base = this.nodeReference(id);
@@ -293,11 +295,14 @@ class FlyPatchWorkflowView {
             else {
                 valueHtml = `<span class="flypatch-wf-value">${escapeHtmlNoBr(this.formatValue(value, 0))}</span>`;
             }
-            html += `<div class="flypatch-wf-row${changedInputs.has(name) ? ' fp-input-changed' : ''}" data-input="${escapeHtmlNoBr(name)}">${this.copyHtml(`${base}.${member(name)}`)}<span class="flypatch-wf-name">${escapeHtmlNoBr(name)}</span><span class="flypatch-wf-val">${valueHtml}</span>${this.wrenchHtml('input', `data-name="${escapeHtmlNoBr(name)}"`)}</div>`;
+            let rowState = changedInputs.has(name) ? ' fp-input-changed' : (rewiredInputs.has(name) ? ' fp-input-rewired' : '');
+            html += `<div class="flypatch-wf-row${rowState}" data-input="${escapeHtmlNoBr(name)}">${this.copyHtml(`${base}.${member(name)}`)}<span class="flypatch-wf-name">${escapeHtmlNoBr(name)}</span><span class="flypatch-wf-val">${valueHtml}</span>${this.wrenchHtml('input', `data-name="${escapeHtmlNoBr(name)}"`)}</div>`;
         }
-        for (let name of changedInputs) {
-            if (!(name in inputs)) {
-                html += `<div class="flypatch-wf-row fp-input-changed"><span class="flypatch-wf-name">${escapeHtmlNoBr(name)}</span><span class="flypatch-wf-val"><i>(removed)</i></span></div>`;
+        for (let [set, rowClass, text] of [[changedInputs, 'fp-input-changed', 'removed'], [rewiredInputs, 'fp-input-rewired', 'disconnected']]) {
+            for (let name of set) {
+                if (!(name in inputs)) {
+                    html += `<div class="flypatch-wf-row ${rowClass}"><span class="flypatch-wf-name">${escapeHtmlNoBr(name)}</span><span class="flypatch-wf-val"><i>(${text})</i></span></div>`;
+                }
             }
         }
         let byIndex = {};
@@ -726,7 +731,7 @@ class FlyPatchWorkflowView {
         row.classList.add('fp-flash');
     }
 
-    /** Counts for the toolbar: {nodes, created, changed, removed}. */
+    /** Counts for the toolbar: {nodes, created, changed, rewired, removed}. A node with both value and connection changes counts as changed only. */
     stats() {
         if (!this.data) {
             return null;
@@ -736,6 +741,7 @@ class FlyPatchWorkflowView {
             nodes: workflow ? Object.keys(workflow).length : 0,
             created: (this.data.created || []).length,
             changed: Object.keys(this.data.changed || {}).length,
+            rewired: Object.keys(this.data.rewired || {}).filter(id => !(this.data.changed || {})[id]).length,
             removed: Object.keys(this.data.removed || {}).length
         };
     }
