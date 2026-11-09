@@ -1,0 +1,412 @@
+# FlyPatch Language
+
+A FlyPatch script (a *patch*) edits the ComfyUI workflow Swarm builds for a generation.
+
+```
+SwarmKSampler.cfg = 4.5                           # set an input
+set SwarmKSampler { sigma_max: 14.6, rho: 7 }     # set several
+
+on model:                                         # run at a build stage
+    @model = FreeU_V2 { model: @model, b1: 1.3, b2: 1.4, s1: 0.9, s2: 0.2 }
+
+splice VAEDecode[last]:                           # insert nodes after an output
+    ImageSharpen { image: $in, sharpen_radius: 1, sigma: 0.5, alpha: 0.3 }
+
+if $model.compat ~ "flux":
+    SwarmKSampler.cfg = 1
+```
+
+- Nodes are found by class (*selectors*), never by Swarm's changing IDs.
+- `Class { ... }` creates a node.
+- `on hook:` runs at a build stage. `@slots` are Swarm's current model, image, etc.; assigning one makes later Swarm steps use it.
+- Graph statements outside `on` run at the end (`on final`).
+
+## 1. Syntax
+
+- `#` starts a comment (outside strings).
+- One statement per line. A line ending in `:` opens a block of further-indented lines. Spaces or tabs; don't mix them in one block.
+- A statement continues across lines while `{`, `[` or `(` is open.
+- Identifiers: `[A-Za-z_][A-Za-z0-9_]*`. Quote anything else: `"Image Blend (WAS)" { ... }`, `"CR Upscale Image"."rescale_factor" = 2`.
+- Keywords (case-sensitive):
+  - reserved: `and or not true false null in elif else`
+  - at statement start: `on set reroute splice remove bypass save if for require log fail`
+  - in place only: `after before as first last new has from to`
+
+  Quote a class named like a keyword.
+
+## 2. Values
+
+| Kind | Examples / notes |
+|---|---|
+| Integer | `20`, `-3`, `0xFF`. 64-bit. |
+| Float | `1.5`, `.5`, `1e-3` |
+| String | `"a\n"`, `'a'` (escapes `\n \t \" \' \\`). `"""raw"""`: no escapes, multi-line, leading newline dropped. |
+| Boolean, null | `true`, `false`, `null` |
+| List | `[1, 2, 3]`, sent as a JSON array. A 2-item `["id", n]` is a Comfy link, so it warns. |
+| New node | `ImageSharpen { image: @image, alpha: 0.3 }` |
+| Existing node(s) | `VAEDecode[last]`, `CLIPTextEncode(text ~ "cat")` (section 4) |
+| Output / input | `loader.VAE`, `loader.2`, `dec.samples` |
+| Name | anything bound with `name = ...` |
+| Built-in, slot | `$steps`, `@model` (sections 7, 8) |
+
+## 3. Nodes and names
+
+### 3.1 Creating nodes
+
+`Class { input: value, ... }`
+
+- Fields separated by `,` or newlines; trailing comma allowed.
+- Omitted inputs take their default. A required input without one is an error.
+- Unknown classes and inputs are errors, with suggestions.
+- As a value it means its first output. `Class { ... }.VAE` picks another.
+
+### 3.2 `node.X`
+
+Resolved in order:
+
+1. number: output index (`loader.2`)
+2. output name (`loader.VAE`)
+3. output type: first output of it (`loader.CLIP`)
+4. input name: the input's current value or link (`SwarmKSampler.model` = what feeds it)
+5. output name or type, ignoring case (`decode.image`)
+
+An exact match on both an output and an input is an error: write `node.out.X` or `node.in.X`. Exact case wins, so `lora.model` is the input, `lora.MODEL` the output.
+
+Left of `=`, in `bypass node.X` and in `splice before node.X:`, `X` is always an input.
+
+### 3.3 Names
+
+```
+up    = UpscaleModelLoader { model_name: model("4x-UltraSharp") }
+dec   = VAEDecode[last]
+scale = $width / 1024
+```
+
+- Holds a node, an output or a value. A multi-match selector binds all matches; an optional no-match binds `null`.
+- Global for the generation, usable by any block that runs later. Except:
+  - names set in `on every_model` belong to that load,
+  - `for` variables exist only in the loop,
+  - `$in`, `$prev` exist only in `splice` blocks.
+- Rebinding never deletes nodes.
+- An unbound bare name is a class selector.
+
+## 4. Selectors
+
+Find existing nodes.
+
+```
+VAEDecode                     # class
+"Image Blend (WAS)"           # quoted class
+VAEDecode|VAEDecodeTiled      # either
+"*Sampler*"                   # glob (quoted)
+*                             # all nodes
+id(9)                         # node ID (escape hatch)
+```
+
+A quoted string is a class pattern when followed by `{ . ( [ ? |` or where nodes are expected (`set`, `remove`, `for ... in`, `exists(...)`, ...); otherwise a string.
+
+**Filters**, `X(a, b)` = `X(a)(b)` = both:
+
+```
+CLIPTextEncode(text ~ "cat")             # input value test
+SwarmKSampler(steps > 10 and cfg < 3)
+VAEDecode(from SwarmKSampler[last])      # takes an input from it
+LoraLoader(to SwarmKSampler)             # feeds it
+SwarmKSampler(has model_negative)        # input present
+SwarmKSampler(new)                       # created by this patch (not new: by Swarm)
+```
+
+A bare input name in a filter is its value; a linked input compared to a value is false.
+
+**Index:** `[first]`, `[last]`, `[0]`, `[-1]`. Order: Swarm's fixed IDs (<100), its dynamic IDs, then patch-created nodes. So `SwarmKSampler[first]` is the base sampler.
+
+**Optional:** `Sel?` (no space): no match is a no-op, or `null` where one node is needed.
+
+**Match count:**
+- any number: `Sel.input =`, `set`, `remove`, `bypass`, `for`, `splice`, `count`, `exists`
+- exactly one: outputs, `reroute`, slots, node fields. Several is an error suggesting `[first]`/`[last]`.
+
+## 5. Statements
+
+| Statement | Effect |
+|---|---|
+| `name = value` | bind a name |
+| `@slot = value` | replace Swarm's current data (in a hook) |
+| `Sel.input = value` | set an input on every match; `null` removes it |
+| `set Sel { a: 1, b: 2 }` | set several inputs |
+| `reroute old -> new` | move users of output `old` to `new` |
+| `splice [after\|before] X:` | insert a node chain after an output / before an input |
+| `remove Sel` | delete nodes nothing uses |
+| `bypass Sel[.input]` | delete nodes, wiring users to an input |
+| `save value [as "label"]` | add an extra output |
+| `if` / `elif` / `else` | conditionals |
+| `for name in Sel:` | loop over matches |
+| `on hook:` | run at a hook (section 6) |
+| `require node "A", "B"` / `require expr` | fail early if missing / falsy |
+| `log value` | log a value; nodes as JSON, `log *` the whole workflow |
+| `fail "msg"` | stop the generation |
+
+### 5.1 Setting inputs
+
+```
+SwarmKSampler.sigma_max = 14.6
+dec.vae = loader.VAE                      # connect
+SwarmKSampler.model_negative = null       # remove (default or disconnected)
+VAEDecodeTiled?.tile_size = 768           # optional
+set SwarmKSampler { sigma_max: 14.6, rho: 7 }
+```
+
+- No match is an error unless optional.
+- Floats into integer inputs round, with a warning.
+- Dropdown values must be valid choices; links must have a compatible type.
+
+### 5.2 `reroute old -> new`
+
+Relinks every input using output `old` to `new`, except on `new` and nodes upstream of it (no loops). So "build `new` from `old`, then reroute" works. Swarm's trackers follow. Warns if nothing used `old`.
+
+### 5.3 `splice`
+
+```
+splice VAEDecode[last].IMAGE:             # after: all users get the result
+    sharp = ImageSharpen { image: $in, sharpen_radius: 1, sigma: 0.5, alpha: 0.3 }
+    ImageScaleBy { image: $prev, upscale_method: "lanczos", scale_by: 1.5 }
+
+splice SwarmKSampler[first].model:        # before: only this input gets it
+    PerturbedAttentionGuidance { model: $in, scale: 3 }
+```
+
+- Direction: a bare node (its first output) or an output → after; an input → before. `after`/`before` force it; required when `X` is both.
+- Each line is a node literal, optionally named. The last line's output is the result.
+- `$in`: the output (after) or the input's current value (before). `$prev`: previous line's result; `$in` on the first line.
+- Built once per match.
+
+### 5.4 `remove`, `bypass`
+
+```
+remove PreviewImage?
+bypass ImageSharpen               # users -> its matching input
+bypass SomeNode.image             # users -> this input
+```
+
+- `remove` fails if a remaining node links to it, or (before `on final`) Swarm still tracks it.
+- `bypass` wires each used output to the first connected input of the same type, or the given one; none fits is an error.
+
+### 5.5 `save`
+
+```
+save @image
+save big as "upscaled"
+```
+
+Extra output through Swarm's save node. Latents decode with the current VAE. The label is informational only (no effect on image, file name or metadata).
+
+### 5.6 `if`, `for`
+
+```
+if $model.compat ~ "flux":
+    SwarmKSampler.cfg = 1
+elif $model.compat == "stable-diffusion-xl-v1":
+    on model:
+        @model = FreeU_V2 { model: @model, b1: 1.3, b2: 1.4, s1: 0.9, s2: 0.2 }
+else:
+    log "no tweaks for " + $model.compat
+
+for dec in VAEDecode:
+    splice dec:
+        ImageSharpen { image: $in, sharpen_radius: 1, sigma: 0.5, alpha: 0.2 }
+```
+
+- Falsy: `false`, `null`, `0`, `""`, empty list, selector with no match.
+- Top-level `if` may contain `on` blocks; `on` blocks may contain `if` (evaluated when the hook runs, so it can test the graph).
+- `for` collects matches first, in node order; nodes created in the loop aren't visited.
+
+### 5.7 `require`, `log`, `fail`
+
+```
+require node "Image Blend (WAS)", "ColorMatch"
+require model("4x-UltraSharp", folder: "upscale_models")
+log "steps are " + $steps
+log SwarmKSampler
+log *
+fail "This patch needs a refiner model"
+```
+
+Top-level `require` is checked before anything else runs.
+
+## 6. Hooks
+
+Run in this order:
+
+| Hook | When | Read | Write |
+|---|---|---|---|
+| `model` | base model and LoRAs loaded | `@model @clip @vae` | same |
+| `every_model` | inside every model load (base, refiner, video, ...) | `@model @clip @vae` | same |
+| `pre_sample` | before the main sampler | `@model @clip @vae @positive @negative @latent @init_image @mask` | `@model @positive @negative @latent` |
+| `post_sample` | after the main sampler, before the refiner | `@latent @model @vae @positive @negative` | `@latent` |
+| `pre_decode` | before the main VAE decode | `@latent @vae` | same |
+| `image` | after the main decode | `@image @vae @init_image @mask` | `@image` |
+| `final_image` | before the final save | `@media @image @vae` | `@media @image` |
+| `final` | save node exists; graph only | none | none |
+| `raw` | after everything, including Swarm's cleanup | none | none |
+
+- Any number of `on` blocks, same hook repeatable. Same-hook blocks run in source order.
+- `every_model` runs once per distinct load (Swarm caches loads). `$load.type` tells which.
+- `model` patches only the base model's trackers. A refiner reusing the base model reloads it from cache unpatched; use `every_model` for that.
+- If Swarm stops early (eg "just load model"), later hooks don't run.
+
+**Plan pass.** Before Swarm builds anything, top-level statements are planned:
+- `on` blocks are scheduled.
+- Top-level `if` is decided now, from built-ins only (no nodes or slots yet). To test the graph, put the `if` inside an `on`.
+- `name =`, `require`, `log`, `fail` run now unless they touch the graph.
+- Everything else is deferred to `on final`, in source order with explicit `on final` blocks.
+
+## 7. Slots (`@`)
+
+| Slot | Meaning |
+|---|---|
+| `@model`, `@clip`, `@vae` | current model, text encoder, VAE |
+| `@positive`, `@negative` | conditioning into the main sampler |
+| `@latent`, `@image` | current media as latent / image, converted with the VAE as needed |
+| `@media` | current media as-is (image, video, latent, ...) |
+| `@init_image`, `@mask` | user's init image and mask; read-only |
+
+- `@image`, `@latent`, `@media` share one tracker. Reading converts (each conversion added once); writing sets media and type; video stays video. `@media` never converts.
+- An unset slot reads `null`.
+- Writes are type-checked (`@model` needs `MODEL`, `@positive` `CONDITIONING`, ...).
+
+## 8. Built-ins (`$`)
+
+Read-only.
+
+| Built-in | Value |
+|---|---|
+| `$seed $steps $cfg $width $height` | main parameters |
+| `$prompt`, `$negative` | prompt texts |
+| `$model.name`, `.class`, `.compat` | main model file, architecture (`flux-1-dev`), family (`flux-1`) |
+| `$param.<id>` | any Swarm parameter (`null` if unset), eg `$param.refinerupscale` |
+| `$load.type` | in `every_model`: `"Base"`, `"Refiner"`, ... |
+| `$features` | backend feature flags (list) |
+| `$in`, `$prev` | in `splice` (section 5.3) |
+
+## 9. Expressions and functions
+
+- Arithmetic `+ - * / // %`: integers stay integers unless a float or `/` is involved; `//` floors.
+- `+` concatenates if either side is a string.
+- Comparison `== != < <= > >=`; `a ~ b` contains (ignores case); `a ~= "regex"`.
+- Logic `and or not`, grouping `( )`.
+- Precedence, high to low: unary `- not`, `* / // %`, `+ -`, comparisons, `and`, `or`.
+
+| Function | Result |
+|---|---|
+| `min max abs` | numbers |
+| `round(x[, digits])`, `floor`, `ceil` | rounded (integer without `digits`) |
+| `int float str lower upper` | conversions |
+| `exists(sel)`, `count(sel)` | whether / how many match; never errors |
+| `has_node("Class")` | class installed |
+| `model(...)`, `has_model(...)` | model file lookup (section 10) |
+
+## 10. Model lookup
+
+Model inputs need ComfyUI's exact relative path (`upscale\4x-UltraSharp.pth`). `model()` finds it from a loose name.
+
+```
+model("4x-UltraSharp")                    # searches the target input's dropdown
+model("*UltraSharp*")                     # glob
+model("upscale/4x-UltraSharp.pth")        # exact path, either slash
+model("detail", folder: "loras")          # a model folder (needed outside an input)
+model("detail", any: true)                # best of several matches
+has_model("4x-UltraSharp", folder: "upscale_models")
+```
+
+- As an input value: searches that input's dropdown (works for custom nodes). Otherwise, or as fallback with `folder:`, searches that folder, read fresh.
+- First rule with a hit wins: exact path; path without extension; file name (with or without extension); glob; file name contains; path contains. Ignores case and slash direction.
+- Several matches: error listing them, unless `any: true` (shortest path). None: error with close names. `has_model` returns `false` instead.
+
+## 11. Errors
+
+- Parse errors stop the generation before anything runs: `FlyPatch line 12, col 9: expected ':' after 'on model'`.
+- Runtime errors stop it, citing line and source.
+- Warnings (rounding, unused reroute, link-like list) never stop it.
+- After `raw`, if anything changed, the graph is checked; errors name the patch line:
+  - links on created or changed nodes point at real outputs,
+  - nothing links to removed nodes,
+  - required inputs present,
+  - no loops.
+- Without a local ComfyUI backend, names can't be checked: outputs need indexes (`.0`) and `model()` needs `folder:`.
+
+## 12. Recipes
+
+```
+# Zero the negative for CFG-distilled models
+if $model.compat ~ "flux":
+    on pre_sample:
+        @negative = ConditioningZeroOut { conditioning: @negative }
+```
+
+```
+# Model sampling shift
+on model:
+    @model = ModelSamplingSD3 { model: @model, shift: 3.0 }
+```
+
+```
+# Model-only LoRA, then PAG
+on model:
+    lora = LoraLoaderModelOnly { model: @model, lora_name: model("add-detail-xl"), strength_model: 0.6 }
+    @model = PerturbedAttentionGuidance { model: lora, scale: 3 }
+```
+
+```
+# Refiner only
+on every_model:
+    if $load.type == "Refiner":
+        @model = FreeU_V2 { model: @model, b1: 1.1, b2: 1.2, s1: 0.9, s2: 0.2 }
+```
+
+```
+# Latent upscale + second pass (hires fix)
+on post_sample:
+    big = LatentUpscaleBy { samples: @latent, upscale_method: "bislerp", scale_by: 1.5 }
+    @latent = SwarmKSampler {
+        model: @model, positive: @positive, negative: @negative, latent_image: big,
+        noise_seed: $seed + 1, steps: $steps, cfg: $cfg,
+        sampler_name: "euler", scheduler: "normal",
+        start_at_step: $steps // 2, end_at_step: 10000,
+        add_noise: "enable", return_with_leftover_noise: "disable",
+    }
+```
+
+```
+# Supersample: upscale 4x, scale down 2x, keep the original too
+on final_image:
+    save @image as "before upscale"
+    up = UpscaleModelLoader { model_name: model("4x-UltraSharp") }
+    big = ImageUpscaleWithModel { upscale_model: up, image: @image }
+    @image = ImageScaleBy { image: big, upscale_method: "lanczos", scale_by: 0.5 }
+```
+
+```
+# Custom node, guarded
+require node "Image Film Grain"
+on final_image:
+    @image = "Image Film Grain" { image: @image, density: 0.6, intensity: 0.4, highlights: 1.0, supersample_factor: 4 }
+```
+
+```
+# Tiled VAE decode everywhere
+for dec in VAEDecode:
+    tiled = VAEDecodeTiled { samples: dec.samples, vae: dec.vae, tile_size: 768, overlap: 64 }
+    reroute dec -> tiled
+```
+
+```
+# Sampler internals Swarm doesn't expose
+set SwarmKSampler(not new) { sigma_max: 14.6, sigma_min: 0.03, rho: 7 }
+```
+
+```
+# Debugging
+on raw:
+    log SwarmKSampler
+    log "nodes: " + count(*)
+```
