@@ -1,0 +1,89 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>FlyPatch UI test</title>
+<!--
+    Test page for the FlyPatch editor, without a running Swarm: stubs for Swarm's page functions, and canned server responses.
+    Run the tests first (they write mock.js), then serve the extension folder and open Tests/uitest/index.html, eg:
+        python -m http.server 8765    (from src/Extensions/FlyPatch)
+        http://127.0.0.1:8765/Tests/uitest/index.html
+    The colors mimic Swarm's default theme, including its pure red/green/yellow.
+-->
+<style>
+:root {
+    --background: #1b1d22; --background-soft: #24272e; --text: #dcdfe4; --text-soft: #8b919c; --light-border: #3a3f4a;
+    --emphasis: #4c8bf5; --red: #ff0000; --green: #00ff00; --yellow: #ffff00; --font-monospace: Consolas;
+    --popup-back: #2b2f38; --button-background: #303540; --button-text: #dcdfe4;
+}
+body { background: var(--background); color: var(--text); font-family: sans-serif; margin: 0; }
+.basic-button { background: var(--button-background); color: var(--button-text); border: 1px solid var(--light-border); padding: 2px 10px; border-radius: 4px; cursor: pointer; }
+select, .auto-input-text { background: var(--background-soft); color: var(--text); border: 1px solid var(--light-border); border-radius: 4px; padding: 2px 4px; }
+.sidebar { width: 380px; padding: 12px; background: var(--background-soft); }
+.auto-text { width: 100%; background: #15171b; color: var(--text); border: 1px solid var(--light-border); border-radius: 4px; padding: 4px 6px; box-sizing: border-box; font-size: 14px; line-height: 1.4; resize: vertical; }
+.modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; }
+.modal-content { background: var(--background); border: 1px solid var(--light-border); border-radius: 6px; }
+.modal-dialog { margin: 0 auto; }
+</style>
+<link rel="stylesheet" href="../../Assets/flypatch.css">
+</head>
+<body>
+<div class="sidebar">
+  <div class="auto-input auto-text-box">
+    <label><span class="auto-input-name">FlyPatch Script</span></label>
+    <textarea class="auto-text auto-text-block" id="input_flypatchscript" rows="6"></textarea>
+  </div>
+  <label><input type="checkbox" id="input_group_content_flypatch_toggle"> group toggle</label>
+</div>
+<script src="mock.js"></script>
+<script>
+let postParamBuildSteps = [];
+let savedScripts = { 'upscale/supersample': 'on final_image:\n    up = UpscaleModelLoader { model_name: model("4x-UltraSharp") }\n    @image = ImageUpscaleWithModel { upscale_model: up, image: @image }\n', 'freeu': mockScript };
+let requestLog = [];
+function createDiv(id, classes, html = null) { let d = document.createElement('div'); if (id) { d.id = id; } if (classes) { d.className = classes; } if (html) { d.innerHTML = html; } return d; }
+function escapeHtmlNoBr(t) { if (t == null) { return ''; } return `${t}`.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;'); }
+function escapeHtml(t) { return escapeHtmlNoBr(t).replaceAll('\n', '\n<br>'); }
+function triggerChangeFor(e) { e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }
+function getGenInput() { return { prompt: 'a cat', model: 'x' }; }
+function $(el) { return { modal(cmd) { el.style.display = cmd == 'show' ? 'block' : 'none'; } }; }
+function genericRequest(url, data, cb, depth = 0, err = null) {
+    requestLog.push([url, data]);
+    setTimeout(() => {
+        if (url == 'FlyPatchListScripts') { cb({ scripts: Object.keys(savedScripts).sort() }); }
+        else if (url == 'FlyPatchLoadScript') { cb({ name: data.name, script: savedScripts[data.name] }); }
+        else if (url == 'FlyPatchSaveScript') {
+            if (!data.overwrite && savedScripts[data.name] != null) { (err || console.error)(`A script named '${data.name}' already exists.`); return; }
+            savedScripts[data.name] = data.script; cb({ success: true, name: data.name });
+        }
+        else if (url == 'FlyPatchDeleteScript') { delete savedScripts[data.name]; cb({ success: true }); }
+        else if (url == 'FlyPatchNodeInfo') { cb({ available: true, classes: mockClasses }); }
+        else if (url == 'FlyPatchPreview') {
+            let result = JSON.parse(JSON.stringify(mockPreview));
+            if (data.script.includes('ERR')) { result.patch_error = 'FlyPatch line 2: unknown name or node class \'ERR\'\n    > ERR'; result.error_line = 2; result.partial = true; }
+            cb(result);
+        }
+        else if (url == 'FlyPatchDiffWorkflow') {
+            if (`${data.workflow}`.includes('BAD')) { (err || console.error)("Couldn't read the workflow: the file isn't a ComfyUI workflow (expected a saved workflow or an API-format export)"); return; }
+            cb({
+                format: 'ui', original_count: 7, edited_count: 9, matched_by_id: 6, matched_by_structure: 1,
+                new_nodes: ['UpscaleModelLoader', 'ImageUpscaleWithModel'], removed_nodes: [],
+                statements: ['upscale_model_loader = UpscaleModelLoader { model_name: "4x-UltraSharp.pth" }', 'splice VAEDecode:\n    ImageUpscaleWithModel { upscale_model: upscale_model_loader.UPSCALE_MODEL, image: $in }', 'set SwarmKSampler { sigma_max: 14.6, rho: 7 }'],
+                params: [{ node: 'SwarmKSampler', input: 'noise_seed', param: 'seed', from: '1', to: '831204', code: 'SwarmKSampler.noise_seed = 831204' }, { node: 'SwarmKSampler', input: 'steps', param: 'steps', from: '20', to: '30', code: 'SwarmKSampler.steps = 30' }],
+                notes: ['1 muted or bypassed node left out, as ComfyUI would'],
+                remaining: []
+            });
+        }
+    }, 30);
+}
+</script>
+<script src="../../Assets/flypatch_syntax.js"></script>
+<script src="../../Assets/flypatch_autocomplete.js"></script>
+<script src="../../Assets/flypatch_workflow.js"></script>
+<script src="../../Assets/flypatch_actions.js"></script>
+<script src="../../Assets/flypatch_diff.js"></script>
+<script src="../../Assets/flypatch.js"></script>
+<script>
+for (let step of postParamBuildSteps) { step(); }
+</script>
+</body>
+</html>

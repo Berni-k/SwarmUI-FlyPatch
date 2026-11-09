@@ -3,4 +3,8 @@
         <AssemblyName>FlyPatch</AssemblyName>
     </PropertyGroup>
     <Import Project="../../SwarmUI.extension.props" />
+    <ItemGroup>
+        <!-- The test program is its own project. -->
+        <Compile Remove="Tests/**" />
+    </ItemGroup>
 </Project>

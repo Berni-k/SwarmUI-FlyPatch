@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <!-- FlyPatch's test program. Not built by Swarm (it only builds the extension's top-level project). Run it with run_tests.bat / run_tests.sh. -->
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net8.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>disable</Nullable>
+        <RollForward>Major</RollForward>
+        <NoWarn>MSB3277;CS1998</NoWarn>
+    </PropertyGroup>
+    <ItemGroup>
+        <ProjectReference Include="../FlyPatch.csproj" />
+        <Reference Include="SwarmUI">
+            <HintPath>../../../bin/live_release/SwarmUI.dll</HintPath>
+        </Reference>
+        <Reference Include="Newtonsoft.Json">
+            <HintPath>../../../bin/live_release/Newtonsoft.Json.dll</HintPath>
+        </Reference>
+        <Reference Include="FreneticUtilities">
+            <HintPath>../../../bin/live_release/FreneticUtilities.dll</HintPath>
+        </Reference>
+    </ItemGroup>
+</Project>
