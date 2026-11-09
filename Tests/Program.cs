@@ -546,7 +546,7 @@ on raw:
     }
     RoundTrip("values", BaseWorkflow(), RunOn(BaseWorkflow(), "set SwarmKSampler { cfg: 4.5, steps: 30 }"), (d, s) => s.Contains("set SwarmKSampler { steps: 30, cfg: 4.5 }"));
     RoundTrip("splice chain", BaseWorkflow(), RunOn(BaseWorkflow(), "splice VAEDecode:\n    ImageSharpen { image: $in }\n    ImageScaleBy { image: $prev, upscale_method: \"lanczos\", scale_by: 1.5 }"),
-        (d, s) => s.StartsWith("splice VAEDecode:\n    ImageSharpen { image: $in,") && s.Contains("ImageScaleBy { image: $prev,"));
+        (d, s) => s.StartsWith("splice VAEDecode:\n    ImageSharpen { image: $in }\n") && s.Contains("ImageScaleBy { image: $prev, upscale_method: \"lanczos\", scale_by: 1.5 }"));
     // Swarm writes some optional inputs as null; ComfyUI drops them, which isn't a change.
     JObject withNulls = BaseWorkflow();
     withNulls["10"]["inputs"]["model_negative"] = JValue.CreateNull();
@@ -574,10 +574,15 @@ on raw:
     }
     Check("index: a removed position matches nothing", removedPick is not null && removedPick.Contains("matched no nodes"), removedPick);
     Check("hooks: 'on final' is gone", Parser.ParseSource("on raw:\n    log 1") is not null && Err("on final:\n    log 1") is not null);
-    RoundTrip("splice on model", BaseWorkflow(), RunOn(BaseWorkflow(), "splice SwarmKSampler.model:\n    FreeU_V2 { model: $in }"), (d, s) => s.Contains("splice CheckpointLoaderSimple:"));
+    RoundTrip("splice on model", BaseWorkflow(), RunOn(BaseWorkflow(), "splice SwarmKSampler.model:\n    FreeU_V2 { model: $in }"), (d, s) => s == "splice CheckpointLoaderSimple:\n    FreeU_V2 { model: $in }\n");
     RoundTrip("splice with a side node", BaseWorkflow(), RunOn(BaseWorkflow(), "up = UpscaleModelLoader { model_name: \"4x-UltraSharp.pth\" }\nbig = ImageUpscaleWithModel { upscale_model: up, image: VAEDecode }\nid(9).images = big"),
-        (d, s) => s.Contains("upscale_model_loader = UpscaleModelLoader") && s.Contains("upscale_model: upscale_model_loader.UPSCALE_MODEL, image: $in"));
-    RoundTrip("tiled reroute", BaseWorkflow(), RunOn(BaseWorkflow(), "for dec in VAEDecode:\n    tiled = VAEDecodeTiled { samples: dec.samples, vae: dec.vae, tile_size: 768 }\n    reroute dec -> tiled"));
+        (d, s) => s.Contains("upscale_model_loader = UpscaleModelLoader { model_name: \"4x-UltraSharp.pth\" }") && s.Contains("upscale_model: upscale_model_loader.UPSCALE_MODEL, image: $in"));
+    RoundTrip("tiled reroute", BaseWorkflow(), RunOn(BaseWorkflow(), "for dec in VAEDecode:\n    tiled = VAEDecodeTiled { samples: dec.samples, vae: dec.vae, tile_size: 768 }\n    reroute dec -> tiled"),
+        (d, s) => s.Contains("tile_size: 768") && !s.Contains("overlap"));
+    // Optional inputs left out stay unset, so they're written even when they equal a default.
+    Check("diff: only required defaults are left out", FlyPatch.Diff.WorkflowDiff.IsFilledDefault(dinfo.Get("VAEDecodeTiled"), "overlap", 64) && !FlyPatch.Diff.WorkflowDiff.IsFilledDefault(dinfo.Get("VAEDecodeTiled"), "tile_size", 768)
+        && !FlyPatch.Diff.WorkflowDiff.IsFilledDefault(dinfo.Get("SwarmKSampler"), "model_negative", JValue.CreateNull()) && !FlyPatch.Diff.WorkflowDiff.IsFilledDefault(null, "x", 1)
+        && !FlyPatch.Diff.WorkflowDiff.IsFilledDefault(dinfo.Get("UpscaleModelLoader"), "model_name", "4x-UltraSharp.pth"));
     RoundTrip("seed is a Swarm param", BaseWorkflow(), RunOn(BaseWorkflow(), "SwarmKSampler.noise_seed = 5"), (d, s) => s.Length == 0 && d.ParamChanges.Count == 1 && $"{d.ParamChanges[0]["code"]}" == "SwarmKSampler.noise_seed = 5");
     JObject sharpened = RunOn(BaseWorkflow(), "splice VAEDecode:\n    ImageSharpen { image: $in }");
     RoundTrip("bypass", sharpened, BaseWorkflow(), (d, s) => s.Contains("bypass ImageSharpen.image"));

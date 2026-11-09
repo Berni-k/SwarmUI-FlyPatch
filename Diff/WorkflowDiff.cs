@@ -408,6 +408,10 @@ public class WorkflowDiff
     /// <summary>Writes '{ a: 1, b: 2 }' after a prefix, on one line or (when long) one input per line.</summary>
     public static string FieldBlock(string prefix, List<string> fields, string indent = "")
     {
+        if (fields.Count == 0)
+        {
+            return $"{prefix} {{}}";
+        }
         string oneLine = $"{prefix} {{ {string.Join(", ", fields)} }}";
         if (indent.Length + oneLine.Length <= MaxLineLength)
         {
@@ -420,9 +424,10 @@ public class WorkflowDiff
     public List<string> NodeFields(string editId, string spliceIn = null, string splicePrev = null)
     {
         List<string> fields = [];
+        NodeDef def = Info?.Get(ClassOf(Edited, editId));
         foreach (JProperty input in InputsOf(Edited, editId).Properties())
         {
-            if (Present(input.Value) is null)
+            if (Present(input.Value) is null || IsFilledDefault(def, input.Name, input.Value))
             {
                 continue;
             }
@@ -435,6 +440,23 @@ public class WorkflowDiff
             fields.Add($"{MemberText(input.Name)}: {text}");
         }
         return fields;
+    }
+
+    /// <summary>
+    /// True if a node literal can leave this input out because FlyPatch fills in the same value: a required widget input equal to its declared default.
+    /// Optional inputs left out stay unset, and a dropdown without a declared default falls back to its first option (which depends on what's installed), so those are always written.
+    /// </summary>
+    public static bool IsFilledDefault(NodeDef def, string name, JToken value)
+    {
+        if (def is null || !def.Inputs.TryGetValue(name, out InputDef input) || !input.Required || input.IsLinkType || !input.DefaultDeclared)
+        {
+            return false;
+        }
+        if (value.Type is JTokenType.Integer or JTokenType.Float && input.Default.Type is JTokenType.Integer or JTokenType.Float)
+        {
+            return value.Value<double>() == input.Default.Value<double>();
+        }
+        return JToken.DeepEquals(value, input.Default);
     }
 
     /// <summary>A created node becomes a statement unit: either one named node, or a splice chain.</summary>

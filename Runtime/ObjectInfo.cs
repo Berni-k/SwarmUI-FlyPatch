@@ -21,8 +21,11 @@ public class InputDef
     /// <summary>For COMBO inputs: the allowed values.</summary>
     public List<string> Options;
 
-    /// <summary>The default value, if any.</summary>
+    /// <summary>The default value, if any (for dropdowns without a declared default, the first option).</summary>
     public JToken Default;
+
+    /// <summary>True if the node declares the default itself (false when <see cref="Default"/> is only a dropdown's first option, which depends on what's installed).</summary>
+    public bool DefaultDeclared;
 
     /// <summary>True if this input takes a link (rather than a widget value).</summary>
     public bool IsLinkType => !WidgetTypes.Contains(Type);
@@ -115,6 +118,7 @@ public class NodeDef
                 }
             }
             input.Default = opts?["default"];
+            input.DefaultDeclared = input.Default is not null;
             input.ForceInput = opts?["forceInput"]?.Type == JTokenType.Boolean && opts["forceInput"].Value<bool>();
             input.ControlAfterGenerate = opts?["control_after_generate"]?.Type == JTokenType.Boolean && opts["control_after_generate"].Value<bool>();
             input.HasUpload = opts is not null && opts.Properties().Any(p => p.Name.EndsWith("_upload") && p.Value.Type == JTokenType.Boolean && p.Value.Value<bool>());
