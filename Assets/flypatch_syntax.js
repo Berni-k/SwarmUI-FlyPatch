@@ -2,9 +2,9 @@
 class FlyPatchSyntax {
     constructor() {
         /** Keywords that only count at the start of a statement. */
-        this.statementKeywords = ['on', 'set', 'reroute', 'splice', 'remove', 'bypass', 'save', 'if', 'elif', 'else', 'for', 'require', 'log', 'fail'];
+        this.statementKeywords = ['on', 'set', 'reroute', 'splice', 'remove', 'bypass', 'save', 'if', 'elif', 'else', 'for', 'require', 'log', 'fail', 'param', 'use'];
         /** Keywords that count anywhere. */
-        this.wordKeywords = ['and', 'or', 'not', 'in', 'after', 'before', 'as', 'first', 'last', 'new', 'has', 'from', 'to'];
+        this.wordKeywords = ['and', 'or', 'not', 'in', 'after', 'before', 'as', 'first', 'last', 'new', 'has', 'from', 'to', 'between'];
         /** Literal constants. */
         this.constants = ['true', 'false', 'null'];
         /** Hook names, as written after 'on'. */
@@ -53,6 +53,9 @@ class FlyPatchSyntax {
             require: 'require node "Class", ...   or   require expression\nStops early with a clear message if something is missing.',
             log: 'log value\nWrites to the server log and the editor messages. Nodes are written as their JSON: log VAEDecode, or log * for the whole workflow.',
             fail: 'fail "message"\nStops the generation with that error.',
+            param: 'param name = default   (optionally: between low and high, or in [choice, ...])\nA setting for this script, shown as a control under the FlyPatch Script field. A comment at the end of the line becomes its description. Top level only.',
+            use: 'use "saved script" { param: value, ... }\nRuns a saved script here, with its own names; the braces set its params (shown as controls under the FlyPatch Script field). Top level only.',
+            between: 'param name = 0.5 between 0 and 1:  the allowed range (shown as a slider)',
             and: 'both sides true', or: 'either side true', not: 'negates the value',
             in: 'for name in Node:',
             after: 'splice after Node.output:  replace everything that used that output',

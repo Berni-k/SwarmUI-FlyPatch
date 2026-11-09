@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.CompilerServices;
 using FlyPatch.Lang;
 using FlyPatch.Runtime;
@@ -36,6 +37,7 @@ public class FlyPatchExtension : Extension
         ScriptFiles.Add("Assets/flypatch_workflow.js");
         ScriptFiles.Add("Assets/flypatch_actions.js");
         ScriptFiles.Add("Assets/flypatch_diff.js");
+        ScriptFiles.Add("Assets/flypatch_params.js");
         ScriptFiles.Add("Assets/flypatch.js");
         StyleSheetFiles.Add("Assets/flypatch.css");
     }
@@ -43,6 +45,11 @@ public class FlyPatchExtension : Extension
     public override void OnInit()
     {
         FlyPatchAPI.Register();
+        PatchRun.ScriptLoader = name =>
+        {
+            string clean = FlyPatchAPI.CleanName(name);
+            return clean is not null && File.Exists(FlyPatchAPI.PathFor(clean)) ? File.ReadAllText(FlyPatchAPI.PathFor(clean)) : null;
+        };
         FlyPatchGroup = new("FlyPatch", Toggles: true, Open: false, IsAdvanced: true, OrderPriority: 50,
             Description: "Patch the generated ComfyUI workflow with a FlyPatch script.\nOnly applies to workflows built by Swarm's workflow generator, not to custom workflows run from the Comfy Workflow tab.");
         ScriptParam = T2IParamTypes.Register<string>(new("FlyPatch Script",

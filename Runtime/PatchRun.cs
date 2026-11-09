@@ -109,6 +109,40 @@ public class ScheduledBlock
 
     /// <summary>True if written as an 'on' block (false for top-level statements deferred to 'on raw').</summary>
     public bool FromOn;
+
+    /// <summary>The scope it runs in (a used script's own scope), or null for the global scope.</summary>
+    public Env Env;
+
+    /// <summary>The used script it comes from, or null for the main script.</summary>
+    public UseContext Use;
+}
+
+/// <summary>A saved script run by 'use', with its own scope and param values.</summary>
+public class UseContext
+{
+    /// <summary>The saved script's name, as written.</summary>
+    public string Name;
+
+    /// <summary>The parsed saved script.</summary>
+    public Script Script;
+
+    /// <summary>Line of the 'use' statement in the script that used it.</summary>
+    public int UseLine;
+
+    /// <summary>Line of the outermost 'use' in the main script (where the editor points for anything this script does).</summary>
+    public int TopLine;
+
+    /// <summary>The used script that used this one, or null if the main script did.</summary>
+    public UseContext Parent;
+
+    /// <summary>The saved script's own scope.</summary>
+    public Env Env;
+
+    /// <summary>Param values given in the 'use' statement.</summary>
+    public Dictionary<string, FlyValue> Values = [];
+
+    /// <summary>The params the saved script declared.</summary>
+    public List<string> Declared = [];
 }
 
 /// <summary>Thrown internally when the plan pass meets something that needs the workflow; the statement is then deferred to 'on raw'.</summary>
@@ -157,8 +191,23 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     /// <summary>The hook currently running, or null.</summary>
     public HookKind? CurrentHook = null;
 
-    /// <summary>Source line of the statement currently running.</summary>
+    /// <summary>Source line of the statement currently running (in the used script, while one runs).</summary>
     public int CurrentLine = 0;
+
+    /// <summary>The used script currently running or being planned, or null for the main script.</summary>
+    public UseContext CurrentUse = null;
+
+    /// <summary>The main-script line responsible for what's running now: the current line, or the 'use' line while a used script runs. For the editor's per-line maps and messages.</summary>
+    public int EffectiveLine => CurrentUse?.TopLine ?? CurrentLine;
+
+    /// <summary>Source lines of the script currently running.</summary>
+    public string[] CurrentSourceLines => CurrentUse?.Script.SourceLines ?? Script.SourceLines;
+
+    /// <summary>Reads a saved script by name, for 'use' (null if there's none). Set by the extension.</summary>
+    public static Func<string, string> ScriptLoader;
+
+    /// <summary>Most nested 'use' levels.</summary>
+    public const int MaxUseDepth = 16;
 
     /// <summary>Warnings already logged, to avoid spam from loops.</summary>
     public HashSet<string> WarnedOnce = [];
@@ -184,14 +233,15 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     /// <summary>Records a node against the current source line in one of the per-line maps.</summary>
     public void NoteLine(Dictionary<int, HashSet<string>> map, string id)
     {
-        if (CurrentLine <= 0 || id is null)
+        int line = EffectiveLine;
+        if (line <= 0 || id is null)
         {
             return;
         }
-        if (!map.TryGetValue(CurrentLine, out HashSet<string> set))
+        if (!map.TryGetValue(line, out HashSet<string> set))
         {
             set = [];
-            map[CurrentLine] = set;
+            map[line] = set;
         }
         set.Add(id);
     }
@@ -359,7 +409,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     {
         if (Messages.Count < 500)
         {
-            Messages.Add(new JObject() { ["kind"] = kind, ["line"] = CurrentLine, ["text"] = text });
+            Messages.Add(new JObject() { ["kind"] = kind, ["line"] = EffectiveLine, ["text"] = CurrentUse is null ? text : $"(\"{CurrentUse.Name}\" line {CurrentLine}) {text}" });
         }
     }
 
@@ -403,7 +453,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     /// <summary>Logs a warning for the current line.</summary>
     public void Warn(string message)
     {
-        string full = $"FlyPatch line {CurrentLine}: {message}";
+        string full = CurrentUse is null ? $"FlyPatch line {CurrentLine}: {message}" : $"FlyPatch (saved script \"{CurrentUse.Name}\" line {CurrentLine}): {message}";
         if (WarnedOnce.Add(full))
         {
             Logs.Warning(full);
@@ -413,6 +463,26 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
 
     /// <summary>Source line of the error that stopped this run, or 0.</summary>
     public int ErrorLine = 0;
+
+    /// <summary>
+    /// Turns an error inside a used script into an error at its 'use' line in the script that used it, quoting where it happened.
+    /// Call once per level, innermost first.
+    /// </summary>
+    public FlyPatchException InUse(UseContext use, Exception ex)
+    {
+        FlyPatchException inner = ex as FlyPatchException ?? new FlyPatchException(ex is SwarmReadableErrorException ? ex.Message : $"internal error: {ex.Message}");
+        if (inner.Line <= 0)
+        {
+            inner.Line = CurrentLine;
+        }
+        if (ex is not FlyPatchException and not SwarmReadableErrorException)
+        {
+            Logs.Error($"FlyPatch internal error in saved script \"{use.Name}\" line {inner.Line}: {ex.ReadableString()}");
+        }
+        string[] lines = use.Script.SourceLines;
+        string source = inner.Line > 0 && inner.Line - 1 < lines.Length ? $"\n    > {lines[inner.Line - 1].Trim()}  (in \"{use.Name}\")" : "";
+        return new FlyPatchException($"in saved script \"{use.Name}\" line {inner.Line}: {inner.Message}{source}", use.UseLine, 0);
+    }
 
     /// <summary>Converts any exception from running the script into a user-facing Swarm error.</summary>
     public Exception WrapError(Exception ex)
@@ -444,7 +514,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
         {
             foreach (Stmt stmt in Script.Statements)
             {
-                PlanStmt(stmt);
+                PlanStmt(stmt, Globals);
             }
         }
         catch (Exception ex) when (ex is not SwarmUserErrorException)
@@ -458,20 +528,20 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
         Schedule = [.. Schedule.OrderBy(b => (int)b.Hook).ThenBy(b => b.Sequence)];
     }
 
-    /// <summary>Adds statements to the schedule.</summary>
-    public void ScheduleBlock(HookKind hook, List<Stmt> body, bool fromOn = false)
+    /// <summary>Adds statements to the schedule, to run in the given scope (and as part of the used script being planned, if any).</summary>
+    public void ScheduleBlock(HookKind hook, List<Stmt> body, Env env, bool fromOn = false)
     {
-        Schedule.Add(new ScheduledBlock() { Hook = hook, Sequence = Schedule.Count, Body = body, FromOn = fromOn });
+        Schedule.Add(new ScheduledBlock() { Hook = hook, Sequence = Schedule.Count, Body = body, FromOn = fromOn, Env = env == Globals ? null : env, Use = CurrentUse });
     }
 
-    /// <summary>Plans one top-level statement.</summary>
-    public void PlanStmt(Stmt stmt)
+    /// <summary>Plans one top-level statement of the main script or of a used script, in that script's scope.</summary>
+    public void PlanStmt(Stmt stmt, Env env)
     {
         CurrentLine = stmt.Line;
         switch (stmt)
         {
             case OnStmt on:
-                ScheduleBlock(on.Hook, on.Body, true);
+                ScheduleBlock(on.Hook, on.Body, env, true);
                 return;
             case IfStmt ifStmt:
                 foreach (IfBranch branch in ifStmt.Branches)
@@ -480,7 +550,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                     FlyValue cond;
                     try
                     {
-                        cond = Eval(branch.Condition, Globals);
+                        cond = Eval(branch.Condition, env);
                     }
                     catch (DeferToHookException)
                     {
@@ -490,7 +560,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                     {
                         foreach (Stmt inner in branch.Body)
                         {
-                            PlanStmt(inner);
+                            PlanStmt(inner, env);
                         }
                         return;
                     }
@@ -499,9 +569,15 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                 {
                     foreach (Stmt inner in ifStmt.Else)
                     {
-                        PlanStmt(inner);
+                        PlanStmt(inner, env);
                     }
                 }
+                return;
+            case ParamStmt param:
+                PlanParam(param, env);
+                return;
+            case UseStmt use:
+                PlanUse(use, env);
                 return;
             case AssignStmt:
             case RequireStmt:
@@ -509,16 +585,125 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
             case FailStmt:
                 try
                 {
-                    ExecStmt(stmt, Globals);
+                    ExecStmt(stmt, env);
                 }
                 catch (DeferToHookException)
                 {
-                    ScheduleBlock(HookKind.Raw, [stmt]);
+                    ScheduleBlock(HookKind.Raw, [stmt], env);
                 }
                 return;
             default:
-                ScheduleBlock(HookKind.Raw, [stmt]);
+                ScheduleBlock(HookKind.Raw, [stmt], env);
                 return;
+        }
+    }
+
+    /// <summary>Sets a 'param' variable: the value the 'use' statement gave (checked against the param), or the default.</summary>
+    public void PlanParam(ParamStmt param, Env env)
+    {
+        FlyValue value = param.Default;
+        if (CurrentUse is not null)
+        {
+            CurrentUse.Declared.Add(param.Name);
+            if (CurrentUse.Values.TryGetValue(param.Name, out FlyValue given))
+            {
+                value = CheckParamValue(param, given);
+            }
+        }
+        env.Vars[param.Name] = value;
+    }
+
+    /// <summary>Checks a value given for a param against its type, range and choices. Returns it (a whole float for an integer param becomes an integer).</summary>
+    public static FlyValue CheckParamValue(ParamStmt param, FlyValue value)
+    {
+        if (param.Default.IsNumber)
+        {
+            if (!value.IsNumber)
+            {
+                throw new FlyPatchException($"param '{param.Name}' takes a number, not a {value.TypeName}");
+            }
+            if (param.Default.Kind == ValueKind.Int && value.Kind == ValueKind.Float)
+            {
+                if (value.FloatValue != Math.Floor(value.FloatValue))
+                {
+                    throw new FlyPatchException($"param '{param.Name}' takes a whole number, not {value.ToDisplay()}");
+                }
+                value = FlyValue.FromInt((long)value.FloatValue);
+            }
+            if (param.Min is not null && (value.AsDouble < param.Min.AsDouble || value.AsDouble > param.Max.AsDouble))
+            {
+                throw new FlyPatchException($"param '{param.Name}' must be between {param.Min.ToDisplay()} and {param.Max.ToDisplay()}, not {value.ToDisplay()}");
+            }
+        }
+        else if (value.Kind != param.Default.Kind)
+        {
+            throw new FlyPatchException($"param '{param.Name}' takes a {param.Default.TypeName}, not a {value.TypeName}");
+        }
+        if (param.Choices is not null && !param.Choices.Any(c => ValuesEqual(c, value)))
+        {
+            throw new FlyPatchException($"param '{param.Name}' must be one of {string.Join(", ", param.Choices.Select(c => c.ToDisplay()))}, not {value.ToDisplay()}");
+        }
+        return value;
+    }
+
+    /// <summary>
+    /// Plans a saved script at this point, in its own scope (it sees the using script's names, but its own stay inside),
+    /// with the param values the 'use' statement gives. Errors inside it point at the 'use' line.
+    /// </summary>
+    public void PlanUse(UseStmt use, Env env)
+    {
+        int depth = 0;
+        for (UseContext outer = CurrentUse; outer is not null; outer = outer.Parent)
+        {
+            depth++;
+            if (string.Equals(outer.Name, use.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new FlyPatchException($"saved script \"{use.Name}\" ends up using itself");
+            }
+        }
+        if (depth >= MaxUseDepth)
+        {
+            throw new FlyPatchException($"too many nested 'use' statements (more than {MaxUseDepth})");
+        }
+        string text = ScriptLoader?.Invoke(use.Name) ?? throw new FlyPatchException($"there's no saved script named \"{use.Name}\"");
+        UseContext context = new() { Name = use.Name, UseLine = use.Line, TopLine = CurrentUse?.TopLine ?? use.Line, Parent = CurrentUse, Env = new Env(Globals, true) };
+        foreach (FieldAssign field in use.Fields)
+        {
+            CurrentLine = field.Line;
+            try
+            {
+                context.Values[field.Name] = Eval(field.Value, env);
+            }
+            catch (DeferToHookException)
+            {
+                throw new FlyPatchException($"the value for '{field.Name}' is needed before the workflow is built, so it can't look at nodes or slots");
+            }
+        }
+        UseContext outerUse = CurrentUse;
+        CurrentUse = context;
+        try
+        {
+            context.Script = ScriptCache.Get(text);
+            foreach (Stmt stmt in context.Script.Statements)
+            {
+                PlanStmt(stmt, context.Env);
+            }
+        }
+        catch (Exception ex) when (ex is not DeferToHookException)
+        {
+            context.Script ??= new Script() { SourceLines = text.Split('\n') };
+            throw InUse(context, ex);
+        }
+        finally
+        {
+            CurrentUse = outerUse;
+            CurrentLine = use.Line;
+        }
+        List<string> unknown = [.. context.Values.Keys.Where(k => !context.Declared.Contains(k))];
+        if (unknown.Count > 0)
+        {
+            string declared = context.Declared.Count == 0 ? "it has none" : $"it has: {string.Join(", ", context.Declared)}";
+            throw new FlyPatchException($"saved script \"{use.Name}\" has no param '{unknown[0]}' ({declared})");
         }
     }
 
@@ -540,8 +725,27 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                 {
                     continue;
                 }
-                Env env = hook == HookKind.EveryModel ? new Env(Globals, true) : Globals;
-                WithContext(block.FromOn ? $"on {HookInfo.Name(hook)}" : null, () => ExecBlock(block.Body, env));
+                Env scope = block.Env ?? Globals;
+                Env env = hook == HookKind.EveryModel ? new Env(scope, true) : scope;
+                CurrentUse = block.Use;
+                try
+                {
+                    WithContext(block.Use is null ? null : $"use \"{block.Use.Name}\"", () => WithContext(block.FromOn ? $"on {HookInfo.Name(hook)}" : null, () => ExecBlock(block.Body, env)));
+                }
+                catch (Exception ex) when (block.Use is not null && ex is not SwarmUserErrorException)
+                {
+                    Exception wrapped = ex;
+                    for (UseContext use = block.Use; use is not null; use = use.Parent)
+                    {
+                        CurrentUse = use;
+                        wrapped = InUse(use, wrapped);
+                    }
+                    throw wrapped;
+                }
+                finally
+                {
+                    CurrentUse = null;
+                }
             }
         }
         catch (Exception ex) when (ex is not SwarmUserErrorException)
@@ -867,7 +1071,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
             }
             if (!Eval(item, env).IsTruthy())
             {
-                string text = CurrentLine - 1 < Script.SourceLines.Length ? Script.SourceLines[CurrentLine - 1].Trim() : "require";
+                string text = CurrentLine - 1 < CurrentSourceLines.Length ? CurrentSourceLines[CurrentLine - 1].Trim() : "require";
                 throw new FlyPatchException($"requirement not met: {text}");
             }
         }

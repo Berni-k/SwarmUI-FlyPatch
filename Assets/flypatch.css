@@ -76,6 +76,60 @@
     min-width: 0;
 }
 
+/* Script settings ('param' / 'use' lines) under the FlyPatch Script field. */
+.flypatch-param-controls {
+    margin-top: 0.4rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    font-size: 0.9rem;
+}
+.flypatch-pc-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+.flypatch-pc-label {
+    min-width: 6rem;
+    font-family: var(--font-monospace), monospace;
+    color: var(--text);
+}
+.flypatch-pc-slider {
+    flex: 1;
+    min-width: 6rem;
+}
+.flypatch-pc-number {
+    width: 5.5rem;
+}
+.flypatch-pc-text {
+    flex: 1;
+    min-width: 6rem;
+}
+.flypatch-pc-desc {
+    flex-basis: 100%;
+    color: var(--text-soft);
+    font-size: 0.8rem;
+}
+.flypatch-pc-use {
+    margin-top: 0.2rem;
+    color: var(--text-soft);
+    font-size: 0.8rem;
+    border-bottom: 1px solid var(--light-border);
+}
+.flypatch-pc-use::before {
+    content: "use ";
+    color: #c678dd;
+}
+.flypatch-pc-note {
+    color: var(--text-soft);
+    font-size: 0.8rem;
+    font-style: italic;
+}
+.flypatch-pc-note.fp-error {
+    color: var(--fp-red);
+}
+
 /* ---------- Editor modal ---------- */
 /* Pinned to the window with the same margin on every side (Swarm's site.css makes modals fit-content, so override that too). */
 .flypatch-modal .modal-dialog.flypatch-modal-dialog {
@@ -458,6 +512,11 @@
 .flypatch-wf-node.fp-line-ref {
     background: color-mix(in srgb, var(--emphasis) 10%, var(--background-soft));
     outline: 1px dashed color-mix(in srgb, var(--emphasis) 70%, transparent);
+    outline-offset: -1px;
+}
+.flypatch-wf-node.fp-hover {
+    background: color-mix(in srgb, var(--text) 14%, var(--background-soft));
+    outline: 2px solid color-mix(in srgb, var(--text) 80%, transparent);
     outline-offset: -1px;
 }
 .flypatch-line-info {

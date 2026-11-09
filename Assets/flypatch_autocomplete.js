@@ -237,10 +237,10 @@ class FlyPatchAutocomplete {
         return null;
     }
 
-    /** Returns the patch's variable names (assignments and loop variables). */
+    /** Returns the patch's variable names (assignments, params and loop variables). */
     scriptVariables() {
         let names = new Set();
-        let regex = /^[ \t]*(?:for[ \t]+)?([A-Za-z_]\w*)[ \t]*(?:=(?!=)|[ \t]in[ \t])/gm;
+        let regex = /^[ \t]*(?:for[ \t]+|param[ \t]+)?([A-Za-z_]\w*)[ \t]*(?:=(?!=)|[ \t]in[ \t])/gm;
         let match;
         while ((match = regex.exec(this.textarea.value)) != null) {
             if (!flyPatchSyntax.statementKeywords.includes(match[1])) {

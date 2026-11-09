@@ -140,8 +140,105 @@ public class Parser
             {
                 throw Error(tok, "unexpected indentation (only lines ending in ':' open a block)");
             }
-            result.Add(ParseStatement());
+            Stmt stmt = ParseStatement();
+            if (inBlock && stmt is ParamStmt or UseStmt)
+            {
+                throw Error(tok, $"'{tok.Text}' only works at the top level of a script, not inside a block");
+            }
+            result.Add(stmt);
         }
+    }
+
+    /// <summary>Parses a 'param' value: a number (optionally negative), string or boolean literal.</summary>
+    public FlyValue ParseParamLiteral(string what)
+    {
+        Token tok = Next();
+        bool negative = false;
+        if (tok.IsOp("-") && (Peek.Type == TokenType.Int || Peek.Type == TokenType.Float))
+        {
+            negative = true;
+            tok = Next();
+        }
+        switch (tok.Type)
+        {
+            case TokenType.Int:
+                return FlyValue.FromInt(negative ? -tok.IntValue : tok.IntValue);
+            case TokenType.Float:
+                return FlyValue.FromFloat(negative ? -tok.FloatValue : tok.FloatValue);
+            case TokenType.String when !negative:
+                return FlyValue.FromString(tok.Text);
+            case TokenType.Ident when !negative && (tok.Text == "true" || tok.Text == "false"):
+                return FlyValue.FromBool(tok.Text == "true");
+        }
+        throw Error(tok, $"expected {what} (a number, string, true or false), got {tok.Describe()}");
+    }
+
+    /// <summary>Parses 'param name = default [between min and max | in [choices]]'.</summary>
+    public ParamStmt ParseParam()
+    {
+        Token paramTok = Next();
+        Token nameTok = Next();
+        if (Reserved.Contains(nameTok.Text))
+        {
+            throw Error(nameTok, $"'{nameTok.Text}' is a reserved word and can't be used as a name");
+        }
+        ExpectOp("=", $"after 'param {nameTok.Text}'");
+        ParamStmt param = new() { Line = paramTok.Line, Name = nameTok.Text, Default = ParseParamLiteral("a default value") };
+        if (Peek.IsIdent("between"))
+        {
+            Token between = Next();
+            param.Min = ParseParamLiteral("the lowest value");
+            if (!Peek.IsIdent("and"))
+            {
+                throw Error(Peek, $"expected 'and' in 'between low and high', got {Peek.Describe()}");
+            }
+            Next();
+            param.Max = ParseParamLiteral("the highest value");
+            if (!param.Default.IsNumber || !param.Min.IsNumber || !param.Max.IsNumber)
+            {
+                throw Error(between, "'between' needs a number default and number bounds");
+            }
+            if (param.Min.AsDouble > param.Max.AsDouble || param.Default.AsDouble < param.Min.AsDouble || param.Default.AsDouble > param.Max.AsDouble)
+            {
+                throw Error(between, $"the default {param.Default.ToDisplay()} must be between {param.Min.ToDisplay()} and {param.Max.ToDisplay()}");
+            }
+        }
+        else if (Peek.IsIdent("in"))
+        {
+            Token inTok = Next();
+            ExpectOp("[", "to start the list of choices");
+            param.Choices = [];
+            while (!Peek.IsOp("]"))
+            {
+                param.Choices.Add(ParseParamLiteral("a choice"));
+                if (!Peek.IsOp(","))
+                {
+                    break;
+                }
+                Next();
+            }
+            ExpectOp("]", "to close the list of choices");
+            if (!param.Choices.Any(c => PatchRun.ValuesEqual(c, param.Default)))
+            {
+                throw Error(inTok, $"the default {param.Default.ToDisplay()} must be one of the choices");
+            }
+        }
+        ExpectStatementEnd();
+        return param;
+    }
+
+    /// <summary>Parses 'use "name" [{ param: value, ... }]'.</summary>
+    public UseStmt ParseUse()
+    {
+        Token useTok = Next();
+        Token nameTok = Next();
+        UseStmt use = new() { Line = useTok.Line, Name = nameTok.Text };
+        if (Peek.IsOp("{"))
+        {
+            use.Fields = ParseFieldList();
+        }
+        ExpectStatementEnd();
+        return use;
     }
 
     /// <summary>Parses a ':' followed by an indented block.</summary>
@@ -188,6 +285,14 @@ public class Parser
         }
         if (tok.Type == TokenType.Ident)
         {
+            if (tok.Text == "param" && PeekNext.Type == TokenType.Ident)
+            {
+                return ParseParam();
+            }
+            if (tok.Text == "use" && PeekNext.Type == TokenType.String)
+            {
+                return ParseUse();
+            }
             switch (tok.Text)
             {
                 case "on":
@@ -590,7 +695,7 @@ public class Parser
                     {
                         SelectorExpr sel = new() { Classes = [tok.Text], Line = tok.Line, Col = tok.Col };
                         ParseSelectorSuffixes(sel);
-                        return sel;
+                        return Ended(sel);
                     }
                     return new LiteralExpr() { Value = FlyValue.FromString(tok.Text), Line = tok.Line, Col = tok.Col };
                 }
@@ -623,7 +728,7 @@ public class Parser
                     Next();
                     SelectorExpr sel = new() { Classes = ["*"], Line = tok.Line, Col = tok.Col };
                     ParseSelectorSuffixes(sel);
-                    return sel;
+                    return Ended(sel);
                 }
                 break;
             case TokenType.Ident:
@@ -681,7 +786,7 @@ public class Parser
             ExpectOp(")", "to close 'id('");
             SelectorExpr sel = new() { NodeId = idTok.Text, Line = tok.Line, Col = tok.Col };
             ParseSelectorSuffixes(sel);
-            return sel;
+            return Ended(sel);
         }
         if (Functions.Contains(name) && Peek.IsOp("("))
         {
@@ -695,9 +800,20 @@ public class Parser
         {
             SelectorExpr sel = new() { Classes = [name], Line = tok.Line, Col = tok.Col };
             ParseSelectorSuffixes(sel);
-            return sel;
+            return Ended(sel);
         }
-        return new NameExpr() { Name = name, Line = tok.Line, Col = tok.Col };
+        return Ended(new NameExpr() { Name = name, Line = tok.Line, Col = tok.Col });
+    }
+
+    /// <summary>Records where an expression ends (the last token taken), if that's on the line it starts on.</summary>
+    public T Ended<T>(T expr) where T : Expr
+    {
+        Token last = Index > 0 ? Tokens[Index - 1] : null;
+        if (last is not null && last.EndLine == expr.Line)
+        {
+            expr.EndCol = last.EndCol;
+        }
+        return expr;
     }
 
     /// <summary>Parses alternatives, filters, index and optional marker after a selector's first class pattern.</summary>

@@ -257,8 +257,8 @@ class FlyPatchWorkflowView {
         let nameHtml = '';
         if (names && names.length > 0) {
             let labelHtml = n => {
-                // Dim the block context ('on model: ', 'for dec: ', 'splice: '); match only those, since save labels may contain ': ' themselves.
-                let context = n.match(/^(?:(?:on \w+|for \w+|splice): )*/)[0];
+                // Dim the block context ('use "x": ', 'on model: ', 'for dec: ', 'splice: '); match only those, since save labels may contain ': ' themselves.
+                let context = n.match(/^(?:(?:use "[^"]*"|on \w+|for \w+|splice): )*/)[0];
                 return context.length == 0 ? escapeHtmlNoBr(n) : `<span class="flypatch-wf-varname-ctx">${escapeHtmlNoBr(context)}</span>${escapeHtmlNoBr(n.substring(context.length))}`;
             };
             let shown = names.slice(0, 3).map(labelHtml).join('<span class="flypatch-wf-varname-sep">·</span>');
@@ -434,14 +434,18 @@ class FlyPatchWorkflowView {
 
     /** Applies the current line highlight classes to the rendered rows (removed-node rows included). */
     applyLineHighlight() {
-        for (let row of this.list.querySelectorAll('.fp-line-affected, .fp-line-ref')) {
-            row.classList.remove('fp-line-affected', 'fp-line-ref');
+        for (let row of this.list.querySelectorAll('.fp-line-affected, .fp-line-ref, .fp-hover')) {
+            row.classList.remove('fp-line-affected', 'fp-line-ref', 'fp-hover');
         }
         let highlight = this.lineHighlight;
-        if (!highlight) {
-            return;
-        }
+        let hover = this.hoverIds;
         for (let row of this.list.querySelectorAll('.flypatch-wf-node')) {
+            if (hover && hover.has(row.dataset.id) && !row.classList.contains('fp-state-removed')) {
+                row.classList.add('fp-hover');
+            }
+            if (!highlight) {
+                continue;
+            }
             if (highlight.affected.has(row.dataset.id)) {
                 row.classList.add('fp-line-affected');
             }
@@ -449,6 +453,15 @@ class FlyPatchWorkflowView {
                 row.classList.add('fp-line-ref');
             }
         }
+    }
+
+    /**
+     * Highlights the nodes a selector or name under the mouse in the script stands for.
+     * @param ids Set of node IDs, or null to clear.
+     */
+    setHoverHighlight(ids) {
+        this.hoverIds = ids;
+        this.applyLineHighlight();
     }
 
     /** Scrolls to the first row highlighted for the cursor's line, if any. */

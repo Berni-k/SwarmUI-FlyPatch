@@ -145,6 +145,7 @@ public partial class PatchRun
         if (env.TryGet(name.Name, out FlyValue value))
         {
             NoteReference(value);
+            NoteSpan(name, value);
             return value;
         }
         RequireGraph();
@@ -159,7 +160,38 @@ public partial class PatchRun
             }
             throw new FlyPatchException($"there is no '{name.Name}' node in the workflow at this point (on {HookInfo.Name(CurrentHook ?? HookKind.Raw)}); add '?' to make it optional");
         }
-        return FlyValue.FromNodeSet(ids, forceOptional, name.Name);
+        FlyValue result = FlyValue.FromNodeSet(ids, forceOptional, name.Name);
+        NoteSpan(name, result);
+        return result;
+    }
+
+    /// <summary>For the editor's hover highlight: which nodes each selector or name in the script stood for, by "line:col", with its end column.</summary>
+    public Dictionary<string, (int EndCol, HashSet<string> Ids)> Spans = [];
+
+    /// <summary>Records the nodes a selector or name evaluated to (over all the times it ran), for the editor's hover highlight.</summary>
+    public void NoteSpan(Expr expr, FlyValue value)
+    {
+        if (expr.EndCol <= 0 || FilterNode is not null || CurrentUse is not null || value is null)
+        {
+            return;
+        }
+        IEnumerable<string> ids = value.Kind switch
+        {
+            ValueKind.Node or ValueKind.Output => [value.NodeId],
+            ValueKind.NodeSet => value.NodeIds,
+            _ => null
+        };
+        if (ids is null)
+        {
+            return;
+        }
+        string key = $"{expr.Line}:{expr.Col}";
+        if (!Spans.TryGetValue(key, out (int EndCol, HashSet<string> Ids) span))
+        {
+            span = (expr.EndCol, []);
+            Spans[key] = span;
+        }
+        span.Ids.UnionWith(ids);
     }
 
     #region Selectors
@@ -324,7 +356,9 @@ public partial class PatchRun
             }
             throw new FlyPatchException($"'{sel.Describe()}' matched no nodes at this point (on {HookInfo.Name(CurrentHook ?? HookKind.Raw)}); add '?' to make it optional");
         }
-        return FlyValue.FromNodeSet(matches, optional, sel.Describe());
+        FlyValue result = FlyValue.FromNodeSet(matches, optional, sel.Describe());
+        NoteSpan(sel, result);
+        return result;
     }
 
     /// <summary>Evaluates an expression used where node(s) are expected (set, remove, for, ...), returning the IDs.</summary>

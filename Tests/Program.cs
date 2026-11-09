@@ -622,5 +622,55 @@ on raw:
     Check("diff: generated literals parse", Parser.ParseSource("on raw:\n    x = \"Image Blend (WAS)\" { image_a: \"\"\"two\nlines\"\"\", blend_percentage: 0.5 }\n    VAEDecode(not new)[first].vae = null") is not null);
 }
 
+// ---- param and use ----
+{
+    Dictionary<string, string> saved = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["sharpen"] = "param amount = 0.5 between 0 and 1\nparam method = \"lanczos\" in [\"lanczos\", \"bilinear\"]\nsplice VAEDecode:\n    ImageSharpen { image: $in, alpha: amount }\n    ImageScaleBy { image: $prev, upscale_method: method, scale_by: 1.5 }\n",
+        ["cfg"] = "param value = 5\nSwarmKSampler.cfg = value\n",
+        ["broken"] = "x = 1\nSwarmKSampler.nonexistent = 3\n",
+        ["loop"] = "use \"loop\"\n",
+        ["names"] = "secret = 3\n"
+    };
+    PatchRun.ScriptLoader = name => saved.GetValueOrDefault(name);
+    (WorkflowGenerator g1, _) = Run("param strength = 0.3 between 0 and 1\nSwarmKSampler.cfg = strength * 10");
+    Check("param: default value", In(g1, "10", "cfg").Value<double>() == 3, $"{In(g1, "10", "cfg")}");
+    (WorkflowGenerator g2, PatchRun r2) = Run("use \"sharpen\" { amount: 0.8 }\nuse \"cfg\"");
+    JObject sharpNode = g2.Workflow.Properties().Select(p => (JObject)p.Value).First(n => $"{n["class_type"]}" == "ImageSharpen");
+    Check("use: runs the saved script with the given params", sharpNode["inputs"]["alpha"].Value<double>() == 0.8 && In(g2, "10", "cfg").Value<double>() == 5);
+    Check("use: per-line maps point at the use line", r2.LineAffected.TryGetValue(1, out HashSet<string> useLine1) && useLine1.Count >= 2 && r2.LineAffected.ContainsKey(2), string.Join(",", r2.LineAffected.Keys));
+    Check("use: no hover spans from the saved script", r2.Spans.Keys.All(k => k.StartsWith("1:") || k.StartsWith("2:")) && r2.Spans.Count == 0, string.Join(",", r2.Spans.Keys));
+    (WorkflowGenerator g3, _) = Run("use \"cfg\" { value: 7 }");
+    Check("use: integer param", In(g3, "10", "cfg").Value<double>() == 7);
+    string e1 = Err("use \"sharpen\" { amount: 2 }");
+    Check("use: param range is checked", e1 is not null && e1.Contains("between 0 and 1"), e1);
+    string e2 = Err("use \"sharpen\" { method: \"nearest\" }");
+    Check("use: param choices are checked", e2 is not null && e2.Contains("must be one of"), e2);
+    string e3 = Err("use \"sharpen\" { strength: 1 }");
+    Check("use: unknown param", e3 is not null && e3.Contains("has no param 'strength'") && e3.Contains("amount, method"), e3);
+    string e4 = Err("x = 1\nuse \"broken\"");
+    Check("use: errors point at the use line and the saved script's line", e4 is not null && e4.Contains("FlyPatch line 2") && e4.Contains("in saved script \"broken\" line 2") && e4.Contains("nonexistent"), e4);
+    string e5 = Err("use \"loop\"");
+    Check("use: a script using itself", e5 is not null && e5.Contains("using itself"), e5);
+    string e6 = Err("use \"nothing\"");
+    Check("use: missing saved script", e6 is not null && e6.Contains("no saved script named \"nothing\""), e6);
+    string e7 = Err("use \"names\"\nSwarmKSampler.cfg = secret");
+    Check("use: its names stay inside", e7 is not null && e7.Contains("secret"), e7);
+    string e8 = Err("on model:\n    param x = 1");
+    Check("param: top level only", e8 is not null && e8.Contains("only works at the top level"), e8);
+    string e9 = Err("param x = 1 between 2 and 3");
+    Check("param: default must be in range", e9 is not null && e9.Contains("must be between"), e9);
+    Check("param/use: 'param' and 'use' still work as names", In(Run("param = 2\nuse = param + 1\nSwarmKSampler.cfg = use").Item1, "10", "cfg").Value<double>() == 3);
+}
+
+// ---- Hover spans: which nodes each selector or name stood for ----
+{
+    (WorkflowGenerator g, PatchRun run) = Run("dec = VAEDecode[last]\nSwarmKSampler.cfg = 3\nlog dec");
+    string Span(string key) => run.Spans.TryGetValue(key, out (int EndCol, HashSet<string> Ids) span) ? $"{span.EndCol}:{string.Join(",", span.Ids.Order())}" : "none";
+    Check("spans: selector with index", Span("1:7") == "22:8", Span("1:7"));
+    Check("spans: bare class name", Span("2:1") == "14:10", Span("2:1"));
+    Check("spans: variable", Span("3:5") == "8:8", Span("3:5"));
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;

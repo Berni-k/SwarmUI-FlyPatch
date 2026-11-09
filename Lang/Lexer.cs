@@ -23,6 +23,12 @@ public class Token
     /// <summary>1-based source column.</summary>
     public int Col;
 
+    /// <summary>Line where the token ends (multi-line strings end on a later line).</summary>
+    public int EndLine;
+
+    /// <summary>1-based column just past the token's last character, on <see cref="EndLine"/>.</summary>
+    public int EndCol;
+
     /// <summary>True if whitespace (or a line start) came directly before this token.</summary>
     public bool SpaceBefore;
 
@@ -127,7 +133,14 @@ public class Lexer(string source)
                 atLineStart = true;
                 continue;
             }
+            int before = Tokens.Count;
             LexOne(hadSpace);
+            if (Tokens.Count > before)
+            {
+                Token last = Tokens[^1];
+                last.EndLine = Line;
+                last.EndCol = Pos - LineStart + 1;
+            }
         }
         if (BracketDepth > 0)
         {

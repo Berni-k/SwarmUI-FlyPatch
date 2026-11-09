@@ -60,6 +60,7 @@ class FlyPatchEditor {
                             <div class="flypatch-wf-footer">
                                 <button class="basic-button flypatch-add-node-button" title="Search for a node class and insert a line that creates it">+ Add node</button>
                                 <button class="basic-button flypatch-diff-button" title="Compare a workflow you changed in ComfyUI with Swarm's, and get a patch for the differences">Diff workflow</button>
+                                <button class="basic-button flypatch-comfy-button" title="Load the workflow shown here (patched or original) into the Comfy Workflow tab">To ComfyUI</button>
                                 <span class="flypatch-wf-hint">Tip: the wrench on a node, input or output inserts a patch line for it at the cursor.</span>
                             </div>
                         </div>
@@ -114,6 +115,7 @@ class FlyPatchEditor {
             this.picker.close();
             this.diffDialog.open();
         });
+        q('.flypatch-comfy-button').addEventListener('click', () => this.sendToComfy());
         /** True once the user has placed the caret in the editor (otherwise snippets go at the end). */
         this.caretKnown = false;
         for (let eventName of ['mouseup', 'keyup']) {
@@ -136,6 +138,9 @@ class FlyPatchEditor {
             this.gutterInner.style.transform = `translateY(${-this.textarea.scrollTop}px)`;
         });
         this.textarea.addEventListener('keydown', e => this.onEditorKey(e));
+        this.textarea.addEventListener('mousemove', e => this.onEditorHover(e));
+        this.textarea.addEventListener('mouseleave', () => this.view.setHoverHighlight(null));
+        this.textarea.addEventListener('input', () => this.view.setHoverHighlight(null));
         this.fileSelect.addEventListener('change', () => this.onFileSelected());
         q('.flypatch-save-button').addEventListener('click', () => this.save(false));
         q('.flypatch-saveas-button').addEventListener('click', () => this.save(true));
@@ -165,10 +170,21 @@ class FlyPatchEditor {
         this.paramTextarea = paramTextarea;
         this.lastGoodPreview = null;
         this.previewIsStale = false;
-        this.setText(paramTextarea ? paramTextarea.value : '');
-        let loaded = flyPatchHelper.loadedName;
-        this.currentFile = loaded && flyPatchHelper.loadedText == this.textarea.value ? loaded : '';
-        this.fileText = this.currentFile ? this.textarea.value : '';
+        let paramText = paramTextarea ? paramTextarea.value : '';
+        let kept = this.kept;
+        this.kept = null;
+        if (kept && kept.paramText == paramText) {
+            // Back from 'To ComfyUI': continue where the editor was.
+            this.setText(kept.text);
+            this.currentFile = kept.file;
+            this.fileText = kept.fileText;
+        }
+        else {
+            this.setText(paramText);
+            let loaded = flyPatchHelper.loadedName;
+            this.currentFile = loaded && flyPatchHelper.loadedText == this.textarea.value ? loaded : '';
+            this.fileText = this.currentFile ? this.textarea.value : '';
+        }
         this.refreshFileList();
         if (!this.hasNodeInfo()) {
             this.loadNodeInfo();
@@ -403,6 +419,64 @@ class FlyPatchEditor {
         $(this.modal).modal('hide');
     }
 
+    /**
+     * Loads the workflow the view shows (patched or original) into Swarm's Comfy Workflow tab and switches to it.
+     * The editor closes without touching the parameter, and keeps its text for the next time it opens.
+     * @param retried True when re-sending after the server asked for the full input (see prepareUpload).
+     */
+    sendToComfy(retried = false) {
+        let tab = document.getElementById('maintab_comfyworkflow');
+        if (!tab) {
+            this.showStatus('The Comfy Workflow tab isn\'t available here.', true);
+            return;
+        }
+        let input;
+        try {
+            input = getGenInput();
+        }
+        catch (e) {
+            this.showStatus(`Couldn't read the generate parameters: ${e}`, true);
+            return;
+        }
+        let patched = this.view.mode == 'patched';
+        let upload = this.prepareUpload(input, retried);
+        this.showStatus(`Building the ${patched ? 'patched' : 'original'} workflow...`, false);
+        genericRequest('FlyPatchFullWorkflow', { input: upload.input, new_fingerprints: upload.newFingerprints, script: this.textarea.value, patched: patched }, data => {
+            if (data.need_full) {
+                this.sentFingerprints.clear();
+                if (!retried) {
+                    this.sendToComfy(true);
+                }
+                return;
+            }
+            for (let fingerprint of Object.values(upload.newFingerprints)) {
+                this.sentFingerprints.add(fingerprint);
+            }
+            this.kept = { paramText: this.paramTextarea ? this.paramTextarea.value : '', text: this.textarea.value, file: this.currentFile, fileText: this.fileText };
+            this.autocomplete.close();
+            this.diffDialog.close();
+            $(this.modal).modal('hide');
+            tab.click();
+            this.loadIntoComfy(data.workflow, Date.now());
+        }, 0, e => this.showStatus(`${e}`, true));
+    }
+
+    /** Waits for the Comfy Workflow tab's editor to be ready (it loads on first visit), then loads the API-format workflow into it. */
+    loadIntoComfy(workflow, started) {
+        let frame = document.getElementById('comfy_workflow_frame');
+        let win = frame ? frame.contentWindow : null;
+        if (!win || !win.app || !win.app.graph || !win.LiteGraph) {
+            if (Date.now() - started > 60000) {
+                showError('The Comfy Workflow tab didn\'t finish loading, so the workflow couldn\'t be put there.');
+                return;
+            }
+            setTimeout(() => this.loadIntoComfy(workflow, started), 250);
+            return;
+        }
+        // Like Swarm's own import: the clone works around litegraph's prototype handling.
+        win.app.loadApiJson(win.LiteGraph.cloneObject(workflow));
+    }
+
     /** Writes the editor text into the parameter and closes. */
     apply() {
         if (this.paramTextarea) {
@@ -420,6 +494,65 @@ class FlyPatchEditor {
             clearTimeout(this.previewTimer);
             this.previewTimer = setTimeout(() => this.runPreview(false), 900);
         }
+    }
+
+    /** Highlights the nodes the selector or name under the mouse stands for, using the spans from the latest preview of this exact text. */
+    onEditorHover(e) {
+        let data = this.view.data;
+        let spans = data && data.spans && this.previewText == this.textarea.value ? data.spans : null;
+        let pos = spans ? this.textPositionAt(e) : null;
+        let best = null;
+        if (pos) {
+            for (let key of Object.keys(spans)) {
+                let [line, col] = key.split(':').map(n => parseInt(n));
+                let [endCol, ids] = spans[key];
+                if (line == pos.line && pos.col >= col && pos.col < endCol && ids.length > 0 && (!best || endCol - col < best.width)) {
+                    best = { width: endCol - col, ids: ids };
+                }
+            }
+        }
+        let key = best ? best.ids.join(',') : '';
+        if (key != this.hoverKey) {
+            this.hoverKey = key;
+            this.view.setHoverHighlight(best ? new Set(best.ids) : null);
+        }
+    }
+
+    /** The 1-based line and column of the character under the mouse in the editor, or null. Relies on the editor's monospace font. */
+    textPositionAt(e) {
+        let ta = this.textarea;
+        let style = getComputedStyle(ta);
+        let rect = ta.getBoundingClientRect();
+        let x = e.clientX - rect.left - parseFloat(style.borderLeftWidth) - parseFloat(style.paddingLeft) + ta.scrollLeft;
+        let y = e.clientY - rect.top - parseFloat(style.borderTopWidth) - parseFloat(style.paddingTop) + ta.scrollTop;
+        let lineHeight = parseFloat(style.lineHeight);
+        if (isNaN(lineHeight)) {
+            lineHeight = parseFloat(style.fontSize) * 1.2;
+        }
+        if (x < 0 || y < 0) {
+            return null;
+        }
+        let lines = ta.value.split('\n');
+        let lineIndex = Math.floor(y / lineHeight);
+        if (lineIndex >= lines.length) {
+            return null;
+        }
+        if (!this.measureContext) {
+            this.measureContext = document.createElement('canvas').getContext('2d');
+        }
+        this.measureContext.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        let charWidth = this.measureContext.measureText('0123456789').width / 10;
+        let tabSize = parseInt(style.tabSize) || 8;
+        let text = lines[lineIndex];
+        let visual = 0;
+        for (let i = 0; i < text.length; i++) {
+            let width = text[i] == '\t' ? tabSize - (visual % tabSize) : 1;
+            if (x < (visual + width) * charWidth) {
+                return { line: lineIndex + 1, col: i + 1 };
+            }
+            visual += width;
+        }
+        return null;
     }
 
     /** Editor-level shortcuts. */
@@ -579,6 +712,10 @@ class FlyPatchEditor {
                 this.fileText = text;
                 this.refreshFileList();
                 this.showStatus(`Saved '${data.name}'.`, false);
+                if (flyPatchHelper.paramControls) {
+                    // A 'use' line may refer to this script: read its params again.
+                    flyPatchHelper.paramControls.forgetSaved();
+                }
             }, 0, e => {
                 if (!overwrite && `${e}`.includes('already exists') && confirm(`A script named '${name}' already exists. Overwrite it?`)) {
                     doSave(true);
@@ -688,7 +825,8 @@ class FlyPatchEditor {
         let seq = ++this.previewSeq;
         this.statsElem.textContent = 'generating preview...';
         let upload = this.prepareUpload(input, retried);
-        genericRequest('FlyPatchPreview', { input: upload.input, new_fingerprints: upload.newFingerprints, script: this.textarea.value }, data => {
+        let script = this.textarea.value;
+        genericRequest('FlyPatchPreview', { input: upload.input, new_fingerprints: upload.newFingerprints, script: script }, data => {
             if (seq != this.previewSeq) {
                 return;
             }
@@ -709,6 +847,7 @@ class FlyPatchEditor {
             }
             else {
                 this.previewIsStale = !!data.patch_error;
+                this.previewText = script;
                 this.view.setData(data);
                 if (!data.patch_error) {
                     this.lastGoodPreview = data;
@@ -723,6 +862,7 @@ class FlyPatchEditor {
             }
             let keepOld = !manual && this.lastGoodPreview;
             if (!keepOld) {
+                this.previewText = null;
                 this.view.setData(null);
             }
             this.previewIsStale = true;
@@ -787,8 +927,11 @@ class FlyPatchHelper {
         textarea.placeholder = '# Type your FlyPatch script here';
         let box = new FlyPatchHighlightBox(textarea);
         let tools = createDiv(null, 'flypatch-param-tools');
-        tools.innerHTML = `<select class="flypatch-param-select" title="Load a saved FlyPatch script into this parameter"><option value="">Load saved script...</option></select><button class="basic-button flypatch-param-edit" title="Open the FlyPatch editor">Edit</button>`;
+        tools.innerHTML = `<select class="flypatch-param-select" title="Load a saved FlyPatch script into this parameter, or add one to it (as a 'use' line)"><option value="">Load saved script...</option></select><button class="basic-button flypatch-param-edit" title="Open the FlyPatch editor">Edit</button>`;
         box.wrap.after(tools);
+        let controlsHost = createDiv(null, 'flypatch-param-controls');
+        tools.after(controlsHost);
+        this.paramControls = new FlyPatchParamControls(textarea, controlsHost);
         let select = tools.querySelector('.flypatch-param-select');
         select.addEventListener('focus', () => this.refreshSelect(select));
         select.addEventListener('mousedown', () => this.refreshSelect(select));
@@ -797,6 +940,13 @@ class FlyPatchHelper {
                 return;
             }
             let name = select.value;
+            if (name.startsWith('use:')) {
+                // Add the saved script alongside what's there, as a 'use' line at the end.
+                let useLine = `use ${JSON.stringify(name.substring('use:'.length))}`;
+                let text = textarea.value.replace(/\s+$/, '');
+                this.setParamText(textarea, text.length > 0 ? `${text}\n${useLine}\n` : `${useLine}\n`, null);
+                return;
+            }
             genericRequest('FlyPatchLoadScript', { name: name }, data => {
                 this.setParamText(textarea, data.script, data.name);
             });
@@ -822,6 +972,13 @@ class FlyPatchHelper {
             let html = `<option value="">Load saved script...</option>`;
             for (let name of data.scripts) {
                 html += `<option value="${escapeHtmlNoBr(name)}">${escapeHtmlNoBr(name)}</option>`;
+            }
+            if (data.scripts.length > 0) {
+                html += `<optgroup label="Add to the current script (use)">`;
+                for (let name of data.scripts) {
+                    html += `<option value="use:${escapeHtmlNoBr(name)}">+ ${escapeHtmlNoBr(name)}</option>`;
+                }
+                html += `</optgroup>`;
             }
             select.innerHTML = html;
             select.value = data.scripts.includes(current) ? current : '';

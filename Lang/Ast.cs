@@ -28,6 +28,9 @@ public abstract class Expr
 
     /// <summary>1-based source column.</summary>
     public int Col;
+
+    /// <summary>For selectors and names: the column just past the end (0 if unknown or on a later line). Used by the editor to show what a selector matched.</summary>
+    public int EndCol;
 }
 
 /// <summary>A literal constant.</summary>
@@ -354,6 +357,32 @@ public class RequireStmt : Stmt
 
     /// <summary>The required items.</summary>
     public List<Expr> Items = [];
+}
+
+/// <summary>'param name = default [between min and max | in [choices]]': a script setting, shown as a control under the FlyPatch Script parameter. Top level only.</summary>
+public class ParamStmt : Stmt
+{
+    /// <summary>The variable name it sets.</summary>
+    public string Name;
+
+    /// <summary>The default value (a number, string or boolean literal).</summary>
+    public FlyValue Default;
+
+    /// <summary>For numbers: the allowed range, or null.</summary>
+    public FlyValue Min, Max;
+
+    /// <summary>The allowed values, or null for any value of the default's type.</summary>
+    public List<FlyValue> Choices;
+}
+
+/// <summary>'use "name" { param: value, ... }': runs a saved script at this point, with its own names, optionally setting its params. Top level only.</summary>
+public class UseStmt : Stmt
+{
+    /// <summary>The saved script's name.</summary>
+    public string Name;
+
+    /// <summary>Values for the saved script's params.</summary>
+    public List<FieldAssign> Fields = [];
 }
 
 /// <summary>'log expr'.</summary>

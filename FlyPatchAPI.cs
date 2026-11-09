@@ -35,6 +35,34 @@ public static class FlyPatchAPI
         API.RegisterAPICall(FlyPatchPreview, false, Permission);
         API.RegisterAPICall(FlyPatchNodeInfo, false, Permission);
         API.RegisterAPICall(FlyPatchDiffWorkflow, false, Permission);
+        API.RegisterAPICall(FlyPatchFullWorkflow, false, Permission);
+    }
+
+    [API.APIDescription("Generates the complete workflow for the given generation input, with or without the given FlyPatch script, eg to load it into the Comfy Workflow tab.", "\"workflow\": {...}")]
+    public static async Task<JObject> FlyPatchFullWorkflow(Session session, JObject rawInput)
+    {
+        if (rawInput["input"] is not JObject genInput)
+        {
+            return new JObject() { ["error"] = "Missing 'input'." };
+        }
+        Dictionary<string, string> pathFingerprints = ResolveCachedValues(session, genInput, rawInput["new_fingerprints"] as JObject);
+        if (pathFingerprints is null)
+        {
+            return new JObject() { ["need_full"] = true };
+        }
+        ComfyUIAPIAbstractBackend backend = ComfyUIBackendExtension.RunningComfyBackends.FirstOrDefault();
+        if (backend is null)
+        {
+            return new JObject() { ["error"] = "Generating the workflow needs a running local ComfyUI backend." };
+        }
+        string script = rawInput["patched"]?.Value<bool>() == true ? $"{rawInput["script"]}" : "";
+        string format = backend.SupportedFeatures.Contains("folderbackslash") ? "\\" : "/";
+        (JObject workflow, string error, PatchRun _) = GenerateWith(session, genInput, script, format, [.. backend.SupportedFeatures], pathFingerprints);
+        if (workflow is null)
+        {
+            return new JObject() { ["error"] = error };
+        }
+        return new JObject() { ["workflow"] = workflow };
     }
 
     /// <summary>Cleans a script name into a safe relative path (no extension), or returns null if nothing is left.</summary>
@@ -312,7 +340,7 @@ public static class FlyPatchAPI
     public static readonly Regex ErrorLineMatcher = new(@"FlyPatch line (\d+)", RegexOptions.Compiled);
 
     [API.APIDescription("Generates the workflow for the given generation input, both without and with the given FlyPatch script, for the editor's workflow view.",
-        "\"original\": {...}, \"patched\": {...}, \"created\": [ids], \"changed\": {id: [inputs with new values]}, \"rewired\": {id: [inputs with only new connections]},\"removed\": {id: node}, \"messages\": [...], \"line_nodes\": {\"line\": {\"affected\": [ids], \"referenced\": [ids]}}, \"patch_error\": \"...\", \"error_line\": 0, \"original_error\": \"...\"")]
+        "\"original\": {...}, \"patched\": {...}, \"created\": [ids], \"changed\": {id: [inputs with new values]}, \"rewired\": {id: [inputs with only new connections]},\"removed\": {id: node}, \"messages\": [...], \"line_nodes\": {\"line\": {\"affected\": [ids], \"referenced\": [ids]}}, \"spans\": {\"line:col\": [endCol, [ids]]},\"patch_error\": \"...\", \"error_line\": 0, \"original_error\": \"...\"")]
     public static async Task<JObject> FlyPatchPreview(Session session, JObject rawInput)
     {
         if (rawInput["input"] is not JObject genInput)
@@ -388,6 +416,12 @@ public static class FlyPatchAPI
             result["line_nodes"] = lineNodes;
             result["node_names"] = NodeNames(run, patched);
             result["patched_markers"] = HookMarkersJson(run, patched);
+            JObject spans = [];
+            foreach ((string key, (int endCol, HashSet<string> ids)) in run.Spans)
+            {
+                spans[key] = new JArray(endCol, new JArray(ids.Where(id => patched is not null && patched.ContainsKey(id)).ToArray()));
+            }
+            result["spans"] = spans;
         }
         return result;
     }
