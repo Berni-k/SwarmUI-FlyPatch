@@ -8,16 +8,16 @@ namespace FlyPatch.Runtime;
 /// <summary>Hook timing information.</summary>
 public static class HookInfo
 {
-    /// <summary>Workflow generator step priority for each hook that runs as a normal step. See SPEC.md section 15.</summary>
+    /// <summary>Workflow generator step priority for each hook that runs as a normal step. Recheck against Swarm's WorkflowGeneratorSteps.cs if its priorities change. The plan pass runs at -16 (FlyPatchExtension.PlanPriority).</summary>
     public static readonly List<(HookKind, double)> StepPriorities =
     [
-        (HookKind.Model, -14.5),
-        (HookKind.PreSample, -5.5),
-        (HookKind.PostSample, -4.9),
-        (HookKind.PreDecode, 0.5),
-        (HookKind.Image, 1.5),
-        (HookKind.FinalImage, 99),
-        (HookKind.Final, 150),
+        (HookKind.Model, -14.5),      // after model load (-15)
+        (HookKind.PreSample, -5.5),   // before the sampler (-5)
+        (HookKind.PostSample, -4.9),  // before the refiner (-4)
+        (HookKind.PreDecode, 0.5),    // before decode (1)
+        (HookKind.Image, 1.5),        // before segment processing (5)
+        (HookKind.FinalImage, 99),    // before the final save (100)
+        (HookKind.Final, 150),        // before post-cleanup (200)
         (HookKind.Raw, 10000)
     ];
 

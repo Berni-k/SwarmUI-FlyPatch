@@ -45,7 +45,7 @@ public class FlyPatchExtension : Extension
         FlyPatchGroup = new("FlyPatch", Toggles: true, Open: false, IsAdvanced: true, OrderPriority: 50,
             Description: "Patch the generated ComfyUI workflow with a FlyPatch script.\nOnly applies to workflows built by Swarm's workflow generator, not to custom workflows run from the Comfy Workflow tab.");
         ScriptParam = T2IParamTypes.Register<string>(new("FlyPatch Script",
-            "A FlyPatch script that modifies the generated ComfyUI workflow.\nSee the FlyPatch extension's SPEC.md for the language.\nExample:\n  on model:\n      @model = FreeU_V2 { model: @model, b1: 1.3, b2: 1.4, s1: 0.9, s2: 0.2 }",
+            "A FlyPatch script that modifies the generated ComfyUI workflow.\nSee the FlyPatch extension's FlyPatch_Language.md for the language.\nExample:\n  on model:\n      @model = FreeU_V2 { model: @model, b1: 1.3, b2: 1.4, s1: 0.9, s2: 0.2 }",
             "", Group: FlyPatchGroup, ViewType: ParamViewType.BIG, FeatureFlag: "comfyui", Permission: ComfyUIBackendExtension.PermDynamicCustomWorkflows, OrderPriority: 1, ChangeWeight: 0));
         WorkflowGenerator.AddStep(RunPlan, PlanPriority);
         foreach ((HookKind hook, double priority) in HookInfo.StepPriorities)
