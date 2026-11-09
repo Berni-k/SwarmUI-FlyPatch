@@ -434,12 +434,8 @@
 /* 'on hook' tags: which hook's slots point at this node (same color as hooks in the code). */
 .flypatch-wf-hook {
     font-family: var(--font-monospace), monospace;
-    font-size: 0.7rem;
-    padding: 0 0.35rem;
-    border-radius: 3px;
-    border: 1px solid color-mix(in srgb, #c678dd 55%, transparent);
+    font-size: 0.75rem;
     color: #c678dd;
-    background: color-mix(in srgb, #c678dd 12%, transparent);
     white-space: nowrap;
     cursor: help;
 }
