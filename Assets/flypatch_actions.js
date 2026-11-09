@@ -95,7 +95,7 @@ class FlyPatchSnippets {
                 continue;
             }
             let where = marker.load ? `"on ${marker.hook}" (${marker.load})` : `"on ${marker.hook}"`;
-            items.push({ label: `Patch @${marker.slot} in ${where}`, code: this.hookSnippet(marker) });
+            items.push({ label: `Patch @${marker.slot} in ${where}`, code: this.hookSnippet(marker), kind: 'hook' });
         }
         return items;
     }
@@ -109,19 +109,33 @@ class FlyPatchSnippets {
         return `set ${target} {\n${entries.map(e => `    ${e},`).join('\n')}\n}`;
     }
 
-    /** Builds the menu for a wrench target. Returns {title, items: [{label, code}]}. */
+    /** Menu order of snippet categories: hook blocks, adding nodes, changing nodes, removing nodes, then helpers without a category (naming, logging). */
+    get kindOrder() {
+        return ['hook', 'add', 'change', 'remove'];
+    }
+
+    /** Builds the menu for a wrench target. Returns {title, items: [{label, code, kind?}]}, grouped by category. */
     actionsFor(target) {
         let graph = this.view.graph;
         if (!graph || !graph.workflow[target.id]) {
             return { title: 'Node not found', items: [] };
         }
+        let menu;
         if (target.kind == 'input') {
-            return this.inputActions(target.id, target.input);
+            menu = this.inputActions(target.id, target.input);
         }
-        if (target.kind == 'output') {
-            return this.outputActions(target.id, target.index);
+        else if (target.kind == 'output') {
+            menu = this.outputActions(target.id, target.index);
         }
-        return this.nodeActions(target.id);
+        else {
+            menu = this.nodeActions(target.id);
+        }
+        let rank = item => {
+            let index = this.kindOrder.indexOf(item.kind);
+            return index < 0 ? this.kindOrder.length : index;
+        };
+        menu.items = menu.items.map((item, i) => ({ item: item, i: i })).sort((a, b) => rank(a.item) - rank(b.item) || a.i - b.i).map(x => x.item);
+        return menu;
     }
 
     /** Actions for a whole node. */
@@ -135,13 +149,13 @@ class FlyPatchSnippets {
         let items = this.hookActions(id);
         items.push({ label: 'Give it a name (to use it later)', code: `${this.uniqueName(node.class_type)} = ${sel}` });
         if (widgets.length > 0) {
-            items.push({ label: 'Set its values', code: this.setBlock(sel, widgets.map(n => `${this.member(n)}: ${this.literal(inputs[n])}`)) });
+            items.push({ label: 'Set its values', code: this.setBlock(sel, widgets.map(n => `${this.member(n)}: ${this.literal(inputs[n])}`)), kind: 'change' });
         }
         if (view.outputType(id, 0) != null || (view.graph.consumers[id] || []).length > 0) {
-            items.push({ label: 'Insert a node after it (first output)', code: `splice after ${sel}:\n${this.spliceBody(view.outputType(id, 0))}` });
+            items.push({ label: 'Insert a node after it (first output)', code: `splice after ${sel}:\n${this.spliceBody(view.outputType(id, 0))}`, kind: 'add' });
         }
-        items.push({ label: 'Bypass it (connect its users to its input)', code: `bypass ${sel}` });
-        items.push({ label: 'Remove it', code: `remove ${sel}` });
+        items.push({ label: 'Bypass it (connect its users to its input)', code: `bypass ${sel}`, kind: 'remove' });
+        items.push({ label: 'Remove it', code: `remove ${sel}`, kind: 'remove' });
         items.push({ label: 'Log it (its JSON goes to the messages)', code: `log ${sel}` });
         return { title: `${node.class_type} #${id}`, items: items };
     }
@@ -159,19 +173,19 @@ class FlyPatchSnippets {
             let src = `${value[0]}`;
             let srcRef = `${view.selectorFor(src)}.${view.outputMember(src, value[1])}`;
             let type = view.linkType(src, value[1], id, input);
-            items.push({ label: `Insert a node before '${input}'`, code: `splice before ${target}:\n${this.spliceBody(type)}` });
-            items.push({ label: `Connect '${input}' to another output`, code: `${target} = ${srcRef}  # change to the new source` });
-            items.push({ label: `Disconnect '${input}'`, code: `${target} = null` });
+            items.push({ label: `Insert a node before '${input}'`, code: `splice before ${target}:\n${this.spliceBody(type)}`, kind: 'add' });
+            items.push({ label: `Connect '${input}' to another output`, code: `${target} = ${srcRef}  # change to the new source`, kind: 'change' });
+            items.push({ label: `Disconnect '${input}'`, code: `${target} = null`, kind: 'remove' });
         }
         else {
-            items.push({ label: `Set '${input}'`, code: `${target} = ${this.literal(value)}` });
+            items.push({ label: `Set '${input}'`, code: `${target} = ${this.literal(value)}`, kind: 'change' });
             let info = this.classes[node.class_type];
             let def = info ? info.i.find(i => i[0] == input) : null;
             if (def && def[3] && def[3].length > 1) {
                 let others = def[3].filter(o => o != value).slice(0, 3).map(o => this.literal(o)).join(', ');
-                items.push({ label: `Set '${input}' to another choice`, code: `${target} = ${this.literal(def[3].find(o => o != value))}  # also: ${others}` });
+                items.push({ label: `Set '${input}' to another choice`, code: `${target} = ${this.literal(def[3].find(o => o != value))}  # also: ${others}`, kind: 'change' });
             }
-            items.push({ label: `Remove '${input}' (use its default)`, code: `${target} = null` });
+            items.push({ label: `Remove '${input}' (use its default)`, code: `${target} = null`, kind: 'remove' });
         }
         return { title: `${node.class_type} #${id} . ${input}`, items: items };
     }
@@ -183,12 +197,12 @@ class FlyPatchSnippets {
         let ref = `${view.selectorFor(id)}.${view.outputMember(id, index)}`;
         let type = view.outputType(id, index);
         let items = this.hookActions(id, index);
-        items.push({ label: 'Insert a node after this output', code: `splice after ${ref}:\n${this.spliceBody(type)}` });
+        items.push({ label: 'Insert a node after this output', code: `splice after ${ref}:\n${this.spliceBody(type)}`, kind: 'add' });
         items.push({ label: 'Give it a name (to use it later)', code: `${this.uniqueName(view.outputName(node.class_type, index))} = ${ref}` });
         if (type == 'IMAGE' || type == 'LATENT') {
-            items.push({ label: 'Save it as an extra output', code: `save ${ref} as "${node.class_type} ${view.outputName(node.class_type, index)}"` });
+            items.push({ label: 'Save it as an extra output', code: `save ${ref} as "${node.class_type} ${view.outputName(node.class_type, index)}"`, kind: 'add' });
         }
-        items.push({ label: 'Move everything that uses it to another output', code: `reroute ${ref} -> ${ref}  # change the right side to the new output` });
+        items.push({ label: 'Move everything that uses it to another output', code: `reroute ${ref} -> ${ref}  # change the right side to the new output`, kind: 'change' });
         return { title: `${node.class_type} #${id} . ${view.outputName(node.class_type, index)}${type ? ` (${type})` : ''}`, items: items };
     }
 
@@ -285,7 +299,8 @@ class FlyPatchMenu {
         }
         for (let i = 0; i < menu.items.length; i++) {
             let item = menu.items[i];
-            html += `<div class="flypatch-menu-item" data-index="${i}"><div class="flypatch-menu-label">${escapeHtmlNoBr(item.label)}</div><pre class="flypatch-menu-code">${flyPatchSyntax.toHtml(item.code)}</pre></div>`;
+            let kindClass = item.kind ? ` fp-kind-${item.kind}` : '';
+            html += `<div class="flypatch-menu-item${kindClass}" data-index="${i}"><div class="flypatch-menu-label">${escapeHtmlNoBr(item.label)}</div><pre class="flypatch-menu-code">${flyPatchSyntax.toHtml(item.code)}</pre></div>`;
         }
         this.elem.innerHTML = html;
         this.elem.style.display = 'block';

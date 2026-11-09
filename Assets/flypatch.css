@@ -618,8 +618,32 @@
     color: var(--text-soft);
 }
 .flypatch-menu-item {
-    padding: 4px 10px;
+    position: relative;
+    padding: 4px 10px 4px 16px;
     cursor: pointer;
+}
+/* Category bar left of each snippet; inset top and bottom, so neighbouring entries show separate bars with a gap between them. */
+.flypatch-menu-item::before {
+    content: "";
+    position: absolute;
+    left: 6px;
+    top: 6px;
+    bottom: 6px;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--fp-kind-color, transparent);
+}
+.flypatch-menu-item.fp-kind-hook {
+    --fp-kind-color: #c678dd;
+}
+.flypatch-menu-item.fp-kind-add {
+    --fp-kind-color: var(--green, #98c379);
+}
+.flypatch-menu-item.fp-kind-change {
+    --fp-kind-color: var(--yellow, #e5c07b);
+}
+.flypatch-menu-item.fp-kind-remove {
+    --fp-kind-color: var(--red, #e06c75);
 }
 .flypatch-menu-item:hover {
     background: var(--box-selected-background, color-mix(in srgb, var(--emphasis) 25%, transparent));
