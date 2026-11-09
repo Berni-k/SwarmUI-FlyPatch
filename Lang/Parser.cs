@@ -15,7 +15,6 @@ public class Parser
         ["pre_decode"] = HookKind.PreDecode,
         ["image"] = HookKind.Image,
         ["final_image"] = HookKind.FinalImage,
-        ["final"] = HookKind.Final,
         ["raw"] = HookKind.Raw
     };
 

@@ -238,12 +238,8 @@ class FlyPatchDiffDialog {
         else if (data.remaining) {
             html += `<div class="flypatch-diff-verify fp-warn">Checked: ${data.remaining.length}${data.remaining.length >= 20 ? '+' : ''} difference${data.remaining.length == 1 ? '' : 's'} the patch doesn't cover:</div>${this.listHtml(data.remaining)}`;
         }
-        let notes = data.notes.slice();
-        if (data.raw) {
-            notes.unshift('Written in an \'on raw:\' block: Swarm\'s cleanup step changes this workflow after top-level code runs, so the patch has to run after it.');
-        }
-        if (notes.length > 0) {
-            html += `<div class="flypatch-diff-notes">Notes:</div>${this.listHtml(notes)}`;
+        if (data.notes.length > 0) {
+            html += `<div class="flypatch-diff-notes">Notes:</div>${this.listHtml(data.notes)}`;
         }
         if (data.params.length > 0) {
             html += `<div class="flypatch-diff-params"><div>Values that come from Swarm parameters are left out, so they keep following your settings. Tick any to fix them in the patch:</div>`;
@@ -258,7 +254,7 @@ class FlyPatchDiffDialog {
         this.renderCode();
     }
 
-    /** The patch text: the generated statements plus any ticked Swarm-parameter values, at the top level, or in an 'on raw:' block when the server needed that. */
+    /** The patch text: the generated statements plus any ticked Swarm-parameter values. */
     script() {
         if (!this.result) {
             return '';
@@ -267,20 +263,7 @@ class FlyPatchDiffDialog {
         for (let box of this.resultElem.querySelectorAll('.flypatch-diff-param:checked')) {
             statements.push(this.result.params[parseInt(box.dataset.index)].code);
         }
-        if (statements.length == 0) {
-            return '';
-        }
-        if (!this.result.raw) {
-            return statements.join('\n');
-        }
-        let indent = '    ';
-        let lines = ['on raw:'];
-        for (let statement of statements) {
-            for (let line of statement.split('\n')) {
-                lines.push(line.length > 0 ? indent + line : line);
-            }
-        }
-        return lines.join('\n');
+        return statements.join('\n');
     }
 
     /** Shows the patch text (or a "no differences" note) and enables the buttons when there is something to use. */

@@ -19,7 +19,7 @@ if $model.compat ~ "flux":
 - Nodes are found by class (*selectors*), never by Swarm's changing IDs.
 - `Class { ... }` creates a node.
 - `on hook:` runs at a build stage. `@slots` are Swarm's current model, image, etc.; assigning one makes later Swarm steps use it.
-- Graph statements outside `on` run at the end (`on final`).
+- Graph statements outside `on` run on the finished workflow (`on raw`).
 
 ## 1. Syntax
 
@@ -118,7 +118,7 @@ SwarmKSampler(new)                       # created by this patch (not new: by Sw
 
 A bare input name in a filter is its value; a linked input compared to a value is false.
 
-**Index:** `[first]`, `[last]`, `[0]`, `[-1]`. Order: Swarm's fixed IDs (<100), its dynamic IDs, then patch-created nodes. So `SwarmKSampler[first]` is the base sampler.
+**Index:** `[first]`, `[last]`, `[0]`, `[-1]`. Counts Swarm's nodes as they were when the hook started, in build order (fixed IDs <100, then dynamic IDs), so `SwarmKSampler[first]` is the base sampler. Positions never shift within a hook: patch-created nodes aren't counted, and removed ones keep their place (selecting one matches nothing). `X(new)[0]` counts patch-created nodes instead, in creation order.
 
 **Optional:** `Sel?` (no space): no match is a no-op, or `null` where one node is needed.
 
@@ -188,7 +188,7 @@ bypass ImageSharpen               # users -> its matching input
 bypass SomeNode.image             # users -> this input
 ```
 
-- `remove` fails if a remaining node links to it, or (before `on final`) Swarm still tracks it.
+- `remove` fails if a remaining node links to it, or (before `on raw`) Swarm still tracks it.
 - `bypass` wires each used output to the first connected input of the same type, or the given one; none fits is an error.
 
 ### 5.5 `save`
@@ -246,8 +246,7 @@ Run in this order:
 | `pre_decode` | before the main VAE decode | `@latent @vae` | same |
 | `image` | after the main decode | `@image @vae @init_image @mask` | `@image` |
 | `final_image` | before the final save | `@media @image @vae` | `@media @image` |
-| `final` | save node exists; graph only | none | none |
-| `raw` | after everything, including Swarm's cleanup | none | none |
+| `raw` | the finished workflow, after all of Swarm's steps (where top-level code runs) | none | none |
 
 - Any number of `on` blocks, same hook repeatable. Same-hook blocks run in source order.
 - `every_model` runs once per distinct load (Swarm caches loads). `$load.type` tells which.
@@ -258,7 +257,7 @@ Run in this order:
 - `on` blocks are scheduled.
 - Top-level `if` is decided now, from built-ins only (no nodes or slots yet). To test the graph, put the `if` inside an `on`.
 - `name =`, `require`, `log`, `fail` run now unless they touch the graph.
-- Everything else is deferred to `on final`, in source order with explicit `on final` blocks.
+- Everything else is deferred to `on raw`, in source order with explicit `on raw` blocks.
 
 ## 7. Slots (`@`)
 
@@ -406,7 +405,6 @@ set SwarmKSampler(not new) { sigma_max: 14.6, sigma_min: 0.03, rho: 7 }
 
 ```
 # Debugging
-on raw:
-    log SwarmKSampler
-    log "nodes: " + count(*)
+log SwarmKSampler
+log "nodes: " + count(*)
 ```

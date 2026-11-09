@@ -157,7 +157,7 @@ public partial class PatchRun
                 List<string> suggestions = Fuzzy.Closest(name.Name, env.AllNames().Where(n => !n.StartsWith('$')).Concat(Info.Raw.Keys), 3);
                 throw new FlyPatchException($"unknown name or node class '{name.Name}'{Fuzzy.DidYouMean(suggestions)}");
             }
-            throw new FlyPatchException($"there is no '{name.Name}' node in the workflow at this point (on {HookInfo.Name(CurrentHook ?? HookKind.Final)}); add '?' to make it optional");
+            throw new FlyPatchException($"there is no '{name.Name}' node in the workflow at this point (on {HookInfo.Name(CurrentHook ?? HookKind.Raw)}); add '?' to make it optional");
         }
         return FlyValue.FromNodeSet(ids, forceOptional, name.Name);
     }
@@ -247,34 +247,68 @@ public partial class PatchRun
                 FilterNode = oldFilter;
             }
         }
-        switch (sel.Index)
+        if (sel.Index != IndexKind.None)
         {
-            case IndexKind.First:
-                matches = matches.Count > 0 ? [matches[0]] : [];
-                break;
-            case IndexKind.Last:
-                matches = matches.Count > 0 ? [matches[^1]] : [];
-                break;
-            case IndexKind.Expr:
-                {
-                    string oldFilter = FilterNode;
-                    FilterNode = null;
-                    FlyValue index = Eval(sel.IndexExpr, env);
-                    FilterNode = oldFilter;
-                    if (index.Kind != ValueKind.Int)
-                    {
-                        throw new FlyPatchException($"selector index must be an integer, 'first' or 'last', not a {index.TypeName}");
-                    }
-                    long i = index.IntValue < 0 ? matches.Count + index.IntValue : index.IntValue;
-                    matches = i >= 0 && i < matches.Count ? [matches[(int)i]] : [];
+            List<string> pool = IndexPool(sel, matches);
+            string picked = null;
+            switch (sel.Index)
+            {
+                case IndexKind.First:
+                    picked = pool.Count > 0 ? pool[0] : null;
                     break;
-                }
+                case IndexKind.Last:
+                    picked = pool.Count > 0 ? pool[^1] : null;
+                    break;
+                case IndexKind.Expr:
+                    {
+                        string oldFilter = FilterNode;
+                        FilterNode = null;
+                        FlyValue index = Eval(sel.IndexExpr, env);
+                        FilterNode = oldFilter;
+                        if (index.Kind != ValueKind.Int)
+                        {
+                            throw new FlyPatchException($"selector index must be an integer, 'first' or 'last', not a {index.TypeName}");
+                        }
+                        long i = index.IntValue < 0 ? pool.Count + index.IntValue : index.IntValue;
+                        picked = i >= 0 && i < pool.Count ? pool[(int)i] : null;
+                        break;
+                    }
+            }
+            // A position whose node the patch already removed matches nothing.
+            matches = picked is not null && G.Workflow.ContainsKey(picked) ? [picked] : [];
         }
         foreach (string id in matches)
         {
             NoteLine(LineReferenced, id);
         }
         return matches;
+    }
+
+    /// <summary>
+    /// The nodes an index ('[first]', '[last]', '[n]') counts, in order: Swarm's nodes as they were when the hook started (see <see cref="IndexBase"/>),
+    /// so positions don't shift when the patch adds or removes nodes. Removed ones keep their place (for selectors without filters), and nodes Swarm
+    /// added since (eg a decode for reading '@image') come after. When the selector only matches patch-created nodes (eg 'X(new)[0]'), those are counted, in creation order.
+    /// </summary>
+    public List<string> IndexPool(SelectorExpr sel, List<string> matches)
+    {
+        if (matches.Count > 0 && matches.All(Created.Contains))
+        {
+            return matches;
+        }
+        HashSet<string> matching = [.. matches.Where(id => !Created.Contains(id))];
+        List<(string Id, string Class)> indexBase = IndexBase ?? [.. OrderedNodeIds().Where(id => !Created.Contains(id)).Select(id => (id, ClassOf(id)))];
+        HashSet<string> inBase = [.. indexBase.Select(b => b.Id)];
+        bool plain = sel.NodeId is null && sel.Filters.Count == 0;
+        List<string> pool = [];
+        foreach ((string id, string className) in indexBase)
+        {
+            if (matching.Contains(id) || (plain && !G.Workflow.ContainsKey(id) && ClassMatches(className, sel.Classes)))
+            {
+                pool.Add(id);
+            }
+        }
+        pool.AddRange(matches.Where(id => !Created.Contains(id) && !inBase.Contains(id)));
+        return pool;
     }
 
     /// <summary>Evaluates a selector expression to a node set, failing on no matches unless optional.</summary>
@@ -288,7 +322,7 @@ public partial class PatchRun
             {
                 throw new FlyPatchException($"node class '{sel.Classes[0]}' is not installed on the ComfyUI backend{Fuzzy.DidYouMean(Info.Suggest(sel.Classes[0]))}");
             }
-            throw new FlyPatchException($"'{sel.Describe()}' matched no nodes at this point (on {HookInfo.Name(CurrentHook ?? HookKind.Final)}); add '?' to make it optional");
+            throw new FlyPatchException($"'{sel.Describe()}' matched no nodes at this point (on {HookInfo.Name(CurrentHook ?? HookKind.Raw)}); add '?' to make it optional");
         }
         return FlyValue.FromNodeSet(matches, optional, sel.Describe());
     }

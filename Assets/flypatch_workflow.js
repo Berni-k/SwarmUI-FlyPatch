@@ -377,21 +377,24 @@ class FlyPatchWorkflowView {
 
     /**
      * A FlyPatch selector that finds the given node by class and position (which survives Swarm's dynamic node IDs).
-     * Uses FlyPatch's node order (Swarm's fixed IDs, then dynamic IDs; patch-created nodes last) and adds (new)/(not new) only when it's needed to tell them apart.
+     * Like the language, positions count Swarm's nodes in node order (fixed IDs, then dynamic IDs), including ones the patch removed (they keep their place)
+     * and never patch-created ones. Patch-created nodes get '(new)' and a position among those. A bare class is used when it can only mean this node.
      */
     selectorFor(id) {
         let workflow = this.graph.workflow;
         let className = workflow[id].class_type;
-        let created = new Set(this.mode == 'patched' && this.data ? (this.data.created || []) : []);
-        let isNew = created.has(id);
+        let patched = this.mode == 'patched' && this.data;
+        let created = new Set(patched ? (this.data.created || []) : []);
+        let removed = patched ? Object.keys(this.data.removed || {}).filter(n => this.data.removed[n].class_type == className && !workflow[n]) : [];
         let sameClass = Object.keys(workflow).filter(n => workflow[n].class_type == className);
-        let mixed = sameClass.some(n => created.has(n) != isNew);
-        let candidates = sameClass.filter(n => !mixed || created.has(n) == isNew).sort((a, b) => this.compareIds(a, b));
-        let selector = this.classText(className);
-        if (mixed) {
-            selector += isNew ? '(new)' : '(not new)';
+        let isNew = created.has(id);
+        let candidates = sameClass.filter(n => created.has(n) == isNew);
+        if (!isNew) {
+            candidates = candidates.concat(removed);
         }
-        if (candidates.length > 1) {
+        candidates.sort((a, b) => this.compareIds(a, b));
+        let selector = this.classText(className) + (isNew ? '(new)' : '');
+        if (candidates.length > 1 || (!isNew && sameClass.length > candidates.length - removed.length)) {
             let position = candidates.indexOf(id);
             selector += position == 0 ? '[first]' : (position == candidates.length - 1 ? '[last]' : `[${position}]`);
         }

@@ -17,8 +17,7 @@ public static class HookInfo
         (HookKind.PreDecode, 0.5),    // before decode (1)
         (HookKind.Image, 1.5),        // before segment processing (5)
         (HookKind.FinalImage, 99),    // before the final save (100)
-        (HookKind.Final, 150),        // before post-cleanup (200)
-        (HookKind.Raw, 10000)
+        (HookKind.Raw, 10000)         // after post-cleanup (200): the finished workflow
     ];
 
     /// <summary>Model-gen step priority for 'on every_model' (after Swarm's own model-gen steps, which end at -3).</summary>
@@ -108,11 +107,11 @@ public class ScheduledBlock
     /// <summary>The statements.</summary>
     public List<Stmt> Body;
 
-    /// <summary>True if written as an 'on' block (false for top-level statements deferred to the final hook).</summary>
+    /// <summary>True if written as an 'on' block (false for top-level statements deferred to 'on raw').</summary>
     public bool FromOn;
 }
 
-/// <summary>Thrown internally when the plan pass meets something that needs the workflow; the statement is then deferred to 'on final'.</summary>
+/// <summary>Thrown internally when the plan pass meets something that needs the workflow; the statement is then deferred to 'on raw'.</summary>
 public class DeferToHookException : Exception
 {
     /// <summary>Shared instance.</summary>
@@ -139,6 +138,9 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
 
     /// <summary>IDs of nodes created by this patch.</summary>
     public HashSet<string> Created = [];
+
+    /// <summary>Swarm's (not patch-created) nodes when the current hook started, in node order, with their classes. Selector indexes count these (see <see cref="IndexPool"/>).</summary>
+    public List<(string Id, string Class)> IndexBase;
 
     /// <summary>Creation order of patch-created nodes.</summary>
     public Dictionary<string, int> CreatedOrder = [];
@@ -511,11 +513,11 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                 }
                 catch (DeferToHookException)
                 {
-                    ScheduleBlock(HookKind.Final, [stmt]);
+                    ScheduleBlock(HookKind.Raw, [stmt]);
                 }
                 return;
             default:
-                ScheduleBlock(HookKind.Final, [stmt]);
+                ScheduleBlock(HookKind.Raw, [stmt]);
                 return;
         }
     }
@@ -529,6 +531,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     {
         CurrentHook = hook;
         RecordHookSlots(hook);
+        IndexBase = [.. OrderedNodeIds().Where(id => !Created.Contains(id)).Select(id => (id, ClassOf(id)))];
         try
         {
             foreach (ScheduledBlock block in Schedule)
@@ -548,6 +551,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
         finally
         {
             CurrentHook = null;
+            IndexBase = null;
         }
     }
 
@@ -670,7 +674,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                         {
                             subset[id] = G.Workflow[id].DeepClone();
                         }
-                        Logs.Info($"FlyPatch log (line {log.Line}, on {HookInfo.Name(CurrentHook ?? HookKind.Final)}):\n{subset}");
+                        Logs.Info($"FlyPatch log (line {log.Line}, on {HookInfo.Name(CurrentHook ?? HookKind.Raw)}):\n{subset}");
                         AddMessage("dump", FlyPatchAPI.StripLargeStrings(subset).ToString());
                         return;
                     }

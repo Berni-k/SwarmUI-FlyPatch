@@ -8,7 +8,7 @@ class FlyPatchSyntax {
         /** Literal constants. */
         this.constants = ['true', 'false', 'null'];
         /** Hook names, as written after 'on'. */
-        this.hooks = ['model', 'every_model', 'pre_sample', 'post_sample', 'pre_decode', 'image', 'final_image', 'final', 'raw'];
+        this.hooks = ['model', 'every_model', 'pre_sample', 'post_sample', 'pre_decode', 'image', 'final_image', 'raw'];
         /** Hook descriptions, for autocomplete. */
         this.hookDocs = {
             model: 'After the base model loads, before prompts',
@@ -18,8 +18,7 @@ class FlyPatchSyntax {
             pre_decode: 'Before the main VAE decode',
             image: 'Right after the main decode',
             final_image: 'Right before the final save',
-            final: 'Graph-only, before Swarm cleanup',
-            raw: 'Graph-only, after everything'
+            raw: 'The finished workflow (top-level code runs here)'
         };
         /** Slot names, without '@'. */
         this.slots = ['model', 'clip', 'vae', 'positive', 'negative', 'latent', 'image', 'media', 'init_image', 'mask'];
@@ -36,12 +35,11 @@ class FlyPatchSyntax {
             pre_decode: 'read/write: @latent @vae',
             image: 'read: @image @vae @init_image @mask\nwrite: @image',
             final_image: 'read: @media @image @vae\nwrite: @media @image',
-            final: 'No slots: works on the finished graph (top-level statements also run here)',
-            raw: 'No slots: the very last step, after Swarm\'s own cleanup'
+            raw: 'No slots: works on the finished workflow, after all of Swarm\'s steps (top-level statements also run here)'
         };
         /** Autocomplete descriptions for keywords. */
         this.keywordDocs = {
-            on: 'on <hook>:  run the block at a point in Swarm\'s build (model, pre_sample, image, final, ...)',
+            on: 'on <hook>:  run the block at a point in Swarm\'s build (model, pre_sample, image, raw, ...)',
             set: 'set Node { a: 1, b: 2 }\nChanges several inputs on every matching node. A single input is written Node.input = value; null removes an input.',
             reroute: 'reroute old -> new\nEverything that used output "old" now uses "new" instead.',
             splice: 'splice Node.output:   or   splice Node.input:\nInserts a chain of nodes after an output (or a whole node) or before an input; "after"/"before" can be written to be explicit.\nLines use $in (original) and $prev (previous line).',
@@ -60,9 +58,9 @@ class FlyPatchSyntax {
             after: 'splice after Node.output:  replace everything that used that output',
             before: 'splice before Node.input:  only that input gets the chain',
             as: 'save value as "label"',
-            first: 'Node[first]: the first match, in the order Swarm built the graph',
-            last: 'Node[last]: the last match',
-            new: 'Node(new): only nodes this patch created; Node(not new) for Swarm\'s own',
+            first: 'Node[first]: Swarm\'s first such node, in the order it built the graph (positions ignore patch-created nodes and don\'t shift when the patch removes some)',
+            last: 'Node[last]: Swarm\'s last such node',
+            new: 'Node(new): only nodes this patch created (Node(new)[0] counts those); Node(not new) for Swarm\'s own',
             has: 'Node(has input): only nodes that have that input set',
             from: 'Node(from Other): only nodes that take an input from Other',
             to: 'Node(to Other): only nodes that feed into Other',

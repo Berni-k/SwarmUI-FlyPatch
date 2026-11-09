@@ -350,7 +350,7 @@ public partial class PatchRun
                 }
             }
         }
-        if (CurrentHook is not HookKind.Final and not HookKind.Raw)
+        if (CurrentHook is not HookKind.Raw)
         {
             HashSet<string> tracked = TrackedNodeIds();
             foreach (string id in removing)
@@ -534,7 +534,6 @@ public partial class PatchRun
         [HookKind.PreDecode] = ["latent", "vae"],
         [HookKind.Image] = ["image", "vae", "init_image", "mask"],
         [HookKind.FinalImage] = ["media", "image", "vae"],
-        [HookKind.Final] = [],
         [HookKind.Raw] = []
     };
 
@@ -548,7 +547,6 @@ public partial class PatchRun
         [HookKind.PreDecode] = ["latent", "vae"],
         [HookKind.Image] = ["image"],
         [HookKind.FinalImage] = ["media", "image"],
-        [HookKind.Final] = [],
         [HookKind.Raw] = []
     };
 
@@ -568,7 +566,7 @@ public partial class PatchRun
     public void CheckSlot(string name, bool write)
     {
         RequireGraph();
-        HookKind hook = CurrentHook ?? HookKind.Final;
+        HookKind hook = CurrentHook ?? HookKind.Raw;
         HashSet<string> allowed = (write ? WritableSlots : ReadableSlots)[hook];
         if (allowed.Contains(name))
         {

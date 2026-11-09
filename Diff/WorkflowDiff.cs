@@ -11,7 +11,7 @@ namespace FlyPatch.Diff;
 
 /// <summary>
 /// Matches an edited workflow (eg changed in ComfyUI) against the workflow Swarm generated, and writes FlyPatch statements that turn the original into the edited one.
-/// Selectors are written for the finished workflow that was compared; see <see cref="Compose"/> for where the statements can run.
+/// The statements are top-level code, which runs on the finished workflow: the same one that was compared, so selectors written from it stay right.
 /// </summary>
 public class WorkflowDiff
 {
@@ -338,30 +338,26 @@ public class WorkflowDiff
 
     #region Generating
 
-    /// <summary>A node in the simulated workflow while statements are generated (to write selectors that are right at that point of the script).</summary>
-    public record class SimNode(string Id, string Class, bool IsNew);
-
-    /// <summary>The simulated workflow: original nodes not yet removed, then created nodes (edited IDs), in node order.</summary>
-    public List<SimNode> Current = [];
-
     /// <summary>Variable names of created nodes, by edited node ID.</summary>
     public Dictionary<string, string> NewNames = [];
 
     /// <summary>Edited (node, input) pairs whose link change is already done by a splice or bypass.</summary>
     public HashSet<(string, string)> Handled = [];
 
-    /// <summary>A selector for an original node that finds exactly it at this point of the script.</summary>
+    /// <summary>
+    /// A selector for an original node. Indexes count Swarm's nodes as they were when the hook started, ignoring patch-created ones and
+    /// keeping removed ones in place, so a position from the compared workflow stays right on every line of the script.
+    /// A bare class is used when it can only mean this node (no other node of that class, before or after the patch).
+    /// </summary>
     public string Sel(string origId)
     {
-        SimNode self = Current.First(n => n.Id == origId && !n.IsNew);
-        List<SimNode> sameClass = [.. Current.Where(n => n.Class == self.Class)];
-        bool mixed = sameClass.Any(n => n.IsNew);
-        List<SimNode> candidates = [.. sameClass.Where(n => !n.IsNew)];
-        string selector = ClassText(self.Class) + (mixed ? "(not new)" : "");
-        if (candidates.Count > 1)
+        string className = ClassOf(Original, origId);
+        List<string> sameClass = [.. Ordered(Original.Properties().Select(p => p.Name).Where(id => ClassOf(Original, id) == className))];
+        string selector = ClassText(className);
+        if (sameClass.Count > 1 || NewNodes.Any(id => ClassOf(Edited, id) == className))
         {
-            int position = candidates.IndexOf(self);
-            selector += position == 0 ? "[first]" : (position == candidates.Count - 1 ? "[last]" : $"[{position}]");
+            int position = sameClass.IndexOf(origId);
+            selector += position == 0 ? "[first]" : (position == sameClass.Count - 1 ? "[last]" : $"[{position}]");
         }
         return selector;
     }
@@ -460,7 +456,6 @@ public class WorkflowDiff
     /// <summary>Generates <see cref="Statements"/> and <see cref="ParamChanges"/> (call <see cref="Match"/> first).</summary>
     public void Generate()
     {
-        Current = [.. Ordered(Original.Properties().Select(p => p.Name)).Select(id => new SimNode(id, ClassOf(Original, id), false))];
         Dictionary<string, List<(string Node, string Input)>> origConsumers = Consumers(Original);
         Dictionary<string, List<(string Node, string Input)>> editConsumers = Consumers(Edited);
         List<(string Node, string Input)> consumersOf(Dictionary<string, List<(string, string)>> map, string id, int index) => map.TryGetValue($"{id}:{index}", out List<(string, string)> list) ? list : [];
@@ -619,7 +614,7 @@ public class WorkflowDiff
                 string param = was is not null && !IsLink(was, Original) && now is not null && !IsLink(now, Edited) ? ParamOf(orig, name, was) : null;
                 if (param is not null)
                 {
-                    ParamChanges.Add(new JObject() { ["orig"] = orig, ["input"] = name, ["param"] = param, ["from"] = Short(was), ["to"] = Short(now), ["text"] = text });
+                    ParamChanges.Add(new JObject() { ["node"] = ClassOf(Original, orig), ["input"] = name, ["param"] = param, ["from"] = Short(was), ["to"] = Short(now), ["code"] = $"{Sel(orig)}.{MemberText(name)} = {text}" });
                     continue;
                 }
                 fields.Add($"{MemberText(name)}: {text}");
@@ -635,18 +630,9 @@ public class WorkflowDiff
             }
         }
         // 5. Bypasses and removals, users before what they use (so nothing still links to a removed node).
-        foreach (string removed in RemovedNodes.OrderByDescending(id => Depth(Original, id)).ThenByDescending(OrderKey))
+        foreach (string removed in RemovedNodes.OrderByDescending(id => Depth(Original, id)))
         {
             Statements.Add(bypassVia.TryGetValue(removed, out string via) ? $"bypass {Sel(removed)}.{MemberText(via)}" : $"remove {Sel(removed)}");
-            Current.RemoveAll(n => n.Id == removed && !n.IsNew);
-        }
-        // Swarm-parameter changes are written for the end of the script (selectors as of then).
-        foreach (JObject change in ParamChanges)
-        {
-            change["code"] = $"{Sel($"{change["orig"]}")}.{MemberText($"{change["input"]}")} = {change["text"]}";
-            change["node"] = ClassOf(Original, $"{change["orig"]}");
-            change.Remove("text");
-            change.Remove("orig");
         }
     }
 
@@ -816,7 +802,6 @@ public class WorkflowDiff
             string name = UniqueName(className);
             NewNames[id] = name;
             Statements.Add(FieldBlock($"{name} = {ClassText(className)}", NodeFields(id)));
-            Current.Add(new SimNode(id, className, true));
             return;
         }
         string sourceOrig = unit.SpliceSource.BeforeLast(':');
@@ -845,7 +830,6 @@ public class WorkflowDiff
         {
             string className = ClassOf(Edited, id);
             lines.Add("    " + FieldBlock(ClassText(className), NodeFields(id, spliceIn, prev), "    "));
-            Current.Add(new SimNode(id, className, true));
             prev = $"{id}:0";
             spliceIn = null;
         }
@@ -856,27 +840,11 @@ public class WorkflowDiff
 
     #region Reporting
 
-    /// <summary>
-    /// Writes the statements as a script (empty text if there are none): at the top level, where they run at 'on final', or in an 'on raw:' block.
-    /// Top level reads better, but runs before Swarm's post-cleanup step, which can remove or merge nodes (shifting selector positions, or undoing an edit);
-    /// 'on raw' runs on exactly the finished workflow that was compared.
-    /// </summary>
-    public static string Compose(IEnumerable<string> statements, bool raw)
+    /// <summary>Writes the statements as a script (empty text if there are none). Top-level statements run on the finished workflow, which is the one that was compared.</summary>
+    public static string Compose(IEnumerable<string> statements)
     {
-        List<string> list = [.. statements];
-        if (list.Count == 0)
-        {
-            return "";
-        }
-        StringBuilder sb = new(raw ? "on raw:\n" : "");
-        foreach (string statement in list)
-        {
-            foreach (string line in statement.Split('\n'))
-            {
-                sb.Append(raw && line.Length > 0 ? "    " + line : line).Append('\n');
-            }
-        }
-        return sb.ToString();
+        string script = string.Join("\n", statements);
+        return script.Length == 0 ? "" : script + "\n";
     }
 
     /// <summary>Describes the differences left between two workflows (eg the patched result and the edited file), ignoring Swarm-parameter values. Empty when they match.</summary>

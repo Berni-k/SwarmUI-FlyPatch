@@ -5,7 +5,7 @@ namespace FlyPatch.Lang;
 /// <summary>The points in Swarm's workflow generation where a patch block can run.</summary>
 public enum HookKind
 {
-    Model, EveryModel, PreSample, PostSample, PreDecode, Image, FinalImage, Final, Raw
+    Model, EveryModel, PreSample, PostSample, PreDecode, Image, FinalImage, Raw
 }
 
 /// <summary>A parsed FlyPatch script.</summary>
