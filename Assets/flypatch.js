@@ -989,10 +989,11 @@ class FlyPatchHelper {
         let scriptBox = scriptInput.closest('.auto-input') || scriptInput;
         this.root = createDiv(null, 'flypatch-list');
         scriptBox.before(this.root);
-        scriptBox.style.display = 'none';
+        // A class rather than an inline style: Swarm sets parameter boxes' display itself (eg for feature checks), which would show them again.
+        scriptBox.classList.add('flypatch-hidden-param');
         let namesBox = this.namesInput ? (this.namesInput.closest('.auto-input') || this.namesInput) : null;
         if (namesBox) {
-            namesBox.style.display = 'none';
+            namesBox.classList.add('flypatch-hidden-param');
         }
         for (let eventName of ['input', 'change']) {
             scriptInput.addEventListener(eventName, () => {
@@ -1142,91 +1143,121 @@ class FlyPatchHelper {
         return notes;
     }
 
-    /** Draws the list. There's always at least one entry (possibly empty), and a button to add more. */
+    /** Draws the list: one compact row per script, then the 'Add script' dropdown. */
     render() {
         if (!this.root) {
             return;
         }
-        if (this.entries.length == 0) {
-            this.entries.push({ name: '', text: '' });
-        }
+        this.entries = this.entries.filter(e => e.text.trim().length > 0);
         this.root.innerHTML = '';
         this.entries.forEach((entry, index) => this.root.appendChild(this.entryElement(entry, index)));
-        let footer = createDiv(null, 'flypatch-list-footer');
-        footer.innerHTML = `<button class="basic-button flypatch-list-add" title="Add another script to the list (scripts run in list order)">+ Add script</button>`;
-        footer.querySelector('button').addEventListener('click', () => {
-            this.entries.push({ name: '', text: '' });
-            this.render();
-        });
-        this.root.appendChild(footer);
+        this.root.appendChild(this.addElement());
     }
 
-    /** The element for one entry: script dropdown, Edit and remove buttons, summary, notes and settings. */
-    entryElement(entry, index) {
-        let element = createDiv(null, 'flypatch-entry');
-        let options = `<option value="">${entry.text.trim().length > 0 && !entry.name ? '(own script)' : '(none)'}</option>`;
-        let names = this.savedNames || [];
-        for (let name of names) {
-            options += `<option value="${escapeHtmlNoBr(name)}">${escapeHtmlNoBr(name)}</option>`;
-        }
-        if (entry.name && !names.includes(entry.name)) {
-            options += `<option value="${escapeHtmlNoBr(entry.name)}">${escapeHtmlNoBr(entry.name)}</option>`;
-        }
-        let removeButton = this.entries.length > 1 || entry.text.trim().length > 0 ? `<button class="basic-button flypatch-entry-remove" title="Remove this script from the list">&times;</button>` : '';
-        let html = `<div class="flypatch-entry-head"><select class="flypatch-entry-select" title="Saved script to apply">${options}</select><button class="basic-button flypatch-entry-edit" title="Edit this script in the FlyPatch editor (or write a new one)">Edit</button>${removeButton}</div>`;
-        if (entry.text.trim().length > 0) {
-            let summary = this.summary(entry);
-            html += `<div class="flypatch-entry-info">${summary.description ? `<span class="flypatch-entry-desc">${escapeHtmlNoBr(summary.description)}</span>` : ''}<span class="flypatch-entry-stats">${escapeHtmlNoBr(summary.stats)}</span></div>`;
-            for (let note of this.notes(entry, index)) {
-                html += `<div class="flypatch-entry-note fp-note-${note.kind}">${escapeHtmlNoBr(note.text)}</div>`;
-            }
-        }
-        html += `<div class="flypatch-param-controls"></div>`;
-        element.innerHTML = html;
-        let select = element.querySelector('.flypatch-entry-select');
-        select.value = entry.name;
-        select.addEventListener('change', () => {
-            let name = select.value;
-            if (!name) {
-                entry.name = '';
-                entry.text = '';
+    /** Opens the editor for a script in the list (or, for a new one, adds it when applied with some text). */
+    edit(entry) {
+        let saved = this.savedTexts[entry.name];
+        flyPatchEditor.open({
+            text: entry.text,
+            name: entry.name,
+            savedText: typeof saved == 'string' ? saved : null,
+            apply: (text, name) => {
+                entry.text = text;
+                entry.name = name || '';
+                if (!this.entries.includes(entry) && text.trim().length > 0) {
+                    this.entries.push(entry);
+                }
                 this.write();
                 this.render();
+            }
+        });
+    }
+
+    /** The 'Add script' dropdown: picking a saved script adds it to the end of the list; 'New script' opens the editor on a blank one. */
+    addElement() {
+        let select = document.createElement('select');
+        select.className = 'flypatch-add-select';
+        select.title = 'Add a script to the list (scripts run in list order)';
+        // '*' can't be in a saved script's name, so it marks the 'New script' choice.
+        let options = `<option value="">+ Add script...</option><option value="*new">New script...</option>`;
+        let names = this.savedNames || [];
+        if (names.length > 0) {
+            options += `<optgroup label="Saved scripts">${names.map(n => `<option value="${escapeHtmlNoBr(n)}">${escapeHtmlNoBr(n)}</option>`).join('')}</optgroup>`;
+        }
+        select.innerHTML = options;
+        select.addEventListener('change', () => {
+            let name = select.value;
+            select.value = '';
+            if (!name) {
+                return;
+            }
+            if (name == '*new') {
+                this.edit({ name: '', text: '' });
                 return;
             }
             delete this.savedTexts[name];
             this.loadSaved(name, text => {
-                if (text == null) {
+                if (text == null || text.trim().length == 0) {
                     return;
                 }
-                entry.name = name;
-                entry.text = text;
+                this.entries.push({ name: name, text: text });
                 this.write();
                 this.render();
             });
         });
-        element.querySelector('.flypatch-entry-edit').addEventListener('click', () => {
-            let saved = this.savedTexts[entry.name];
-            flyPatchEditor.open({
-                text: entry.text,
-                name: entry.name,
-                savedText: typeof saved == 'string' ? saved : null,
-                apply: (text, name) => {
-                    entry.text = text;
-                    entry.name = name || '';
-                    this.write();
-                    this.render();
-                }
-            });
-        });
-        let remove = element.querySelector('.flypatch-entry-remove');
-        if (remove) {
-            remove.addEventListener('click', () => {
-                this.entries.splice(index, 1);
-                this.write();
-                this.render();
-            });
+        return select;
+    }
+
+    /** The element for one script: its name (click to edit) with move/edit/remove buttons, then its summary, notes and settings. */
+    entryElement(entry, index) {
+        let element = createDiv(null, 'flypatch-entry');
+        let nameHtml;
+        if (entry.name) {
+            let slash = entry.name.lastIndexOf('/');
+            let folder = slash >= 0 ? `<span class="flypatch-entry-folder">${escapeHtmlNoBr(entry.name.substring(0, slash + 1))}</span>` : '';
+            nameHtml = `${folder}${escapeHtmlNoBr(entry.name.substring(slash + 1))}`;
         }
+        else {
+            nameHtml = `<span class="flypatch-entry-own">own script</span>`;
+        }
+        let button = (cls, label, title, disabled = false) => `<button class="basic-button flypatch-icon-button ${cls}" title="${title}"${disabled ? ' disabled' : ''}>${label}</button>`;
+        let tools = '';
+        if (this.entries.length > 1) {
+            tools += button('flypatch-entry-up', '&uarr;', 'Run earlier', index == 0) + button('flypatch-entry-down', '&darr;', 'Run later', index == this.entries.length - 1);
+        }
+        tools += button('flypatch-entry-edit', '&#9998;', 'Edit in the FlyPatch editor') + button('flypatch-entry-remove', '&times;', 'Remove from the list');
+        let summary = this.summary(entry);
+        let html = `<div class="flypatch-entry-head"><span class="flypatch-entry-name" title="${escapeHtmlNoBr(entry.name || 'A script of its own (not a saved one)')}: click to edit">${nameHtml}</span><span class="flypatch-entry-tools">${tools}</span></div>`;
+        html += `<div class="flypatch-entry-info">${summary.description ? `<span class="flypatch-entry-desc">${escapeHtmlNoBr(summary.description)}</span>` : ''}<span class="flypatch-entry-stats">${escapeHtmlNoBr(summary.stats)}</span></div>`;
+        for (let note of this.notes(entry, index)) {
+            html += `<div class="flypatch-entry-note fp-note-${note.kind}">${escapeHtmlNoBr(note.text)}</div>`;
+        }
+        html += `<div class="flypatch-param-controls"></div>`;
+        element.innerHTML = html;
+        let on = (selector, action) => {
+            let elem = element.querySelector(selector);
+            if (elem) {
+                elem.addEventListener('click', action);
+            }
+        };
+        let move = offset => {
+            let target = index + offset;
+            if (target < 0 || target >= this.entries.length) {
+                return;
+            }
+            [this.entries[index], this.entries[target]] = [this.entries[target], this.entries[index]];
+            this.write();
+            this.render();
+        };
+        on('.flypatch-entry-name', () => this.edit(entry));
+        on('.flypatch-entry-edit', () => this.edit(entry));
+        on('.flypatch-entry-up', () => move(-1));
+        on('.flypatch-entry-down', () => move(1));
+        on('.flypatch-entry-remove', () => {
+            this.entries.splice(index, 1);
+            this.write();
+            this.render();
+        });
         new FlyPatchParamControls(element.querySelector('.flypatch-param-controls'), `flypatch_entry${index}`, () => entry.text, text => {
             entry.text = text;
             this.write();

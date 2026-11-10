@@ -62,26 +62,66 @@
 .fp-punct { color: var(--text-soft); }
 
 /* ---------- Script list in the FlyPatch group ---------- */
+/* Swarm's own boxes for the FlyPatch Script / FlyPatch Scripts parameters: they keep the values, the list replaces them on screen.
+   !important because Swarm sets parameter boxes' display itself. */
+.flypatch-hidden-param {
+    display: none !important;
+}
 .flypatch-list {
     display: flex;
     flex-direction: column;
-    gap: 0.4rem;
+    gap: 0.35rem;
+    margin-bottom: 0.4rem;
 }
 .flypatch-entry {
-    padding: 0.35rem 0.4rem;
-    border: 1px solid var(--light-border);
-    border-radius: 4px;
+    padding: 0.3rem 0.45rem 0.35rem;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--text) 5%, transparent);
 }
 .flypatch-entry-head {
     display: flex;
-    gap: 0.4rem;
+    align-items: center;
+    gap: 0.3rem;
 }
-.flypatch-entry-select {
+.flypatch-entry-name {
     flex: 1;
     min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+    cursor: pointer;
+}
+.flypatch-entry-name:hover {
+    text-decoration: underline;
+}
+.flypatch-entry-folder {
+    color: var(--text-soft);
+    font-weight: normal;
+}
+.flypatch-entry-own {
+    font-style: italic;
+}
+.flypatch-entry-tools {
+    display: flex;
+    gap: 0.2rem;
+    flex: none;
+}
+.flypatch-icon-button.basic-button {
+    min-width: 1.7rem;
+    padding: 0 0.3rem;
+    line-height: 1.5;
+    font-size: 0.85rem;
+}
+/* An arrow that can't move the script further: hidden, but keeping its space so the buttons line up. */
+.flypatch-icon-button.basic-button:disabled {
+    visibility: hidden;
+}
+.flypatch-add-select {
+    width: 100%;
 }
 .flypatch-entry-info {
-    margin-top: 0.25rem;
+    margin-top: 0.1rem;
     display: flex;
     flex-wrap: wrap;
     column-gap: 0.5rem;
@@ -101,13 +141,9 @@
 .flypatch-entry-note.fp-note-warn {
     color: var(--fp-yellow);
 }
-.flypatch-list-footer {
-    display: flex;
-}
-
 /* Script settings ('param' lines) of one entry: Swarm's own parameter inputs, so only the spacing is set here. */
 .flypatch-param-controls {
-    margin-top: 0.3rem;
+    margin-top: 0.2rem;
 }
 
 /* ---------- Editor modal ---------- */
