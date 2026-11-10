@@ -1055,20 +1055,9 @@ class FlyPatchHelper {
         }
     }
 
-    /** A short summary of a script: its description (a comment at the top), size, hooks and settings. */
+    /** A short summary of a script: its size, hooks and settings, eg "4 lines · on model · 2 settings". */
     summary(entry) {
         let lines = entry.text.split('\n');
-        let description = '';
-        for (let line of lines) {
-            let trimmed = line.trim();
-            if (trimmed.length == 0) {
-                continue;
-            }
-            if (trimmed.startsWith('#')) {
-                description = trimmed.replace(/^#+\s*/, '');
-            }
-            break;
-        }
         let code = lines.filter(l => l.trim().length > 0 && !l.trim().startsWith('#'));
         let hooks = [...new Set(lines.map(l => l.match(/^on[ \t]+(\w+)[ \t]*:/)).filter(m => m).map(m => m[1]))];
         let params = FlyPatchParamControls.paramsOf(entry.text).length;
@@ -1079,7 +1068,7 @@ class FlyPatchHelper {
         if (params > 0) {
             stats.push(`${params} setting${params == 1 ? '' : 's'}`);
         }
-        return { description: description, stats: stats.join(' · ') };
+        return stats.join(' · ');
     }
 
     /** Notes about the script: not saved on this server, or changed from the saved script (settings aside). */
@@ -1131,7 +1120,7 @@ class FlyPatchHelper {
         let html = `<div class="flypatch-group-head"><select class="flypatch-script-select" title="Saved FlyPatch script to apply">${options}</select><button class="basic-button flypatch-script-edit" title="${hasScript ? 'Edit this script in the FlyPatch editor' : 'Write a new script in the FlyPatch editor'}">Edit</button></div>`;
         if (hasScript) {
             let summary = this.summary(entry);
-            html += `<div class="flypatch-group-info">${summary.description ? `<span class="flypatch-group-desc">${escapeHtmlNoBr(summary.description)}</span> ` : ''}<span class="flypatch-group-stats">${escapeHtmlNoBr(summary.stats)}</span></div>`;
+            html += `<div class="flypatch-group-info">${escapeHtmlNoBr(summary)}</div>`;
             for (let note of this.notes(entry)) {
                 html += `<div class="flypatch-group-note fp-note-${note.kind}">${escapeHtmlNoBr(note.text)}</div>`;
             }

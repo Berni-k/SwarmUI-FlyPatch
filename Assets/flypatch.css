@@ -87,14 +87,7 @@
 .flypatch-group-info {
     margin-top: 0.15rem;
     font-size: 0.8rem;
-    overflow-wrap: anywhere;
-}
-.flypatch-group-desc {
-    color: var(--text);
-}
-.flypatch-group-stats {
     color: var(--text-soft);
-    white-space: nowrap;
 }
 .flypatch-group-note {
     font-size: 0.8rem;
