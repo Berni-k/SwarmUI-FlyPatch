@@ -152,7 +152,7 @@ string Link(JToken t) => t is JArray a ? $"{a[0]}:{a[1]}" : $"(not link: {t})";
 {
     (_, PatchRun run) = Run("""
 splice VAEDecode:
-    ImageSharpen { image: $in }
+    new ImageSharpen { image: $in }
 id(9).bit_depth = "8bit"
 """);
     Check("splice target is rewired", run.RewiredInputs.TryGetValue("9", out HashSet<string> r) && r.SetEquals(["images"]) && !run.ChangedInputs.ContainsKey("8"), string.Join(",", run.RewiredInputs.Keys));
@@ -170,8 +170,8 @@ SwarmKSampler.cfg = 3
 {
     (WorkflowGenerator g, _) = Run("""
 splice after VAEDecode[last]:
-    ImageSharpen { image: $in, sharpen_radius: 1, sigma: 0.5, alpha: 0.3 }
-    ImageScaleBy { image: $prev, upscale_method: "lanczos", scale_by: 1.5 }
+    new ImageSharpen { image: $in, sharpen_radius: 1, sigma: 0.5, alpha: 0.3 }
+    new ImageScaleBy { image: $prev, upscale_method: "lanczos", scale_by: 1.5 }
 """);
     string saveLink = Link(In(g, "9", "images"));
     string scaleId = saveLink.Split(':')[0];
@@ -183,7 +183,7 @@ splice after VAEDecode[last]:
 {
     (WorkflowGenerator g, _) = Run("""
 for dec in VAEDecode:
-    tiled = VAEDecodeTiled { samples: dec.samples, vae: dec.vae, tile_size: 768 }
+    tiled = new VAEDecodeTiled { samples: dec.samples, vae: dec.vae, tile_size: 768 }
     reroute dec -> tiled
 """);
     string saveLink = Link(In(g, "9", "images"));
@@ -193,7 +193,7 @@ for dec in VAEDecode:
 {
     (WorkflowGenerator g, _) = Run("""
 splice after VAEDecode:
-    ImageSharpen { image: $in }
+    new ImageSharpen { image: $in }
 bypass ImageSharpen
 """);
     Check("bypass restores link", Link(In(g, "9", "images")) == "8:0");
@@ -201,26 +201,26 @@ bypass ImageSharpen
 }
 {
     (WorkflowGenerator g, _) = Run("""
-up = UpscaleModelLoader { model_name: model("4x-UltraSharp") }
-big = ImageUpscaleWithModel { upscale_model: up, image: VAEDecode.IMAGE }
+up = new UpscaleModelLoader { model_name: model("4x-UltraSharp") }
+big = new ImageUpscaleWithModel { upscale_model: up, image: VAEDecode.IMAGE }
 SwarmSaveImageWS.images = big
 """);
     string loaderId = Link(In(g, Link(In(g, "9", "images")).Split(':')[0], "upscale_model")).Split(':')[0];
     Check("model() tier 2 exact-no-ext", $"{In(g, loaderId, "model_name")}" == "4x-UltraSharp.pth", $"{In(g, loaderId, "model_name")}");
 }
 {
-    string e = Err("up = UpscaleModelLoader { model_name: model(\"UltraSharp\") }");
+    string e = Err("up = new UpscaleModelLoader { model_name: model(\"UltraSharp\") }");
     Check("model() ambiguous error", e is not null && e.Contains("ambiguous"), e);
-    (WorkflowGenerator g, _) = Run("up = UpscaleModelLoader { model_name: model(\"UltraSharp\", any: true) }\nSwarmSaveImageWS.images = ImageUpscaleWithModel { upscale_model: up, image: id(8) }");
+    (WorkflowGenerator g, _) = Run("up = new UpscaleModelLoader { model_name: model(\"UltraSharp\", any: true) }\nSwarmSaveImageWS.images = new ImageUpscaleWithModel { upscale_model: up, image: id(8) }");
     Check("model() any picks shortest", g.Workflow.Properties().Any(p => $"{p.Value["inputs"]?["model_name"]}" == "4x-UltraSharp.pth"));
-    string e2 = Err("up = UpscaleModelLoader { model_name: model(\"RealESRGAN_x2\") }");
+    string e2 = Err("up = new UpscaleModelLoader { model_name: model(\"RealESRGAN_x2\") }");
     Check("model() no match suggests", e2 is not null && e2.Contains("did you mean"), e2);
-    (WorkflowGenerator g3, _) = Run("lora = LoraLoader { model: id(4).MODEL, clip: id(4).CLIP, lora_name: model(\"add-detail\"), strength_model: 0.6, strength_clip: 1 }\nSwarmKSampler.model = lora.MODEL");
+    (WorkflowGenerator g3, _) = Run("lora = new LoraLoader { model: id(4).MODEL, clip: id(4).CLIP, lora_name: model(\"add-detail\"), strength_model: 0.6, strength_clip: 1 }\nSwarmKSampler.model = lora.MODEL");
     Check("model() substring in subfolder", g3.Workflow.Properties().Any(p => $"{p.Value["inputs"]?["lora_name"]}" == "detail\\add-detail-xl.safetensors"));
     Check("lora.MODEL output", Link(In(g3, "10", "model")).EndsWith(":0"));
 }
 {
-    (WorkflowGenerator g, _) = Run("x = LoraLoader { model: id(4).0, clip: id(4).1, lora_name: \"style.safetensors\", strength_model: 1, strength_clip: 1 }\nSwarmKSampler.model_negative = x.model");
+    (WorkflowGenerator g, _) = Run("x = new LoraLoader { model: id(4).0, clip: id(4).1, lora_name: \"style.safetensors\", strength_model: 1, strength_clip: 1 }\nSwarmKSampler.model_negative = x.model");
     Check("lora.model means input (case)", Link(In(g, "10", "model_negative")) == "4:0", Link(In(g, "10", "model_negative")));
 }
 {
@@ -228,7 +228,7 @@ SwarmSaveImageWS.images = big
     Check("remove blocked by consumer", e is not null && e.Contains("still used by #9"), e);
     string e2 = Err("SwarmKSampler.cfgg = 1");
     Check("unknown input suggestion", e2 is not null && e2.Contains("did you mean 'cfg'") && e2.Contains("line 1"), e2);
-    string e3 = Err("x = FreeU_V3 { model: id(4).0 }");
+    string e3 = Err("x = new FreeU_V3 { model: id(4).0 }");
     Check("unknown class suggestion", e3 is not null && e3.Contains("FreeU_V2"), e3);
     string e4 = Err("id(4).ckpt_name = id(8).0");
     Check("cycle detected", e4 is not null && e4.Contains("cycle"), e4);
@@ -240,7 +240,7 @@ SwarmSaveImageWS.images = big
     Check("missing required after unset-by-null", e7 is not null && e7.Contains("missing required input 'samples'"), e7);
     string e8 = Err("ImageScaleBy.scale_by = 2");
     Check("non-optional empty selector", e8 is not null && e8.Contains("matched no nodes") || (e8 ?? "").Contains("no 'ImageScaleBy'"), e8);
-    string e9 = Err("x = ImageScaleBy { image: id(8), upscale_method: \"lanczoz\" }");
+    string e9 = Err("x = new ImageScaleBy { image: id(8), upscale_method: \"lanczoz\" }");
     Check("bad combo value", e9 is not null && e9.Contains("did you mean 'lanczos'"), e9);
 }
 {
@@ -257,14 +257,14 @@ on raw:
 {
     (WorkflowGenerator g, _) = Run("""
 on model:
-    @model = FreeU_V2 { model: @model, b1: 1.3, b2: 1.4, s1: 0.9, s2: 0.2 }
+    @model = new FreeU_V2 { model: @model, b1: 1.3, b2: 1.4, s1: 0.9, s2: 0.2 }
 """, HookKind.Model, HookKind.Raw);
     Check("slot @model write", $"{g.Workflow[$"{g.CurrentModel.Path[0]}"]["class_type"]}" == "FreeU_V2");
     string e = Err("on model:\n    @image = id(8)", HookKind.Model);
     Check("slot not writable", e is not null && e.Contains("can't be written in 'on model'"), e);
 }
 {
-    (WorkflowGenerator g, _) = Run("x = \"Image Blend (WAS)\" { image_a: id(8), image_b: id(8), blend_percentage: 0.5 }\nSwarmSaveImageWS.images = x");
+    (WorkflowGenerator g, _) = Run("x = new \"Image Blend (WAS)\" { image_a: id(8), image_b: id(8), blend_percentage: 0.5 }\nSwarmSaveImageWS.images = x");
     Check("quoted class node literal", $"{g.Workflow[Link(In(g, "9", "images")).Split(':')[0]]["class_type"]}" == "Image Blend (WAS)");
 }
 {
@@ -274,7 +274,7 @@ on model:
 {
     (WorkflowGenerator g, _) = Run("""
 splice before SwarmKSampler[first].model:
-    FreeU_V2 { model: $in }
+    new FreeU_V2 { model: $in }
 """);
     string id = Link(In(g, "10", "model")).Split(':')[0];
     Check("splice before", $"{g.Workflow[id]["class_type"]}" == "FreeU_V2" && Link(In(g, id, "model")) == "4:0");
@@ -292,11 +292,11 @@ splice before SwarmKSampler[first].model:
 {
     string demo = """
 on model:
-    @model = FreeU_V2 { model: @model, b1: 1.3, b2: 1.4, s1: 0.9, s2: 0.2 }
+    @model = new FreeU_V2 { model: @model, b1: 1.3, b2: 1.4, s1: 0.9, s2: 0.2 }
 set SwarmKSampler { cfg: 4.5, sigma_max: 14.6 }
 splice after VAEDecode[last]:
-    sharp = ImageSharpen { image: $in, sharpen_radius: 1, sigma: 0.5, alpha: 0.3 }
-    ImageScaleBy { image: $prev, upscale_method: "lanczos", scale_by: 1.5 }
+    sharp = new ImageSharpen { image: $in, sharpen_radius: 1, sigma: 0.5, alpha: 0.3 }
+    new ImageScaleBy { image: $prev, upscale_method: "lanczos", scale_by: 1.5 }
 dec = VAEDecode
 log "done"
 """;
@@ -348,7 +348,7 @@ log "done"
 }
 
 {
-    (WorkflowGenerator g, PatchRun run) = Run("SwarmKSampler.cfg = 3\nsplice after VAEDecode:\n    ImageSharpen { image: $in }\ndec = VAEDecode\nlog dec.samples");
+    (WorkflowGenerator g, PatchRun run) = Run("SwarmKSampler.cfg = 3\nsplice after VAEDecode:\n    new ImageSharpen { image: $in }\ndec = VAEDecode\nlog dec.samples");
     string Ids(Dictionary<int, HashSet<string>> map, int line) => map.TryGetValue(line, out HashSet<string> s) ? string.Join(",", s.Order()) : "";
     Check("line 1 affects sampler", Ids(run.LineAffected, 1) == "10", Ids(run.LineAffected, 1));
     Check("line 1 references sampler", Ids(run.LineReferenced, 1).Contains("10"), Ids(run.LineReferenced, 1));
@@ -382,11 +382,11 @@ log "done"
 
 {
     (WorkflowGenerator g, PatchRun run) = Run("""
-extra = VAEDecode { samples: id(10).0, vae: id(4).2 }
+extra = new VAEDecode { samples: id(10).0, vae: id(4).2 }
 for dec in VAEDecode:
-    tiled = VAEDecodeTiled { samples: dec.samples, vae: dec.vae }
+    tiled = new VAEDecodeTiled { samples: dec.samples, vae: dec.vae }
 splice after id(8):
-    sh = ImageSharpen { image: $in }
+    sh = new ImageSharpen { image: $in }
 on raw:
     x = id(9)
 """);
@@ -407,7 +407,7 @@ on raw:
     g.CurrentVae = new WGNodeData(["4", 2], g, WGNodeData.DT_VAE, null);
     g.CurrentMedia = new WGNodeData(["8", 0], g, WGNodeData.DT_IMAGE, null);
     g.FinalLoadedModel = (SwarmUI.Text2Image.T2IModel)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(SwarmUI.Text2Image.T2IModel));
-    PatchRun run = new(g, Parser.ParseSource("on final_image:\n    save @image as \"before\"\n    @image = ImageScaleBy { image: @image, upscale_method: \"lanczos\", scale_by: 0.5 }")) { Info = MockInfo() };
+    PatchRun run = new(g, Parser.ParseSource("on final_image:\n    save @image as \"before\"\n    @image = new ImageScaleBy { image: @image, upscale_method: \"lanczos\", scale_by: 0.5 }")) { Info = MockInfo() };
     run.Plan();
     run.RunHook(HookKind.FinalImage);
     List<string> saves = [.. g.Workflow.Properties().Where(p => $"{p.Value["class_type"]}".StartsWith("Save") || $"{p.Value["class_type"]}".StartsWith("SwarmSave")).Select(p => p.Name)];
@@ -434,18 +434,18 @@ on raw:
 }
 
 {
-    (WorkflowGenerator g1, _) = Run("splice VAEDecode:\n    ImageSharpen { image: $in }");
+    (WorkflowGenerator g1, _) = Run("splice VAEDecode:\n    new ImageSharpen { image: $in }");
     string s1 = Link(In(g1, "9", "images")).Split(':')[0];
     Check("splice auto: bare node goes after", $"{g1.Workflow[s1]["class_type"]}" == "ImageSharpen" && Link(In(g1, s1, "image")) == "8:0");
-    (WorkflowGenerator g2, _) = Run("splice VAEDecode.IMAGE:\n    ImageSharpen { image: $prev }");
+    (WorkflowGenerator g2, _) = Run("splice VAEDecode.IMAGE:\n    new ImageSharpen { image: $prev }");
     string s2 = Link(In(g2, "9", "images")).Split(':')[0];
     Check("splice auto: output goes after ($prev on first line = $in)", $"{g2.Workflow[s2]["class_type"]}" == "ImageSharpen" && Link(In(g2, s2, "image")) == "8:0");
-    (WorkflowGenerator g3, _) = Run("splice SwarmKSampler.model:\n    FreeU_V2 { model: $in }");
+    (WorkflowGenerator g3, _) = Run("splice SwarmKSampler.model:\n    new FreeU_V2 { model: $in }");
     string s3 = Link(In(g3, "10", "model")).Split(':')[0];
     Check("splice auto: input goes before", $"{g3.Workflow[s3]["class_type"]}" == "FreeU_V2" && Link(In(g3, s3, "model")) == "4:0");
-    string ambiguous = Err("x = VAEDecodeTiled { samples: id(10).0, vae: id(4).2 }\nsplice x.samples:\n    $in");
+    string ambiguous = Err("x = new VAEDecodeTiled { samples: id(10).0, vae: id(4).2 }\nsplice x.samples:\n    $in");
     Check("splice auto: plain input name works", ambiguous is null, ambiguous);
-    (WorkflowGenerator g4, _) = Run("splice VAEDecode:\n    ImageSharpen { image: $in }\nbypass ImageSharpen.image");
+    (WorkflowGenerator g4, _) = Run("splice VAEDecode:\n    new ImageSharpen { image: $in }\nbypass ImageSharpen.image");
     Check("bypass X.input", Link(In(g4, "9", "images")) == "8:0" && !g4.Workflow.Properties().Any(p => $"{p.Value["class_type"]}" == "ImageSharpen"));
     (WorkflowGenerator g5, PatchRun r5) = Run("log VAEDecode\nlog *\nlog \"text\"");
     // Plain text logs run in the plan pass; node logs wait for the graph, so they come later.
@@ -457,7 +457,7 @@ on raw:
 }
 
 {
-    (WorkflowGenerator g, PatchRun run) = Run("on model:\n    @model = FreeU_V2 { model: @model }", HookKind.Model, HookKind.PreSample, HookKind.Raw);
+    (WorkflowGenerator g, PatchRun run) = Run("on model:\n    @model = new FreeU_V2 { model: @model }", HookKind.Model, HookKind.PreSample, HookKind.Raw);
     JObject markers = FlyPatch.FlyPatchAPI.HookMarkersJson(run, g.Workflow);
     string M(string id) => markers[id] is JArray a ? string.Join(",", a.Select(m => $"{m["hook"]}:{m["slot"]}:{m["output"]}")) : "";
     string freeu = g.Workflow.Properties().First(p => $"{p.Value["class_type"]}" == "FreeU_V2").Name;
@@ -551,14 +551,14 @@ on raw:
         }
     }
     RoundTrip("values", BaseWorkflow(), RunOn(BaseWorkflow(), "set SwarmKSampler { cfg: 4.5, steps: 30 }"), (d, s) => s.Contains("set SwarmKSampler { steps: 30, cfg: 4.5 }"));
-    RoundTrip("splice chain", BaseWorkflow(), RunOn(BaseWorkflow(), "splice VAEDecode:\n    ImageSharpen { image: $in }\n    ImageScaleBy { image: $prev, upscale_method: \"lanczos\", scale_by: 1.5 }"),
-        (d, s) => s.StartsWith("splice VAEDecode:\n    ImageSharpen { image: $in }\n") && s.Contains("ImageScaleBy { image: $prev, upscale_method: \"lanczos\", scale_by: 1.5 }"));
+    RoundTrip("splice chain", BaseWorkflow(), RunOn(BaseWorkflow(), "splice VAEDecode:\n    new ImageSharpen { image: $in }\n    new ImageScaleBy { image: $prev, upscale_method: \"lanczos\", scale_by: 1.5 }"),
+        (d, s) => s.StartsWith("splice VAEDecode:\n    new ImageSharpen { image: $in }\n") && s.Contains("new ImageScaleBy { image: $prev, upscale_method: \"lanczos\", scale_by: 1.5 }"));
     // Swarm writes some optional inputs as null; ComfyUI drops them, which isn't a change.
     JObject withNulls = BaseWorkflow();
     withNulls["10"]["inputs"]["model_negative"] = JValue.CreateNull();
     withNulls["6"]["inputs"]["lora_hooks"] = JValue.CreateNull();
     RoundTrip("null inputs are the same as missing", withNulls, BaseWorkflow(), (d, s) => s.Length == 0);
-    RoundTrip("new node of an existing class", BaseWorkflow(), RunOn(BaseWorkflow(), "d2 = VAEDecode { samples: SwarmKSampler, vae: CheckpointLoaderSimple.VAE }\nSwarmSaveImageWS { images: d2, bit_depth: \"16bit\" }\nid(9).bit_depth = \"16bit\""),
+    RoundTrip("new node of an existing class", BaseWorkflow(), RunOn(BaseWorkflow(), "d2 = new VAEDecode { samples: SwarmKSampler, vae: CheckpointLoaderSimple.VAE }\nnew SwarmSaveImageWS { images: d2, bit_depth: \"16bit\" }\nid(9).bit_depth = \"16bit\""),
         (d, s) => s.Contains("SwarmSaveImageWS[first].bit_depth = \"16bit\"") && !s.Contains("not new"));
     // Selector positions count Swarm's nodes as of the hook's start: created nodes don't count, removed ones keep their place.
     JObject twoSaves = BaseWorkflow();
@@ -566,7 +566,7 @@ on raw:
     twoSaves["101"] = JObject.Parse("""{"class_type": "SwarmSaveImageWS", "inputs": {"images": ["100", 0], "bit_depth": "8bit"}}""");
     JObject removedBoth = RunOn(twoSaves, "remove SwarmSaveImageWS[0]\nremove SwarmSaveImageWS[1]");
     Check("index: removing [0] doesn't shift [1]", !removedBoth.Properties().Any(p => $"{p.Value["class_type"]}" == "SwarmSaveImageWS"));
-    JObject withNewDecode = RunOn(BaseWorkflow(), "d2 = VAEDecode { samples: SwarmKSampler, vae: CheckpointLoaderSimple.VAE }\nid(9).images = VAEDecode[last]\nx = ImageSharpen { image: d2 }\ny = ImageSharpen { image: d2, alpha: 0.5 }\nImageSharpen(new)[1].sigma = 2.0\nSwarmSaveImageWS { images: y, bit_depth: \"8bit\" }", HookKind.Raw);
+    JObject withNewDecode = RunOn(BaseWorkflow(), "d2 = new VAEDecode { samples: SwarmKSampler, vae: CheckpointLoaderSimple.VAE }\nid(9).images = VAEDecode[last]\nx = new ImageSharpen { image: d2 }\ny = new ImageSharpen { image: d2, alpha: 0.5 }\nImageSharpen(new)[1].sigma = 2.0\nnew SwarmSaveImageWS { images: y, bit_depth: \"8bit\" }", HookKind.Raw);
     Check("index: created nodes aren't counted", $"{withNewDecode["9"]["inputs"]["images"][0]}" == "8", withNewDecode["9"].ToString(Formatting.None));
     Check("index: (new)[n] counts created nodes", withNewDecode.Properties().Count(p => $"{p.Value["class_type"]}" == "ImageSharpen" && p.Value["inputs"]["sigma"].Value<double>() == 2.0 && p.Value["inputs"]["alpha"].Value<double>() == 0.5) == 1);
     string removedPick = null;
@@ -580,17 +580,17 @@ on raw:
     }
     Check("index: a removed position matches nothing", removedPick is not null && removedPick.Contains("matched no nodes"), removedPick);
     Check("hooks: 'on final' is gone", Parser.ParseSource("on raw:\n    log 1") is not null && Err("on final:\n    log 1") is not null);
-    RoundTrip("splice on model", BaseWorkflow(), RunOn(BaseWorkflow(), "splice SwarmKSampler.model:\n    FreeU_V2 { model: $in }"), (d, s) => s == "splice CheckpointLoaderSimple:\n    FreeU_V2 { model: $in }\n");
-    RoundTrip("splice with a side node", BaseWorkflow(), RunOn(BaseWorkflow(), "up = UpscaleModelLoader { model_name: \"4x-UltraSharp.pth\" }\nbig = ImageUpscaleWithModel { upscale_model: up, image: VAEDecode }\nid(9).images = big"),
-        (d, s) => s.Contains("upscale_model_loader = UpscaleModelLoader { model_name: \"4x-UltraSharp.pth\" }") && s.Contains("upscale_model: upscale_model_loader.UPSCALE_MODEL, image: $in"));
-    RoundTrip("tiled reroute", BaseWorkflow(), RunOn(BaseWorkflow(), "for dec in VAEDecode:\n    tiled = VAEDecodeTiled { samples: dec.samples, vae: dec.vae, tile_size: 768 }\n    reroute dec -> tiled"),
+    RoundTrip("splice on model", BaseWorkflow(), RunOn(BaseWorkflow(), "splice SwarmKSampler.model:\n    new FreeU_V2 { model: $in }"), (d, s) => s == "splice CheckpointLoaderSimple:\n    new FreeU_V2 { model: $in }\n");
+    RoundTrip("splice with a side node", BaseWorkflow(), RunOn(BaseWorkflow(), "up = new UpscaleModelLoader { model_name: \"4x-UltraSharp.pth\" }\nbig = new ImageUpscaleWithModel { upscale_model: up, image: VAEDecode }\nid(9).images = big"),
+        (d, s) => s.Contains("upscale_model_loader = new UpscaleModelLoader { model_name: \"4x-UltraSharp.pth\" }") && s.Contains("upscale_model: upscale_model_loader.UPSCALE_MODEL, image: $in"));
+    RoundTrip("tiled reroute", BaseWorkflow(), RunOn(BaseWorkflow(), "for dec in VAEDecode:\n    tiled = new VAEDecodeTiled { samples: dec.samples, vae: dec.vae, tile_size: 768 }\n    reroute dec -> tiled"),
         (d, s) => s.Contains("tile_size: 768") && !s.Contains("overlap"));
     // Optional inputs left out stay unset, so they're written even when they equal a default.
     Check("diff: only required defaults are left out", FlyPatch.Diff.WorkflowDiff.IsFilledDefault(dinfo.Get("VAEDecodeTiled"), "overlap", 64) && !FlyPatch.Diff.WorkflowDiff.IsFilledDefault(dinfo.Get("VAEDecodeTiled"), "tile_size", 768)
         && !FlyPatch.Diff.WorkflowDiff.IsFilledDefault(dinfo.Get("SwarmKSampler"), "model_negative", JValue.CreateNull()) && !FlyPatch.Diff.WorkflowDiff.IsFilledDefault(null, "x", 1)
         && !FlyPatch.Diff.WorkflowDiff.IsFilledDefault(dinfo.Get("UpscaleModelLoader"), "model_name", "4x-UltraSharp.pth"));
     RoundTrip("seed is a Swarm param", BaseWorkflow(), RunOn(BaseWorkflow(), "SwarmKSampler.noise_seed = 5"), (d, s) => s.Length == 0 && d.ParamChanges.Count == 1 && $"{d.ParamChanges[0]["code"]}" == "SwarmKSampler.noise_seed = 5");
-    JObject sharpened = RunOn(BaseWorkflow(), "splice VAEDecode:\n    ImageSharpen { image: $in }");
+    JObject sharpened = RunOn(BaseWorkflow(), "splice VAEDecode:\n    new ImageSharpen { image: $in }");
     RoundTrip("bypass", sharpened, BaseWorkflow(), (d, s) => s.Contains("bypass ImageSharpen.image"));
     JObject extraSave = BaseWorkflow();
     extraSave["100"] = JObject.Parse("""{"class_type": "ImageSharpen", "inputs": {"image": ["8", 0], "sharpen_radius": 1, "sigma": 1.0, "alpha": 1.0}}""");
@@ -625,14 +625,27 @@ on raw:
     Check("ui format: widgets by position, seed control skipped", api["10"]?["inputs"]?.ToString(Formatting.None) == """{"model":["4",0],"noise_seed":42,"steps":25,"cfg":6.5,"sigma_max":-1}""", api["10"]?.ToString(Formatting.None));
     Check("ui format: notes, reroutes and muted nodes left out", api.Count == 2 && uiNotes.Count == 1, string.Join(",", api.Properties().Select(p => p.Name)) + " / " + string.Join("; ", uiNotes));
     Check("api format: detected", FlyPatch.Diff.WorkflowFormat.ToApi(BaseWorkflow(), dinfo, [], out string apiFormat) is not null && apiFormat == "api");
-    Check("diff: generated literals parse", Parser.ParseSource("on raw:\n    x = \"Image Blend (WAS)\" { image_a: \"\"\"two\nlines\"\"\", blend_percentage: 0.5 }\n    VAEDecode(not new)[first].vae = null") is not null);
+    Check("diff: generated literals parse", Parser.ParseSource("on raw:\n    x = new \"Image Blend (WAS)\" { image_a: \"\"\"two\nlines\"\"\", blend_percentage: 0.5 }\n    VAEDecode(not new)[first].vae = null") is not null);
+}
+
+// ---- new ----
+{
+    string bare = Err("SwarmKSampler { cfg: 4 }");
+    Check("new: braces without 'new' or 'set' explain both", bare is not null && bare.Contains("new SwarmKSampler {") && bare.Contains("set SwarmKSampler {"), bare);
+    string noBraces = Err("x = new ImageSharpen");
+    Check("new: needs the input braces", noBraces is not null && noBraces.Contains("expected '{'"), noBraces);
+    string inFilter = Err("set VAEDecode(from new ImageSharpen { image: id(8) }) { vae: id(4).2 }");
+    Check("new: not where a node can't be created", inFilter is not null, inFilter);
+    Check("new: 'new' still works as a name", In(Run("new = 4\nSwarmKSampler.cfg = new").Item1, "10", "cfg").Value<double>() == 4);
+    (WorkflowGenerator g, _) = Run("x = new FreeU_V2 { model: id(4).0 }.MODEL\nid(10).model = x");
+    Check("new: output member after the literal", g.Workflow.Properties().Any(p => $"{p.Value["class_type"]}" == "FreeU_V2"));
 }
 
 // ---- param ----
 {
     (WorkflowGenerator g1, _) = Run("param strength = 0.3 between 0 and 1\nSwarmKSampler.cfg = strength * 10");
     Check("param: default value", In(g1, "10", "cfg").Value<double>() == 3, $"{In(g1, "10", "cfg")}");
-    (WorkflowGenerator g2, _) = Run("param method = \"lanczos\" in [\"lanczos\", \"bilinear\"]  # how to scale\nsplice VAEDecode:\n    ImageScaleBy { image: $in, upscale_method: method, scale_by: 1.5 }");
+    (WorkflowGenerator g2, _) = Run("param method = \"lanczos\" in [\"lanczos\", \"bilinear\"]  # how to scale\nsplice VAEDecode:\n    new ImageScaleBy { image: $in, upscale_method: method, scale_by: 1.5 }");
     Check("param: choice value", g2.Workflow.Properties().Any(p => $"{p.Value["inputs"]?["upscale_method"]}" == "lanczos"));
     string e8 = Err("on model:\n    param x = 1");
     Check("param: top level only", e8 is not null && e8.Contains("only works at the top level"), e8);

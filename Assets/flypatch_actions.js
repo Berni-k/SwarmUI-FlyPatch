@@ -6,7 +6,7 @@ class FlyPatchSnippets {
     constructor(editor) {
         /** The editor. */
         this.editor = editor;
-        /** Example pass-through nodes per data type, used to pre-fill 'splice' blocks. '$in' is the original value. */
+        /** Example pass-through nodes per data type (written after 'new'), used to pre-fill 'splice' blocks. '$in' is the original value. */
         this.spliceExamples = {
             IMAGE: 'ImageSharpen { image: $in, sharpen_radius: 1, sigma: 0.5, alpha: 0.3 }',
             LATENT: 'LatentUpscaleBy { samples: $in, upscale_method: "bislerp", scale_by: 1.5 }',
@@ -62,7 +62,7 @@ class FlyPatchSnippets {
     spliceBody(type) {
         let example = this.spliceExamples[type];
         if (example && (!this.editor.nodeClasses || this.classes[example.split(' ')[0]])) {
-            return `    ${example}`;
+            return `    new ${example}`;
         }
         return `    $in`;
     }
@@ -73,14 +73,14 @@ class FlyPatchSnippets {
     }
 
     /**
-     * A snippet that patches a slot in a hook, eg 'on model:' with '@model = FreeU_V2 { model: @model, ... }'.
+     * A snippet that patches a slot in a hook, eg 'on model:' with '@model = new FreeU_V2 { model: @model, ... }'.
      * Uses a fitting node for the slot's type when there is one, otherwise a pass-through '@slot = @slot' to replace.
      * For 'every_model' the line is wrapped in an 'if $load.type == ...' check for the load it was recorded in.
      */
     hookSnippet(marker) {
         let slot = `@${marker.slot}`;
         let example = this.spliceExamples[this.slotTypes[marker.slot]];
-        let line = example && (!this.editor.nodeClasses || this.classes[example.split(' ')[0]]) ? `${slot} = ${example.replaceAll('$in', slot)}` : `${slot} = ${slot}`;
+        let line = example && (!this.editor.nodeClasses || this.classes[example.split(' ')[0]]) ? `${slot} = new ${example.replaceAll('$in', slot)}` : `${slot} = ${slot}`;
         if (marker.hook == 'every_model' && marker.load) {
             return `on every_model:\n    if $load.type == ${this.literal(marker.load)}:\n        ${line}`;
         }
@@ -212,7 +212,7 @@ class FlyPatchSnippets {
         let name = this.uniqueName(className);
         let classText = this.view.classText(className);
         if (!info) {
-            return `${name} = ${classText} { }`;
+            return `${name} = new ${classText} { }`;
         }
         let lines = [];
         let optional = [];
@@ -233,9 +233,9 @@ class FlyPatchSnippets {
         // Optional inputs are listed in a comment at the end of the first line, so every line of the snippet is code.
         let optionalNote = optional.length > 0 ? `  # optional: ${optional.join(', ')}` : '';
         if (lines.length == 0) {
-            return `${name} = ${classText} { }${optionalNote}`;
+            return `${name} = new ${classText} { }${optionalNote}`;
         }
-        return `${name} = ${classText} {${optionalNote}\n${lines.join('\n')}\n}`;
+        return `${name} = new ${classText} {${optionalNote}\n${lines.join('\n')}\n}`;
     }
 }
 

@@ -671,7 +671,7 @@ public class Parser
                     Next();
                     if (allowNodeLiteral && Peek.IsOp("{"))
                     {
-                        return ParseNodeLiteral(tok, tok.Text);
+                        throw BareLiteralError(tok, $"\"{tok.Text}\"");
                     }
                     if (Peek.IsOp(".") || (!Peek.SpaceBefore && (Peek.IsOp("(") || Peek.IsOp("[") || Peek.IsOp("?"))) || Peek.IsOp("|"))
                     {
@@ -774,9 +774,23 @@ public class Parser
         {
             return ParseCall(tok);
         }
+        if (name == "new" && (Peek.Type == TokenType.Ident || Peek.Type == TokenType.String))
+        {
+            // 'new Class { ... }' creates a node.
+            Token classTok = Next();
+            if (!allowNodeLiteral)
+            {
+                throw Error(tok, "a new node can't be created here");
+            }
+            if (!Peek.IsOp("{"))
+            {
+                throw Error(Peek, $"expected '{{' with the inputs after 'new {classTok.Text}' (eg 'new {classTok.Text} {{ input: value }}'), got {Peek.Describe()}");
+            }
+            return ParseNodeLiteral(tok, classTok.Text);
+        }
         if (allowNodeLiteral && Peek.IsOp("{"))
         {
-            return ParseNodeLiteral(tok, name);
+            throw BareLiteralError(tok, name);
         }
         if (Peek.IsOp("|") || Peek.IsOp("(") || Peek.IsOp("[") || (Peek.IsOp("?") && !Peek.SpaceBefore))
         {
@@ -889,10 +903,16 @@ public class Parser
         return fields;
     }
 
-    /// <summary>Parses a node literal after its class name.</summary>
-    public Expr ParseNodeLiteral(Token classTok, string className)
+    /// <summary>The error for 'Class { ... }' without 'new' (or 'set'): the braces alone would be ambiguous.</summary>
+    public static FlyPatchException BareLiteralError(Token classTok, string classText)
     {
-        NodeLiteralExpr result = new() { ClassName = className, Line = classTok.Line, Col = classTok.Col };
+        return Error(classTok, $"to create a node write 'new {classText} {{ ... }}'; to change existing ones, 'set {classText} {{ ... }}'");
+    }
+
+    /// <summary>Parses a node literal's inputs, after 'new Class'.</summary>
+    public Expr ParseNodeLiteral(Token newTok, string className)
+    {
+        NodeLiteralExpr result = new() { ClassName = className, Line = newTok.Line, Col = newTok.Col };
         result.Fields = ParseFieldList();
         return result;
     }

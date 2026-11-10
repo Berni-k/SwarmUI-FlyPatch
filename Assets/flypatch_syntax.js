@@ -62,7 +62,7 @@ class FlyPatchSyntax {
             as: 'save value as "label"',
             first: 'Node[first]: Swarm\'s first such node, in the order it built the graph (positions ignore patch-created nodes and don\'t shift when the patch removes some)',
             last: 'Node[last]: Swarm\'s last such node',
-            new: 'Node(new): only nodes this patch created (Node(new)[0] counts those); Node(not new) for Swarm\'s own',
+            new: 'new Class { input: value, ... }  creates a node (inputs left out take their defaults).\nIn a selector filter: Node(new) finds nodes this patch created (Node(new)[0] counts those); Node(not new) Swarm\'s own.',
             has: 'Node(has input): only nodes that have that input set',
             from: 'Node(from Other): only nodes that take an input from Other',
             to: 'Node(to Other): only nodes that feed into Other',

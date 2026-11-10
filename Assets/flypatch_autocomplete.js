@@ -4,14 +4,17 @@ class FlyPatchAutocomplete {
      * @param textarea The editor textarea (expected to be monospace with wrap="off").
      * @param host Positioned element the popup is placed in (the textarea's highlight wrapper).
      * @param getClasses Function returning the node class info map (from FlyPatchNodeInfo), or null.
+     * @param getWorkflowClasses Function returning {class: node count} for the workflow being previewed, or null if there's none yet.
      */
-    constructor(textarea, host, getClasses) {
+    constructor(textarea, host, getClasses, getWorkflowClasses = () => null) {
         /** The editor textarea. */
         this.textarea = textarea;
         /** Element that holds the popup. */
         this.host = host;
         /** Returns the node class info map, or null. */
         this.getClasses = getClasses;
+        /** Returns the classes in the previewed workflow with their node counts, or null. */
+        this.getWorkflowClasses = getWorkflowClasses;
         /** The popup element. */
         this.popup = createDiv(null, 'flypatch-ac-popup');
         this.popup.style.display = 'none';
@@ -220,7 +223,7 @@ class FlyPatchAutocomplete {
         }
         let text = this.textarea.value;
         let escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        let assign = new RegExp(`^[ \\t]*${escaped}[ \\t]*=[ \\t]*(?:"([^"\\n]+)"|([A-Za-z_]\\w*))`, 'm').exec(text);
+        let assign = new RegExp(`^[ \\t]*${escaped}[ \\t]*=[ \\t]*(?:new[ \\t]+)?(?:"([^"\\n]+)"|([A-Za-z_]\\w*))`, 'm').exec(text);
         if (assign) {
             let candidate = assign[1] || assign[2];
             if (classes[candidate]) {
@@ -297,7 +300,7 @@ class FlyPatchAutocomplete {
         let required = info.i.filter(i => i[2]).map(i => `${i[0]}: ${i[1]}`);
         let optional = info.i.filter(i => !i[2]).map(i => i[0]);
         let outputs = info.o.map(o => o[0] == o[1] ? o[1] : `${o[0]} (${o[1]})`);
-        let text = `${name} { ${required.join(', ')} }`;
+        let text = `new ${name} { ${required.join(', ')} }`;
         if (optional.length > 0) {
             text += `\noptional: ${optional.join(', ')}`;
         }
@@ -359,6 +362,13 @@ class FlyPatchAutocomplete {
             }
             return { start: pos - match[3].length, items: this.rank(items, match[3]) };
         }
+        // After 'new': any installed node class (creating a node), and nothing else.
+        match = before.match(/\bnew[ \t]+(?:"([^"\n]*)|([A-Za-z_]\w*)?)$/);
+        if (match) {
+            let typed = match[1] != null ? match[1] : (match[2] || '');
+            let items = Object.keys(classes).map(name => ({ label: name, detail: classes[name].c || 'node', insert: `${this.classInsertText(name)} { `, doc: () => this.classDoc(name) }));
+            return { start: pos - typed.length - (match[1] != null ? 1 : 0), items: this.rank(items, typed).slice(0, this.maxItems) };
+        }
         let wordMatch = before.match(/[A-Za-z_]\w*$/);
         let word = wordMatch ? wordMatch[0] : '';
         let brace = this.findOpenBrace(before);
@@ -392,7 +402,7 @@ class FlyPatchAutocomplete {
             }
         }
         for (let k of flyPatchSyntax.wordKeywords.concat(flyPatchSyntax.constants)) {
-            items.push({ label: k, detail: 'keyword', insert: k, doc: flyPatchSyntax.keywordDocs[k] });
+            items.push({ label: k, detail: 'keyword', insert: k == 'new' ? 'new ' : k, doc: flyPatchSyntax.keywordDocs[k] });
         }
         for (let f of flyPatchSyntax.functions) {
             items.push({ label: f, detail: 'function', insert: `${f}(`, doc: flyPatchSyntax.functionDocs[f] });
@@ -400,13 +410,13 @@ class FlyPatchAutocomplete {
         for (let v of this.scriptVariables()) {
             items.push({ label: v, detail: 'variable', insert: v });
         }
-        let ranked = this.rank(items, word);
-        let classItems = [];
-        for (let name of Object.keys(classes)) {
-            classItems.push({ label: name, detail: classes[name].c || 'node', insert: this.classInsertText(name), doc: () => this.classDoc(name) });
+        // A class name outside 'new' finds existing nodes, so only classes in the workflow make sense (all of them before the first preview).
+        let inWorkflow = this.getWorkflowClasses();
+        for (let name of Object.keys(inWorkflow || classes)) {
+            let detail = inWorkflow ? `${inWorkflow[name]} in the workflow` : ((classes[name] && classes[name].c) || 'node');
+            items.push({ label: name, detail: detail, insert: this.classInsertText(name), doc: () => this.classDoc(name) });
         }
-        ranked = ranked.concat(this.rank(classItems, word).slice(0, this.maxItems));
-        return { start: pos - word.length, items: ranked };
+        return { start: pos - word.length, items: this.rank(items, word).slice(0, this.maxItems) };
     }
 
     /** Returns true if a string token has no closing quote yet. */

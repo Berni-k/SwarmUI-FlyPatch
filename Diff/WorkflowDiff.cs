@@ -823,7 +823,7 @@ public class WorkflowDiff
             string className = ClassOf(Edited, id);
             string name = UniqueName(className);
             NewNames[id] = name;
-            Statements.Add(FieldBlock($"{name} = {ClassText(className)}", NodeFields(id)));
+            Statements.Add(FieldBlock($"{name} = new {ClassText(className)}", NodeFields(id)));
             return;
         }
         string sourceOrig = unit.SpliceSource.BeforeLast(':');
@@ -851,7 +851,7 @@ public class WorkflowDiff
         foreach (string id in unit.Nodes)
         {
             string className = ClassOf(Edited, id);
-            lines.Add("    " + FieldBlock(ClassText(className), NodeFields(id, spliceIn, prev), "    "));
+            lines.Add("    " + FieldBlock($"new {ClassText(className)}", NodeFields(id, spliceIn, prev), "    "));
             prev = $"{id}:0";
             spliceIn = null;
         }

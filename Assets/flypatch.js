@@ -81,7 +81,7 @@ class FlyPatchEditor {
         this.messages = q('.flypatch-messages');
         this.statsElem = q('.flypatch-wf-stats');
         this.liveCheck = q('.flypatch-live-check');
-        this.autocomplete = new FlyPatchAutocomplete(this.textarea, q('.flypatch-editor-host'), () => this.nodeClasses);
+        this.autocomplete = new FlyPatchAutocomplete(this.textarea, q('.flypatch-editor-host'), () => this.nodeClasses, () => this.workflowClasses());
         this.highlight = new FlyPatchHighlightBox(this.textarea, () => this.onTextChanged());
         this.autocomplete.host = this.highlight.wrap;
         this.highlight.wrap.appendChild(this.autocomplete.popup);
@@ -496,6 +496,28 @@ class FlyPatchEditor {
             clearTimeout(this.previewTimer);
             this.previewTimer = setTimeout(() => this.runPreview(false), 900);
         }
+    }
+
+    /**
+     * The node classes in the previewed workflow, with how many nodes of each: {class: count}, or null before the first preview.
+     * Swarm's original workflow counts, plus nodes the patch created (which the script can also find).
+     */
+    workflowClasses() {
+        let data = this.view ? this.view.data : null;
+        if (!data || (!data.original && !data.patched)) {
+            return null;
+        }
+        let counts = {};
+        for (let workflow of [data.original, data.patched]) {
+            let seen = {};
+            for (let node of Object.values(workflow || {})) {
+                seen[node.class_type] = (seen[node.class_type] || 0) + 1;
+            }
+            for (let name of Object.keys(seen)) {
+                counts[name] = Math.max(counts[name] || 0, seen[name]);
+            }
+        }
+        return counts;
     }
 
     /** Highlights the nodes the selector or name under the mouse stands for, using the spans from the latest preview of this exact text. */

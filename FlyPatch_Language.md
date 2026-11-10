@@ -7,17 +7,17 @@ SwarmKSampler.cfg = 4.5                           # set an input
 set SwarmKSampler { sigma_max: 14.6, rho: 7 }     # set several
 
 on model:                                         # run at a build stage
-    @model = FreeU_V2 { model: @model, b1: 1.3, b2: 1.4, s1: 0.9, s2: 0.2 }
+    @model = new FreeU_V2 { model: @model, b1: 1.3, b2: 1.4, s1: 0.9, s2: 0.2 }
 
 splice VAEDecode[last]:                           # insert nodes after an output
-    ImageSharpen { image: $in, sharpen_radius: 1, sigma: 0.5, alpha: 0.3 }
+    new ImageSharpen { image: $in, sharpen_radius: 1, sigma: 0.5, alpha: 0.3 }
 
 if $model.compat ~ "flux":
     SwarmKSampler.cfg = 1
 ```
 
-- Nodes are found by class (*selectors*), never by Swarm's changing IDs.
-- `Class { ... }` creates a node.
+- Existing nodes are found by class (*selectors*), never by Swarm's changing IDs.
+- `new Class { ... }` creates a node. A class name without `new` always means existing nodes.
 - `on hook:` runs at a build stage. `@slots` are Swarm's current model, image, etc.; assigning one makes later Swarm steps use it.
 - Graph statements outside `on` run on the finished workflow (`on raw`).
 
@@ -26,11 +26,11 @@ if $model.compat ~ "flux":
 - `#` starts a comment (outside strings).
 - One statement per line. A line ending in `:` opens a block of further-indented lines. Spaces or tabs; don't mix them in one block.
 - A statement continues across lines while `{`, `[` or `(` is open.
-- Identifiers: `[A-Za-z_][A-Za-z0-9_]*`. Quote anything else: `"Image Blend (WAS)" { ... }`, `"CR Upscale Image"."rescale_factor" = 2`.
+- Identifiers: `[A-Za-z_][A-Za-z0-9_]*`. Quote anything else: `new "Image Blend (WAS)" { ... }`, `"CR Upscale Image"."rescale_factor" = 2`.
 - Keywords (case-sensitive):
   - reserved: `and or not true false null in elif else`
   - at statement start: `on set reroute splice remove bypass save if for require log fail param`
-  - in place only: `after before as first last new has from to between`
+  - in place only: `new` (creating a node, or the filter `X(new)`), `after before as first last has from to between`
 
   Quote a class named like a keyword.
 
@@ -43,7 +43,7 @@ if $model.compat ~ "flux":
 | String | `"a\n"`, `'a'` (escapes `\n \t \" \' \\`). `"""raw"""`: no escapes, multi-line, leading newline dropped. |
 | Boolean, null | `true`, `false`, `null` |
 | List | `[1, 2, 3]`, sent as a JSON array. A 2-item `["id", n]` is a Comfy link, so it warns. |
-| New node | `ImageSharpen { image: @image, alpha: 0.3 }` |
+| New node | `new ImageSharpen { image: @image, alpha: 0.3 }` |
 | Existing node(s) | `VAEDecode[last]`, `CLIPTextEncode(text ~ "cat")` (section 4) |
 | Output / input | `loader.VAE`, `loader.2`, `dec.samples` |
 | Name | anything bound with `name = ...` |
@@ -53,12 +53,13 @@ if $model.compat ~ "flux":
 
 ### 3.1 Creating nodes
 
-`Class { input: value, ... }`
+`new Class { input: value, ... }`
 
 - Fields separated by `,` or newlines; trailing comma allowed.
 - Omitted inputs take their default. A required input without one is an error.
 - Unknown classes and inputs are errors, with suggestions.
-- As a value it means its first output. `Class { ... }.VAE` picks another.
+- As a value it means its first output. `new Class { ... }.VAE` picks another.
+- `Class { ... }` without `new` is an error: write `new` to create a node, or `set` to change existing ones.
 
 ### 3.2 `node.X`
 
@@ -77,7 +78,7 @@ Left of `=`, in `bypass node.X` and in `splice before node.X:`, `X` is always an
 ### 3.3 Names
 
 ```
-up    = UpscaleModelLoader { model_name: model("4x-UltraSharp") }
+up    = new UpscaleModelLoader { model_name: model("4x-UltraSharp") }
 dec   = VAEDecode[last]
 scale = $width / 1024
 ```
@@ -169,15 +170,15 @@ Relinks every input using output `old` to `new`, except on `new` and nodes upstr
 
 ```
 splice VAEDecode[last].IMAGE:             # after: all users get the result
-    sharp = ImageSharpen { image: $in, sharpen_radius: 1, sigma: 0.5, alpha: 0.3 }
-    ImageScaleBy { image: $prev, upscale_method: "lanczos", scale_by: 1.5 }
+    sharp = new ImageSharpen { image: $in, sharpen_radius: 1, sigma: 0.5, alpha: 0.3 }
+    new ImageScaleBy { image: $prev, upscale_method: "lanczos", scale_by: 1.5 }
 
 splice SwarmKSampler[first].model:        # before: only this input gets it
-    PerturbedAttentionGuidance { model: $in, scale: 3 }
+    new PerturbedAttentionGuidance { model: $in, scale: 3 }
 ```
 
 - Direction: a bare node (its first output) or an output → after; an input → before. `after`/`before` force it; required when `X` is both.
-- Each line is a node literal, optionally named. The last line's output is the result.
+- Each line creates a node (`new Class { ... }`), optionally named. The last line's output is the result.
 - `$in`: the output (after) or the input's current value (before). `$prev`: previous line's result; `$in` on the first line.
 - Built once per match.
 
@@ -208,13 +209,13 @@ if $model.compat ~ "flux":
     SwarmKSampler.cfg = 1
 elif $model.compat == "stable-diffusion-xl-v1":
     on model:
-        @model = FreeU_V2 { model: @model, b1: 1.3, b2: 1.4, s1: 0.9, s2: 0.2 }
+        @model = new FreeU_V2 { model: @model, b1: 1.3, b2: 1.4, s1: 0.9, s2: 0.2 }
 else:
     log "no tweaks for " + $model.compat
 
 for dec in VAEDecode:
     splice dec:
-        ImageSharpen { image: $in, sharpen_radius: 1, sigma: 0.5, alpha: 0.2 }
+        new ImageSharpen { image: $in, sharpen_radius: 1, sigma: 0.5, alpha: 0.2 }
 ```
 
 - Falsy: `false`, `null`, `0`, `""`, empty list, selector with no match.
@@ -356,34 +357,34 @@ has_model("4x-UltraSharp", folder: "upscale_models")
 # Zero the negative for CFG-distilled models
 if $model.compat ~ "flux":
     on pre_sample:
-        @negative = ConditioningZeroOut { conditioning: @negative }
+        @negative = new ConditioningZeroOut { conditioning: @negative }
 ```
 
 ```
 # Model sampling shift
 on model:
-    @model = ModelSamplingSD3 { model: @model, shift: 3.0 }
+    @model = new ModelSamplingSD3 { model: @model, shift: 3.0 }
 ```
 
 ```
 # Model-only LoRA, then PAG
 on model:
-    lora = LoraLoaderModelOnly { model: @model, lora_name: model("add-detail-xl"), strength_model: 0.6 }
-    @model = PerturbedAttentionGuidance { model: lora, scale: 3 }
+    lora = new LoraLoaderModelOnly { model: @model, lora_name: model("add-detail-xl"), strength_model: 0.6 }
+    @model = new PerturbedAttentionGuidance { model: lora, scale: 3 }
 ```
 
 ```
 # Refiner only
 on every_model:
     if $load.type == "Refiner":
-        @model = FreeU_V2 { model: @model, b1: 1.1, b2: 1.2, s1: 0.9, s2: 0.2 }
+        @model = new FreeU_V2 { model: @model, b1: 1.1, b2: 1.2, s1: 0.9, s2: 0.2 }
 ```
 
 ```
 # Latent upscale + second pass (hires fix)
 on post_sample:
-    big = LatentUpscaleBy { samples: @latent, upscale_method: "bislerp", scale_by: 1.5 }
-    @latent = SwarmKSampler {
+    big = new LatentUpscaleBy { samples: @latent, upscale_method: "bislerp", scale_by: 1.5 }
+    @latent = new SwarmKSampler {
         model: @model, positive: @positive, negative: @negative, latent_image: big,
         noise_seed: $seed + 1, steps: $steps, cfg: $cfg,
         sampler_name: "euler", scheduler: "normal",
@@ -396,22 +397,22 @@ on post_sample:
 # Supersample: upscale 4x, scale down 2x, keep the original too
 on final_image:
     save @image as "before upscale"
-    up = UpscaleModelLoader { model_name: model("4x-UltraSharp") }
-    big = ImageUpscaleWithModel { upscale_model: up, image: @image }
-    @image = ImageScaleBy { image: big, upscale_method: "lanczos", scale_by: 0.5 }
+    up = new UpscaleModelLoader { model_name: model("4x-UltraSharp") }
+    big = new ImageUpscaleWithModel { upscale_model: up, image: @image }
+    @image = new ImageScaleBy { image: big, upscale_method: "lanczos", scale_by: 0.5 }
 ```
 
 ```
 # Custom node, guarded
 require node "Image Film Grain"
 on final_image:
-    @image = "Image Film Grain" { image: @image, density: 0.6, intensity: 0.4, highlights: 1.0, supersample_factor: 4 }
+    @image = new "Image Film Grain" { image: @image, density: 0.6, intensity: 0.4, highlights: 1.0, supersample_factor: 4 }
 ```
 
 ```
 # Tiled VAE decode everywhere
 for dec in VAEDecode:
-    tiled = VAEDecodeTiled { samples: dec.samples, vae: dec.vae, tile_size: 768, overlap: 64 }
+    tiled = new VAEDecodeTiled { samples: dec.samples, vae: dec.vae, tile_size: 768, overlap: 64 }
     reroute dec -> tiled
 ```
 
