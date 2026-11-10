@@ -29,7 +29,7 @@ if $model.compat ~ "flux":
 - Identifiers: `[A-Za-z_][A-Za-z0-9_]*`. Quote anything else: `"Image Blend (WAS)" { ... }`, `"CR Upscale Image"."rescale_factor" = 2`.
 - Keywords (case-sensitive):
   - reserved: `and or not true false null in elif else`
-  - at statement start: `on set reroute splice remove bypass save if for require log fail param use`
+  - at statement start: `on set reroute splice remove bypass save if for require log fail param`
   - in place only: `after before as first last new has from to between`
 
   Quote a class named like a keyword.
@@ -146,7 +146,6 @@ A bare input name in a filter is its value; a linked input compared to a value i
 | `log value` | log a value; nodes as JSON, `log *` the whole workflow |
 | `fail "msg"` | stop the generation |
 | `param name = default ...` | a script setting, shown as a control (top level) |
-| `use "saved" { p: v }` | run a saved script here (top level) |
 
 ### 5.1 Setting inputs
 
@@ -235,21 +234,21 @@ fail "This patch needs a refiner model"
 
 Top-level `require` is checked before anything else runs.
 
-### 5.8 `param`, `use`
+### 5.8 `param`
 
 ```
 param strength = 0.6 between 0 and 1          # Blend strength
 param method = "lanczos" in ["lanczos", "bilinear"]
 param tiled = false
-use "sharpen" { amount: 0.8 }
-use "tiled vae"
 ```
 
-- `param` declares a setting, read as a plain name (`strength`). Default: a number, string or boolean literal. `between low and high` gives a range (number only); `in [...]` a list of choices. A trailing comment is its description.
-- Each `param` gets a control under the FlyPatch Script field (slider, dropdown, checkbox or box). Changing it rewrites the default in the script, so the value is saved with presets and image metadata.
-- `use "name"` runs a saved script (`Data/FlyPatch/<name>.flyp`) at this point. Its names stay its own; it can read the using script's names. The braces set its params, checked against their type, range and choices; omitted ones keep their defaults. Each used script's params get their own controls.
-- Both work at the top level only. Errors inside a used script point at the `use` line and quote the saved script's line.
-- `use` stores only the name: editing the saved script changes every script that uses it.
+- Declares a setting, read as a plain name (`strength`). Top level only.
+- Default: a number, string or boolean literal. `between low and high` gives a range (numbers only); `in [...]` a list of choices. A trailing comment is its description.
+- Each `param` gets a control with its script in the FlyPatch group (slider, dropdown, checkbox or box). Changing it rewrites the default in the script, so the value is saved with presets and image metadata.
+
+### 5.9 Several scripts
+
+The FlyPatch group applies a list of scripts, joined in order into one script (each after a `# --- FlyPatch: name ---` comment line). They share one set of names: if two scripts set the same name, the later one wins, so give helper names a script-specific prefix.
 
 ## 6. Hooks
 

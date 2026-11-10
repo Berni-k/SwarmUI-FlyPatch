@@ -375,16 +375,6 @@ public class ParamStmt : Stmt
     public List<FlyValue> Choices;
 }
 
-/// <summary>'use "name" { param: value, ... }': runs a saved script at this point, with its own names, optionally setting its params. Top level only.</summary>
-public class UseStmt : Stmt
-{
-    /// <summary>The saved script's name.</summary>
-    public string Name;
-
-    /// <summary>Values for the saved script's params.</summary>
-    public List<FieldAssign> Fields = [];
-}
-
 /// <summary>'log expr'.</summary>
 public class LogStmt : Stmt
 {

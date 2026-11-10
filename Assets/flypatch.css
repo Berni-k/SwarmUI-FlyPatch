@@ -4,7 +4,7 @@
    snippet categories) stay recognizable without being neon. On light themes --text-soft is dark, so the mix also darkens
    neon colors enough to stay readable on a light background. */
 .flypatch-modal,
-.flypatch-param-tools {
+.flypatch-list {
     --fp-green: color-mix(in oklab, var(--green, #98c379) 60%, var(--text-soft, #888));
     --fp-yellow: color-mix(in oklab, var(--yellow, #e5c07b) 60%, var(--text-soft, #888));
     --fp-red: color-mix(in oklab, var(--red, #e06c75) 60%, var(--text-soft, #888));
@@ -46,10 +46,6 @@
 .flypatch-hl-input::selection {
     background: color-mix(in srgb, var(--emphasis) 35%, transparent);
 }
-.flypatch-param-textarea {
-    font-family: var(--font-monospace), monospace;
-    font-size: 0.85rem;
-}
 .fp-comment { color: var(--text-soft); font-style: italic; }
 .fp-string { color: #98c379; }
 .fp-number { color: #d19a66; }
@@ -65,18 +61,51 @@
 .fp-op { color: #c678dd; }
 .fp-punct { color: var(--text-soft); }
 
-/* ---------- Parameter tools ---------- */
-.flypatch-param-tools {
+/* ---------- Script list in the FlyPatch group ---------- */
+.flypatch-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+.flypatch-entry {
+    padding: 0.35rem 0.4rem;
+    border: 1px solid var(--light-border);
+    border-radius: 4px;
+}
+.flypatch-entry-head {
     display: flex;
     gap: 0.4rem;
-    margin-top: 0.25rem;
 }
-.flypatch-param-select {
+.flypatch-entry-select {
     flex: 1;
     min-width: 0;
 }
+.flypatch-entry-info {
+    margin-top: 0.25rem;
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 0.5rem;
+    font-size: 0.8rem;
+}
+.flypatch-entry-desc {
+    color: var(--text);
+}
+.flypatch-entry-stats {
+    color: var(--text-soft);
+}
+.flypatch-entry-note {
+    font-size: 0.8rem;
+    font-style: italic;
+    color: var(--text-soft);
+}
+.flypatch-entry-note.fp-note-warn {
+    color: var(--fp-yellow);
+}
+.flypatch-list-footer {
+    display: flex;
+}
 
-/* Script settings ('param' / 'use' lines) under the FlyPatch Script field. */
+/* Script settings ('param' lines) of one entry. */
 .flypatch-param-controls {
     margin-top: 0.4rem;
     display: flex;
@@ -110,24 +139,6 @@
     flex-basis: 100%;
     color: var(--text-soft);
     font-size: 0.8rem;
-}
-.flypatch-pc-use {
-    margin-top: 0.2rem;
-    color: var(--text-soft);
-    font-size: 0.8rem;
-    border-bottom: 1px solid var(--light-border);
-}
-.flypatch-pc-use::before {
-    content: "use ";
-    color: #c678dd;
-}
-.flypatch-pc-note {
-    color: var(--text-soft);
-    font-size: 0.8rem;
-    font-style: italic;
-}
-.flypatch-pc-note.fp-error {
-    color: var(--fp-red);
 }
 
 /* ---------- Editor modal ---------- */

@@ -3,8 +3,8 @@ class FlyPatchEditor {
     constructor() {
         /** The modal element, built on first open. */
         this.modal = null;
-        /** The parameter textarea the editor was opened from. */
-        this.paramTextarea = null;
+        /** The script being edited: {text, name, savedText, apply(text, name)} (see open). */
+        this.target = null;
         /** Name of the saved script currently open, or '' for a new script. */
         this.currentFile = '';
         /** Text of the current file as last loaded/saved (for the unsaved-changes marker). */
@@ -162,28 +162,30 @@ class FlyPatchEditor {
         });
     }
 
-    /** Opens the editor for the given parameter textarea. */
-    open(paramTextarea) {
+    /**
+     * Opens the editor for one script of the FlyPatch list.
+     * @param target {text, name, savedText, apply(text, name)}: the script's text, the saved script it came from ('' if none) and that file's text
+     * (to tell whether it's been changed), and what 'Apply & Close' calls with the edited text and the saved script it now matches.
+     */
+    open(target) {
         if (!this.modal) {
             this.build();
         }
-        this.paramTextarea = paramTextarea;
+        this.target = target;
         this.lastGoodPreview = null;
         this.previewIsStale = false;
-        let paramText = paramTextarea ? paramTextarea.value : '';
         let kept = this.kept;
         this.kept = null;
-        if (kept && kept.paramText == paramText) {
+        if (kept && kept.targetText == target.text) {
             // Back from 'To ComfyUI': continue where the editor was.
             this.setText(kept.text);
             this.currentFile = kept.file;
             this.fileText = kept.fileText;
         }
         else {
-            this.setText(paramText);
-            let loaded = flyPatchHelper.loadedName;
-            this.currentFile = loaded && flyPatchHelper.loadedText == this.textarea.value ? loaded : '';
-            this.fileText = this.currentFile ? this.textarea.value : '';
+            this.setText(target.text);
+            this.currentFile = target.name || '';
+            this.fileText = target.name ? (target.savedText != null ? target.savedText : target.text) : '';
         }
         this.refreshFileList();
         if (!this.hasNodeInfo()) {
@@ -405,14 +407,14 @@ class FlyPatchEditor {
         this.textarea.scrollLeft = 0;
     }
 
-    /** True if the editor text differs from the parameter value. */
-    differsFromParam() {
-        return this.paramTextarea && this.paramTextarea.value != this.textarea.value;
+    /** True if the editor text differs from the script it was opened for. */
+    differsFromTarget() {
+        return this.target && this.target.text != this.textarea.value;
     }
 
     /** Closes the editor, asking first if there are changes that weren't applied. */
     close() {
-        if (this.differsFromParam() && !confirm('Close without applying your changes to the FlyPatch Script parameter?')) {
+        if (this.differsFromTarget() && !confirm('Close without applying your changes to the FlyPatch scripts?')) {
             return;
         }
         this.autocomplete.close();
@@ -452,7 +454,7 @@ class FlyPatchEditor {
             for (let fingerprint of Object.values(upload.newFingerprints)) {
                 this.sentFingerprints.add(fingerprint);
             }
-            this.kept = { paramText: this.paramTextarea ? this.paramTextarea.value : '', text: this.textarea.value, file: this.currentFile, fileText: this.fileText };
+            this.kept = { targetText: this.target ? this.target.text : '', text: this.textarea.value, file: this.currentFile, fileText: this.fileText };
             this.autocomplete.close();
             this.diffDialog.close();
             $(this.modal).modal('hide');
@@ -477,10 +479,10 @@ class FlyPatchEditor {
         win.app.loadApiJson(win.LiteGraph.cloneObject(workflow));
     }
 
-    /** Writes the editor text into the parameter and closes. */
+    /** Puts the editor text into the script it was opened for (now matching the saved script loaded or saved here, if any) and closes. */
     apply() {
-        if (this.paramTextarea) {
-            flyPatchHelper.setParamText(this.paramTextarea, this.textarea.value, this.currentFile);
+        if (this.target) {
+            this.target.apply(this.textarea.value, this.currentFile);
         }
         this.autocomplete.close();
         $(this.modal).modal('hide');
@@ -712,10 +714,7 @@ class FlyPatchEditor {
                 this.fileText = text;
                 this.refreshFileList();
                 this.showStatus(`Saved '${data.name}'.`, false);
-                if (flyPatchHelper.paramControls) {
-                    // A 'use' line may refer to this script: read its params again.
-                    flyPatchHelper.paramControls.forgetSaved();
-                }
+                flyPatchHelper.onScriptSaved(data.name, text);
             }, 0, e => {
                 if (!overwrite && `${e}`.includes('already exists') && confirm(`A script named '${name}' already exists. Overwrite it?`)) {
                     doSave(true);
@@ -734,6 +733,7 @@ class FlyPatchEditor {
         }
         genericRequest('FlyPatchDeleteScript', { name: this.currentFile }, () => {
             this.showStatus(`Deleted '${this.currentFile}'.`, false);
+            flyPatchHelper.onScriptSaved(this.currentFile, false);
             this.currentFile = '';
             this.fileText = '';
             this.refreshFileList();
@@ -906,108 +906,310 @@ class FlyPatchEditor {
 
 flyPatchEditor = new FlyPatchEditor();
 
-/** Adds FlyPatch tools to the generate tab's FlyPatch Script parameter: highlighting, a saved-script dropdown and an Edit button. */
+/**
+ * The FlyPatch group on the generate tab: a list of scripts to apply, in order. Each entry picks a saved script and shows a short summary, its
+ * settings ('param' controls) and an Edit button. The entries are joined into the FlyPatch Script parameter, each after a marker line
+ * ('# --- FlyPatch: name ---'), which is how the list is read back from presets and image metadata. A name that isn't saved on this server just
+ * stays a script of its own. The names also go into the FlyPatch Scripts parameter, which is only informational.
+ */
 class FlyPatchHelper {
     constructor() {
-        /** Name of the saved script last loaded into the parameter, or null. */
-        this.loadedName = null;
-        /** Text of that script when it was loaded. */
-        this.loadedText = null;
+        /** The list: [{name, text}]. name is the saved script it came from, or '' for a script of its own (or an empty entry). */
+        this.entries = [];
+        /** Saved script names, or null until listed. */
+        this.savedNames = null;
+        /** Saved scripts' texts by name (null while loading, false if missing). */
+        this.savedTexts = {};
+        /** The parameter text the list last wrote (to tell its own changes from presets and reused parameters). */
+        this.written = null;
         postParamBuildSteps.push(() => this.attach());
     }
 
-    /** Finds the parameter textarea and adds the tools, once per element. */
+    /** The marker line before each script in the joined parameter text. */
+    static markerFor(name) {
+        return `# --- FlyPatch: ${name || '(custom)'} ---`;
+    }
+
+    /** Splits the parameter text back into entries. Text before any marker (eg written by hand) becomes a script of its own. */
+    static split(text) {
+        let parts = [];
+        let current = null;
+        for (let line of text.split('\n')) {
+            let match = line.match(/^# --- FlyPatch: (.*) ---$/);
+            if (match) {
+                current = { name: match[1] == '(custom)' ? '' : match[1], lines: [] };
+                parts.push(current);
+                continue;
+            }
+            if (!current) {
+                current = { name: '', lines: [] };
+                parts.push(current);
+            }
+            current.lines.push(line);
+        }
+        return parts.map(p => ({ name: p.name, text: p.lines.join('\n').replace(/^\n+/, '').replace(/\s+$/, '') })).filter(p => p.text.length > 0);
+    }
+
+    /** Joins entries into the parameter text (empty entries are left out). */
+    static join(entries) {
+        return entries.filter(e => e.text.trim().length > 0).map(e => `${FlyPatchHelper.markerFor(e.name)}\n${e.text.replace(/\s+$/, '')}\n`).join('\n');
+    }
+
+    /** Hides Swarm's own fields for the two parameters (they keep the values) and shows the list instead. */
     attach() {
-        let textarea = document.getElementById('input_flypatchscript');
-        if (!textarea || textarea.dataset.flypatchAttached) {
+        let scriptInput = document.getElementById('input_flypatchscript');
+        if (!scriptInput || scriptInput.dataset.flypatchAttached) {
             return;
         }
-        textarea.dataset.flypatchAttached = 'true';
-        textarea.classList.add('flypatch-param-textarea');
-        textarea.placeholder = '# Type your FlyPatch script here';
-        let box = new FlyPatchHighlightBox(textarea);
-        let tools = createDiv(null, 'flypatch-param-tools');
-        tools.innerHTML = `<select class="flypatch-param-select" title="Load a saved FlyPatch script into this parameter, or add one to it (as a 'use' line)"><option value="">Load saved script...</option></select><button class="basic-button flypatch-param-edit" title="Open the FlyPatch editor">Edit</button>`;
-        box.wrap.after(tools);
-        let controlsHost = createDiv(null, 'flypatch-param-controls');
-        tools.after(controlsHost);
-        this.paramControls = new FlyPatchParamControls(textarea, controlsHost);
-        let select = tools.querySelector('.flypatch-param-select');
-        select.addEventListener('focus', () => this.refreshSelect(select));
-        select.addEventListener('mousedown', () => this.refreshSelect(select));
-        select.addEventListener('change', () => {
-            if (!select.value) {
-                return;
-            }
-            let name = select.value;
-            if (name.startsWith('use:')) {
-                // Add the saved script alongside what's there, as a 'use' line at the end.
-                let useLine = `use ${JSON.stringify(name.substring('use:'.length))}`;
-                let text = textarea.value.replace(/\s+$/, '');
-                this.setParamText(textarea, text.length > 0 ? `${text}\n${useLine}\n` : `${useLine}\n`, null);
-                return;
-            }
-            genericRequest('FlyPatchLoadScript', { name: name }, data => {
-                this.setParamText(textarea, data.script, data.name);
-            });
-        });
-        textarea.addEventListener('input', () => {
-            if (this.loadedText != null && textarea.value != this.loadedText) {
-                select.value = '';
-            }
-        });
-        tools.querySelector('.flypatch-param-edit').addEventListener('click', () => flyPatchEditor.open(textarea));
-        this.refreshSelect(select);
-    }
-
-    /** Reloads the saved-script list into the parameter's dropdown. */
-    refreshSelect(select) {
-        if (this.listPending) {
-            return;
+        scriptInput.dataset.flypatchAttached = 'true';
+        this.scriptInput = scriptInput;
+        this.namesInput = document.getElementById('input_flypatchscripts');
+        let scriptBox = scriptInput.closest('.auto-input') || scriptInput;
+        this.root = createDiv(null, 'flypatch-list');
+        scriptBox.before(this.root);
+        scriptBox.style.display = 'none';
+        let namesBox = this.namesInput ? (this.namesInput.closest('.auto-input') || this.namesInput) : null;
+        if (namesBox) {
+            namesBox.style.display = 'none';
         }
-        this.listPending = true;
-        genericRequest('FlyPatchListScripts', {}, data => {
-            this.listPending = false;
-            let current = select.value || (this.loadedText != null && this.paramTextMatchesLoaded() ? this.loadedName : '');
-            let html = `<option value="">Load saved script...</option>`;
-            for (let name of data.scripts) {
-                html += `<option value="${escapeHtmlNoBr(name)}">${escapeHtmlNoBr(name)}</option>`;
-            }
-            if (data.scripts.length > 0) {
-                html += `<optgroup label="Add to the current script (use)">`;
-                for (let name of data.scripts) {
-                    html += `<option value="use:${escapeHtmlNoBr(name)}">+ ${escapeHtmlNoBr(name)}</option>`;
+        for (let eventName of ['input', 'change']) {
+            scriptInput.addEventListener(eventName, () => {
+                if (scriptInput.value != this.written) {
+                    this.readParam();
                 }
-                html += `</optgroup>`;
+            });
+        }
+        this.readParam();
+        this.refreshSaved();
+    }
+
+    /** Rebuilds the list from the parameter (eg after loading a preset or reusing an image's parameters). */
+    readParam() {
+        this.written = this.scriptInput.value;
+        this.entries = FlyPatchHelper.split(this.scriptInput.value);
+        for (let entry of this.entries) {
+            if (entry.name) {
+                this.loadSaved(entry.name);
             }
-            select.innerHTML = html;
-            select.value = data.scripts.includes(current) ? current : '';
-        }, 0, () => {
-            this.listPending = false;
+        }
+        this.render();
+    }
+
+    /** Lists the saved scripts again, then redraws. */
+    refreshSaved() {
+        genericRequest('FlyPatchListScripts', {}, data => {
+            this.savedNames = data.scripts;
+            this.render();
         });
     }
 
-    /** True if the parameter still holds the last loaded script unchanged. */
-    paramTextMatchesLoaded() {
-        let textarea = document.getElementById('input_flypatchscript');
-        return textarea && textarea.value == this.loadedText;
+    /** Loads a saved script's text (once), then calls back with it (or null if there's no such script). */
+    loadSaved(name, then = null) {
+        let known = this.savedTexts[name];
+        if (typeof known == 'string' || known === false) {
+            // Strict: false means missing, unlike an empty script.
+            if (then) {
+                then(known === false ? null : known);
+            }
+            return;
+        }
+        genericRequest('FlyPatchLoadScript', { name: name }, data => {
+            this.savedTexts[name] = data.script;
+            this.render();
+            if (then) {
+                then(data.script);
+            }
+        }, 0, () => {
+            this.savedTexts[name] = false;
+            this.render();
+            if (then) {
+                then(null);
+            }
+        });
     }
 
-    /** Sets the parameter's text (and remembers which saved script it came from), enabling the FlyPatch group if needed. */
-    setParamText(textarea, text, sourceName) {
-        textarea.value = text;
-        triggerChangeFor(textarea);
-        this.loadedName = sourceName || null;
-        this.loadedText = sourceName ? text : null;
-        let select = document.querySelector('.flypatch-param-select');
-        if (select) {
-            select.value = sourceName || '';
+    /** Called by the editor after it saved a script (or deleted one: text false): remember that, and refresh the names. */
+    onScriptSaved(name, text) {
+        this.savedTexts[name] = text;
+        this.refreshSaved();
+    }
+
+    /** Writes the list into the parameters, and turns the FlyPatch group on when there's a script. */
+    write() {
+        let text = FlyPatchHelper.join(this.entries);
+        this.written = text;
+        this.scriptInput.value = text;
+        triggerChangeFor(this.scriptInput);
+        if (this.namesInput) {
+            this.namesInput.value = this.entries.filter(e => e.name && e.text.trim().length > 0).map(e => e.name).join(', ');
+            triggerChangeFor(this.namesInput);
         }
         let groupToggle = document.getElementById('input_group_content_flypatch_toggle');
-        if (groupToggle && !groupToggle.checked && text.trim().length > 0) {
+        if (groupToggle && !groupToggle.checked && text.length > 0) {
             groupToggle.checked = true;
             triggerChangeFor(groupToggle);
         }
+    }
+
+    /** Names a script sets (assignments, params, loop variables), to warn when two scripts in the list share one. */
+    static namesSet(text) {
+        let names = new Set();
+        let regex = /^[ \t]*(?:param[ \t]+|for[ \t]+)?([A-Za-z_]\w*)[ \t]*(?:=(?!=)|[ \t]in[ \t])/gm;
+        let match;
+        while ((match = regex.exec(text)) != null) {
+            if (!flyPatchSyntax.statementKeywords.includes(match[1]) || match[0].trimStart().startsWith('param')) {
+                names.add(match[1]);
+            }
+        }
+        return names;
+    }
+
+    /** A short summary of a script: its description (a comment at the top), size, hooks and settings. */
+    summary(entry) {
+        let lines = entry.text.split('\n');
+        let description = '';
+        for (let line of lines) {
+            let trimmed = line.trim();
+            if (trimmed.length == 0) {
+                continue;
+            }
+            if (trimmed.startsWith('#')) {
+                description = trimmed.replace(/^#+\s*/, '');
+            }
+            break;
+        }
+        let code = lines.filter(l => l.trim().length > 0 && !l.trim().startsWith('#'));
+        let hooks = [...new Set(lines.map(l => l.match(/^on[ \t]+(\w+)[ \t]*:/)).filter(m => m).map(m => m[1]))];
+        let params = FlyPatchParamControls.paramsOf(entry.text).length;
+        let stats = [`${code.length} line${code.length == 1 ? '' : 's'}`];
+        if (hooks.length > 0) {
+            stats.push(`on ${hooks.join(', ')}`);
+        }
+        if (params > 0) {
+            stats.push(`${params} setting${params == 1 ? '' : 's'}`);
+        }
+        return { description: description, stats: stats.join(' · ') };
+    }
+
+    /** Notes about an entry: not saved on this server, changed from the saved script (settings aside), or sharing names with another entry. */
+    notes(entry, index) {
+        let notes = [];
+        if (entry.name) {
+            let saved = this.savedTexts[entry.name];
+            if (saved === false || (this.savedNames && !this.savedNames.includes(entry.name))) {
+                notes.push({ text: 'not saved on this server (kept as its own script)', kind: 'warn' });
+            }
+            else if (typeof saved == 'string' && FlyPatchParamControls.withoutParamValues(saved).trim() != FlyPatchParamControls.withoutParamValues(entry.text).trim()) {
+                notes.push({ text: 'edited (differs from the saved script)', kind: 'info' });
+            }
+        }
+        let mine = FlyPatchHelper.namesSet(entry.text);
+        let shared = new Set();
+        this.entries.forEach((other, i) => {
+            if (i != index) {
+                for (let name of FlyPatchHelper.namesSet(other.text)) {
+                    if (mine.has(name)) {
+                        shared.add(name);
+                    }
+                }
+            }
+        });
+        if (shared.size > 0) {
+            notes.push({ text: `shares names with another script: ${[...shared].join(', ')} (the later one wins)`, kind: 'warn' });
+        }
+        return notes;
+    }
+
+    /** Draws the list. There's always at least one entry (possibly empty), and a button to add more. */
+    render() {
+        if (!this.root) {
+            return;
+        }
+        if (this.entries.length == 0) {
+            this.entries.push({ name: '', text: '' });
+        }
+        this.root.innerHTML = '';
+        this.entries.forEach((entry, index) => this.root.appendChild(this.entryElement(entry, index)));
+        let footer = createDiv(null, 'flypatch-list-footer');
+        footer.innerHTML = `<button class="basic-button flypatch-list-add" title="Add another script to the list (scripts run in list order)">+ Add script</button>`;
+        footer.querySelector('button').addEventListener('click', () => {
+            this.entries.push({ name: '', text: '' });
+            this.render();
+        });
+        this.root.appendChild(footer);
+    }
+
+    /** The element for one entry: script dropdown, Edit and remove buttons, summary, notes and settings. */
+    entryElement(entry, index) {
+        let element = createDiv(null, 'flypatch-entry');
+        let options = `<option value="">${entry.text.trim().length > 0 && !entry.name ? '(own script)' : '(none)'}</option>`;
+        let names = this.savedNames || [];
+        for (let name of names) {
+            options += `<option value="${escapeHtmlNoBr(name)}">${escapeHtmlNoBr(name)}</option>`;
+        }
+        if (entry.name && !names.includes(entry.name)) {
+            options += `<option value="${escapeHtmlNoBr(entry.name)}">${escapeHtmlNoBr(entry.name)}</option>`;
+        }
+        let removeButton = this.entries.length > 1 || entry.text.trim().length > 0 ? `<button class="basic-button flypatch-entry-remove" title="Remove this script from the list">&times;</button>` : '';
+        let html = `<div class="flypatch-entry-head"><select class="flypatch-entry-select" title="Saved script to apply">${options}</select><button class="basic-button flypatch-entry-edit" title="Edit this script in the FlyPatch editor (or write a new one)">Edit</button>${removeButton}</div>`;
+        if (entry.text.trim().length > 0) {
+            let summary = this.summary(entry);
+            html += `<div class="flypatch-entry-info">${summary.description ? `<span class="flypatch-entry-desc">${escapeHtmlNoBr(summary.description)}</span>` : ''}<span class="flypatch-entry-stats">${escapeHtmlNoBr(summary.stats)}</span></div>`;
+            for (let note of this.notes(entry, index)) {
+                html += `<div class="flypatch-entry-note fp-note-${note.kind}">${escapeHtmlNoBr(note.text)}</div>`;
+            }
+        }
+        html += `<div class="flypatch-param-controls"></div>`;
+        element.innerHTML = html;
+        let select = element.querySelector('.flypatch-entry-select');
+        select.value = entry.name;
+        select.addEventListener('change', () => {
+            let name = select.value;
+            if (!name) {
+                entry.name = '';
+                entry.text = '';
+                this.write();
+                this.render();
+                return;
+            }
+            delete this.savedTexts[name];
+            this.loadSaved(name, text => {
+                if (text == null) {
+                    return;
+                }
+                entry.name = name;
+                entry.text = text;
+                this.write();
+                this.render();
+            });
+        });
+        element.querySelector('.flypatch-entry-edit').addEventListener('click', () => {
+            let saved = this.savedTexts[entry.name];
+            flyPatchEditor.open({
+                text: entry.text,
+                name: entry.name,
+                savedText: typeof saved == 'string' ? saved : null,
+                apply: (text, name) => {
+                    entry.text = text;
+                    entry.name = name || '';
+                    this.write();
+                    this.render();
+                }
+            });
+        });
+        let remove = element.querySelector('.flypatch-entry-remove');
+        if (remove) {
+            remove.addEventListener('click', () => {
+                this.entries.splice(index, 1);
+                this.write();
+                this.render();
+            });
+        }
+        new FlyPatchParamControls(element.querySelector('.flypatch-param-controls'), () => entry.text, text => {
+            entry.text = text;
+            this.write();
+        });
+        return element;
     }
 }
 

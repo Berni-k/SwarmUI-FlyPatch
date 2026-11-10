@@ -141,7 +141,7 @@ public class Parser
                 throw Error(tok, "unexpected indentation (only lines ending in ':' open a block)");
             }
             Stmt stmt = ParseStatement();
-            if (inBlock && stmt is ParamStmt or UseStmt)
+            if (inBlock && stmt is ParamStmt)
             {
                 throw Error(tok, $"'{tok.Text}' only works at the top level of a script, not inside a block");
             }
@@ -227,20 +227,6 @@ public class Parser
         return param;
     }
 
-    /// <summary>Parses 'use "name" [{ param: value, ... }]'.</summary>
-    public UseStmt ParseUse()
-    {
-        Token useTok = Next();
-        Token nameTok = Next();
-        UseStmt use = new() { Line = useTok.Line, Name = nameTok.Text };
-        if (Peek.IsOp("{"))
-        {
-            use.Fields = ParseFieldList();
-        }
-        ExpectStatementEnd();
-        return use;
-    }
-
     /// <summary>Parses a ':' followed by an indented block.</summary>
     public List<Stmt> ParseBlock(string context)
     {
@@ -288,10 +274,6 @@ public class Parser
             if (tok.Text == "param" && PeekNext.Type == TokenType.Ident)
             {
                 return ParseParam();
-            }
-            if (tok.Text == "use" && PeekNext.Type == TokenType.String)
-            {
-                return ParseUse();
             }
             switch (tok.Text)
             {

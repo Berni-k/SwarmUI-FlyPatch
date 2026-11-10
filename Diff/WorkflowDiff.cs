@@ -58,7 +58,7 @@ public class WorkflowDiff
     public List<string> Notes = [];
 
     /// <summary>Words that can't be used as variable names, or that would be read as statements.</summary>
-    public static readonly HashSet<string> Keywords = ["on", "set", "reroute", "splice", "remove", "bypass", "save", "if", "elif", "else", "for", "require", "log", "fail", "param", "use", "between", "after", "before", "as", "first", "last", "new", "has", "from", "to", "node", "id"];
+    public static readonly HashSet<string> Keywords = ["on", "set", "reroute", "splice", "remove", "bypass", "save", "if", "elif", "else", "for", "require", "log", "fail", "param", "between", "after", "before", "as", "first", "last", "new", "has", "from", "to", "node", "id"];
 
     /// <summary>Statement lines longer than this are split, one input per line.</summary>
     public const int MaxLineLength = 110;
