@@ -247,9 +247,6 @@ param tiled = false
 - Default: a number, string or boolean literal. `between low and high` gives a range (numbers only); `in [...]` a list of choices. A trailing comment is its description.
 - Each `param` gets a control with its script in the FlyPatch group (slider, dropdown, checkbox or box). Changing it rewrites the default in the script, so the value is saved with presets and image metadata.
 
-### 5.9 Several scripts
-
-The FlyPatch group applies a list of scripts, joined in order into one script (each after a `# --- FlyPatch: name ---` comment line). They share one set of names: if two scripts set the same name, the later one wins, so give helper names a script-specific prefix.
 
 ## 6. Hooks
 

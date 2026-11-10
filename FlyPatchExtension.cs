@@ -11,11 +11,11 @@ namespace FlyPatch;
 /// <summary>Extension that lets users patch the generated ComfyUI workflow with a small script language.</summary>
 public class FlyPatchExtension : Extension
 {
-    /// <summary>The script parameter: the complete script that runs (the selected saved scripts joined, each after a '# --- FlyPatch: name ---' line).</summary>
+    /// <summary>The script parameter: the complete script that runs.</summary>
     public static T2IRegisteredParam<string> ScriptParam;
 
-    /// <summary>Names of the saved scripts the script was built from. Only informational (eg in image metadata): the script parameter holds everything that runs.</summary>
-    public static T2IRegisteredParam<string> ScriptNamesParam;
+    /// <summary>Name of the saved script the script came from. Only informational (eg in image metadata): the script parameter holds everything that runs.</summary>
+    public static T2IRegisteredParam<string> ScriptNameParam;
 
     /// <summary>The parameter group that holds the FlyPatch parameters.</summary>
     public static T2IParamGroup FlyPatchGroup;
@@ -50,10 +50,10 @@ public class FlyPatchExtension : Extension
         FlyPatchGroup = new("FlyPatch", Toggles: true, Open: false, IsAdvanced: true, OrderPriority: 50,
             Description: "Patch the generated ComfyUI workflow with a FlyPatch script.\nOnly applies to workflows built by Swarm's workflow generator, not to custom workflows run from the Comfy Workflow tab.");
         ScriptParam = T2IParamTypes.Register<string>(new("FlyPatch Script",
-            "The complete FlyPatch script that modifies the generated ComfyUI workflow: the selected saved scripts, joined.\nSee the FlyPatch extension's FlyPatch_Language.md for the language.",
+            "The FlyPatch script that modifies the generated ComfyUI workflow (the whole text, so it works on any server).\nSee the FlyPatch extension's FlyPatch_Language.md for the language.",
             "", Group: FlyPatchGroup, ViewType: ParamViewType.BIG, FeatureFlag: "comfyui", Permission: ComfyUIBackendExtension.PermDynamicCustomWorkflows, OrderPriority: 1, ChangeWeight: 0));
-        ScriptNamesParam = T2IParamTypes.Register<string>(new("FlyPatch Scripts",
-            "Names of the saved FlyPatch scripts the FlyPatch Script was built from, in order. Only informational: the FlyPatch Script holds everything that runs.",
+        ScriptNameParam = T2IParamTypes.Register<string>(new("FlyPatch Script Name",
+            "Name of the saved FlyPatch script the FlyPatch Script came from. Only informational: the FlyPatch Script holds everything that runs.",
             "", Group: FlyPatchGroup, FeatureFlag: "comfyui", Permission: ComfyUIBackendExtension.PermDynamicCustomWorkflows, OrderPriority: 2, ChangeWeight: 0, IntentionalUnused: true));
         WorkflowGenerator.AddStep(RunPlan, PlanPriority);
         foreach ((HookKind hook, double priority) in HookInfo.StepPriorities)
