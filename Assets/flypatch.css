@@ -105,40 +105,9 @@
     display: flex;
 }
 
-/* Script settings ('param' lines) of one entry. */
+/* Script settings ('param' lines) of one entry: Swarm's own parameter inputs, so only the spacing is set here. */
 .flypatch-param-controls {
-    margin-top: 0.4rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-    font-size: 0.9rem;
-}
-.flypatch-pc-row {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-}
-.flypatch-pc-label {
-    min-width: 6rem;
-    font-family: var(--font-monospace), monospace;
-    color: var(--text);
-}
-.flypatch-pc-slider {
-    flex: 1;
-    min-width: 6rem;
-}
-.flypatch-pc-number {
-    width: 5.5rem;
-}
-.flypatch-pc-text {
-    flex: 1;
-    min-width: 6rem;
-}
-.flypatch-pc-desc {
-    flex-basis: 100%;
-    color: var(--text-soft);
-    font-size: 0.8rem;
+    margin-top: 0.3rem;
 }
 
 /* ---------- Editor modal ---------- */

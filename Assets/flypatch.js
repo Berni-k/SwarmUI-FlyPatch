@@ -1205,7 +1205,7 @@ class FlyPatchHelper {
                 this.render();
             });
         }
-        new FlyPatchParamControls(element.querySelector('.flypatch-param-controls'), () => entry.text, text => {
+        new FlyPatchParamControls(element.querySelector('.flypatch-param-controls'), `flypatch_entry${index}`, () => entry.text, text => {
             entry.text = text;
             this.write();
         });

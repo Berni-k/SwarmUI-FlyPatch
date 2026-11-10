@@ -1,18 +1,31 @@
 /**
- * Controls for one script's 'param' lines (a slider, dropdown, checkbox or box each). Changing a control rewrites that param's default in the
- * script text, so the values live in the script itself, and are saved with presets and image metadata like the rest of it.
+ * Controls for one script's 'param' lines, built with Swarm's own parameter inputs (slider, number, checkbox, dropdown or text, with the usual
+ * '?' help). Changing a control rewrites that param's default in the script text, so the values live in the script itself, and are saved with
+ * presets and image metadata like the rest of it.
  */
 class FlyPatchParamControls {
     /**
      * @param host Element to render the controls into.
+     * @param idPrefix Prefix for the inputs' element IDs, unique per script in the list.
      * @param getText Returns the script's current text.
      * @param setText Called with the new text after a control changed it.
      */
-    constructor(host, getText, setText) {
+    constructor(host, idPrefix, getText, setText) {
         this.host = host;
+        this.idPrefix = idPrefix;
         this.getText = getText;
         this.setText = setText;
+        /** The parsed params, by line index. */
+        this.params = {};
         this.render();
+    }
+
+    /** A round slider step for a range: about a hundredth of it, as 1, 2 or 5 times a power of ten. */
+    static niceStep(min, max) {
+        let raw = Math.max((max - min) / 100, 0.000001);
+        let power = Math.pow(10, Math.floor(Math.log10(raw)));
+        let scaled = raw / power;
+        return Number(((scaled <= 1 ? 1 : (scaled <= 2 ? 2 : (scaled <= 5 ? 5 : 10))) * power).toPrecision(6));
     }
 
     /** Splits text into simple tokens: strings, numbers, names, brackets, commas, '=', a trailing comment. Returns [{text, start, end}] or null. */
@@ -124,9 +137,11 @@ class FlyPatchParamControls {
     render() {
         let lines = this.getText().split('\n');
         let html = '';
+        this.params = {};
         for (let i = 0; i < lines.length; i++) {
             let param = FlyPatchParamControls.parseParam(lines[i]);
             if (param) {
+                this.params[i] = param;
                 html += this.controlHtml(param, i);
             }
         }
@@ -135,68 +150,69 @@ class FlyPatchParamControls {
         for (let row of this.host.querySelectorAll('.flypatch-pc-row')) {
             this.bindRow(row);
         }
+        // Swarm's slider setup: keeps the slider and its number box in step.
+        enableSlidersIn(this.host);
     }
 
-    /** HTML for one param's control row. */
+    /** HTML for one param's control: Swarm's input for its kind of value, with the description as its '?' help. */
     controlHtml(param, lineIndex) {
+        let id = `${this.idPrefix}_${param.name}`;
         let value = param.value;
-        let label = `<span class="flypatch-pc-label" title="${escapeHtmlNoBr(param.description || param.name)}">${escapeHtmlNoBr(param.name)}</span>`;
-        let control;
+        let description = param.description || `Setting '${param.name}' of this script.`;
+        let html;
+        let type;
         if (param.choices) {
-            let options = param.choices.map(c => `<option value="${escapeHtmlNoBr(JSON.stringify(c))}"${c == value ? ' selected' : ''}>${escapeHtmlNoBr(`${c}`)}</option>`).join('');
-            control = `<select class="flypatch-pc-input" data-kind="choice">${options}</select>`;
+            type = 'dropdown';
+            html = makeDropdownInput(null, id, '', param.name, description, param.choices.map(c => `${c}`), `${value}`, false, true, null, false);
         }
         else if (typeof value == 'boolean') {
-            control = `<input type="checkbox" class="flypatch-pc-input" data-kind="bool"${value ? ' checked' : ''}>`;
+            type = 'boolean';
+            html = makeCheckboxInput(null, id, '', param.name, description, value, false, false, true);
         }
         else if (typeof value == 'number' && param.min != null) {
-            let step = param.isFloat ? Math.max((param.max - param.min) / 100, 0.000001) : 1;
-            control = `<input type="range" class="flypatch-pc-slider" min="${param.min}" max="${param.max}" step="${step}" value="${value}"><input type="number" class="flypatch-pc-input flypatch-pc-number" data-kind="number" min="${param.min}" max="${param.max}" step="${param.isFloat ? 'any' : 1}" value="${value}">`;
+            type = param.isFloat ? 'decimal' : 'integer';
+            let step = param.isFloat ? FlyPatchParamControls.niceStep(param.min, param.max) : 1;
+            html = makeSliderInput(null, id, '', param.name, description, value, param.min, param.max, param.min, param.max, step, false, false, true);
         }
         else if (typeof value == 'number') {
-            control = `<input type="number" class="flypatch-pc-input flypatch-pc-number" data-kind="number" step="${param.isFloat ? 'any' : 1}" value="${value}">`;
+            type = param.isFloat ? 'decimal' : 'integer';
+            html = makeNumberInput(null, id, '', param.name, description, value, -1e15, 1e15, param.isFloat ? 'any' : 1, 'small', false, true);
         }
         else {
-            control = `<input type="text" class="flypatch-pc-input flypatch-pc-text" data-kind="text" value="${escapeHtmlNoBr(`${value}`)}">`;
+            type = 'text';
+            html = makeTextInput(null, id, '', param.name, description, value, 'normal', '', false, false, true);
         }
-        let description = param.description ? `<span class="flypatch-pc-desc">${escapeHtmlNoBr(param.description)}</span>` : '';
-        return `<div class="flypatch-pc-row" data-line="${lineIndex}" data-name="${escapeHtmlNoBr(param.name)}" data-float="${param.isFloat ? 1 : 0}">${label}${control}${description}</div>`;
+        return `<div class="flypatch-pc-row" data-line="${lineIndex}" data-name="${escapeHtmlNoBr(param.name)}">${makeGenericPopover(id, param.name, type, description, '')}${html}</div>`;
     }
 
-    /** Wires a row's inputs: the slider and number box follow each other, and any change rewrites the script. */
+    /** Wires a row's input: any change rewrites the script. */
     bindRow(row) {
-        let input = row.querySelector('.flypatch-pc-input');
-        let slider = row.querySelector('.flypatch-pc-slider');
+        let param = this.params[row.dataset.line];
+        let input = row.querySelector('.auto-slider-number, .auto-number, .auto-checkbox, .auto-dropdown, .auto-text');
+        if (!param || !input) {
+            return;
+        }
         let read = () => {
-            switch (input.dataset.kind) {
-                case 'choice':
-                    return JSON.parse(input.value);
-                case 'bool':
-                    return input.checked;
-                case 'number':
-                    return parseFloat(input.value);
-                default:
-                    return input.value;
+            if (param.choices) {
+                return param.choices[input.selectedIndex];
             }
+            if (typeof param.value == 'boolean') {
+                return input.checked;
+            }
+            if (typeof param.value == 'number') {
+                return parseFloat(input.value);
+            }
+            return input.value;
         };
         let commit = () => {
             let value = read();
-            if (typeof value == 'number' && isNaN(value)) {
+            if (value == null || (typeof value == 'number' && isNaN(value))) {
                 return;
             }
             this.write(row, value);
         };
-        if (slider) {
-            slider.addEventListener('input', () => {
-                input.value = slider.value;
-                commit();
-            });
-            input.addEventListener('input', () => {
-                slider.value = input.value;
-            });
-        }
         input.addEventListener('change', commit);
-        if (input.dataset.kind == 'text') {
+        if (input.tagName == 'TEXTAREA' || input.type == 'number') {
             input.addEventListener('input', commit);
         }
     }
@@ -209,7 +225,11 @@ class FlyPatchParamControls {
         if (!param || param.name != row.dataset.name) {
             return;
         }
-        lines[index] = lines[index].substring(0, param.valueStart) + FlyPatchParamControls.format(value, row.dataset.float == '1') + lines[index].substring(param.valueEnd);
+        let line = lines[index].substring(0, param.valueStart) + FlyPatchParamControls.format(value, param.isFloat) + lines[index].substring(param.valueEnd);
+        if (line == lines[index]) {
+            return;
+        }
+        lines[index] = line;
         this.setText(lines.join('\n'));
     }
 }

@@ -4,12 +4,14 @@
 <meta charset="utf-8">
 <title>FlyPatch UI test</title>
 <!--
-    Test page for the FlyPatch editor, without a running Swarm: stubs for Swarm's page functions, and canned server responses.
-    Run the tests first (they write mock.js), then serve the extension folder and open Tests/uitest/index.html, eg:
-        python -m http.server 8765    (from src/Extensions/FlyPatch)
-        http://127.0.0.1:8765/Tests/uitest/index.html
+    Test page for the FlyPatch editor, without a running Swarm: Swarm's own util.js, translator.js, site.js and site.css (for its parameter
+    inputs), stubs for the rest of Swarm's page functions, and canned server responses.
+    Run the tests first (they write mock.js), then serve Swarm's src folder (so both FlyPatch and Swarm's wwwroot are reachable), eg:
+        python -m http.server 8765    (from src)
+        http://127.0.0.1:8765/Extensions/FlyPatch/Tests/uitest/index.html
     The colors mimic Swarm's default theme, including its pure red/green/yellow.
 -->
+<link rel="stylesheet" href="../../../../wwwroot/css/site.css">
 <style>
 :root {
     --background: #1b1d22; --background-soft: #24272e; --text: #dcdfe4; --text-soft: #8b919c; --light-border: #3a3f4a;
@@ -28,6 +30,8 @@ select, .auto-input-text { background: var(--background-soft); color: var(--text
 <link rel="stylesheet" href="../../Assets/flypatch.css">
 </head>
 <body>
+<!-- Swarm's site.js looks for this on load. -->
+<div id="input_image_browser_upload_container" style="display: none;"></div>
 <div class="sidebar">
   <div class="auto-input auto-text-box">
     <label><span class="auto-input-name">FlyPatch Script</span></label>
@@ -39,6 +43,9 @@ select, .auto-input-text { background: var(--background-soft); color: var(--text
   </div>
   <label><input type="checkbox" id="input_group_content_flypatch_toggle"> group toggle</label>
 </div>
+<script src="../../../../wwwroot/js/util.js"></script>
+<script src="../../../../wwwroot/js/translator.js"></script>
+<script src="../../../../wwwroot/js/site.js"></script>
 <script src="mock.js"></script>
 <script>
 let postParamBuildSteps = [];
