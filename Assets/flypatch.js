@@ -1102,7 +1102,7 @@ class FlyPatchHelper {
         });
     }
 
-    /** Draws the group: the script dropdown and Edit button, then the script's summary, notes and settings. */
+    /** Draws the group with Swarm's own inputs: the script dropdown, an Edit button with the script's summary and notes, then its settings. */
     render() {
         if (!this.root) {
             return;
@@ -1110,24 +1110,24 @@ class FlyPatchHelper {
         let entry = this.entry;
         let hasScript = entry.text.trim().length > 0;
         let names = this.savedNames || [];
-        let options = `<option value="">${hasScript && !entry.name ? '(own script)' : '(none)'}</option>`;
-        for (let name of names) {
-            options += `<option value="${escapeHtmlNoBr(name)}">${escapeHtmlNoBr(name)}</option>`;
-        }
+        let values = [''].concat(names);
+        let labels = [hasScript && !entry.name ? '(own script)' : '(none)'].concat(names);
         if (entry.name && !names.includes(entry.name)) {
-            options += `<option value="${escapeHtmlNoBr(entry.name)}">${escapeHtmlNoBr(entry.name)} (not saved here)</option>`;
+            values.push(entry.name);
+            labels.push(`${entry.name} (not saved here)`);
         }
-        let html = `<div class="flypatch-group-head"><select class="flypatch-script-select" title="Saved FlyPatch script to apply">${options}</select><button class="basic-button flypatch-script-edit" title="${hasScript ? 'Edit this script in the FlyPatch editor' : 'Write a new script in the FlyPatch editor'}">Edit</button></div>`;
+        let id = 'flypatch_script_select';
+        let description = 'The saved FlyPatch script to apply. Edit Script opens the FlyPatch editor on it (or on a new script).';
+        let html = makeGenericPopover(id, 'Script', 'dropdown', description, '') + makeDropdownInput(null, id, '', 'Script', description, values, entry.name, false, true, labels, true);
+        let info = [];
         if (hasScript) {
-            let summary = this.summary(entry);
-            html += `<div class="flypatch-group-info">${escapeHtmlNoBr(summary)}</div>`;
-            for (let note of this.notes(entry)) {
-                html += `<div class="flypatch-group-note fp-note-${note.kind}">${escapeHtmlNoBr(note.text)}</div>`;
-            }
+            info.push(this.summary(entry));
+            info = info.concat(this.notes(entry).map(n => n.text));
         }
+        html += `<div class="flypatch-group-row"><button class="basic-button flypatch-script-edit">Edit Script</button> <span class="flypatch-group-info">${escapeHtmlNoBr(info.join(' · '))}</span></div>`;
         html += `<div class="flypatch-param-controls"></div>`;
         this.root.innerHTML = html;
-        let select = this.root.querySelector('.flypatch-script-select');
+        let select = document.getElementById(id);
         select.value = entry.name;
         select.addEventListener('change', () => {
             let name = select.value;

@@ -3,8 +3,7 @@
    FlyPatch keeps each theme's hue but mixes in its soft text color, so status colors (new/changed/removed, errors,
    snippet categories) stay recognizable without being neon. On light themes --text-soft is dark, so the mix also darkens
    neon colors enough to stay readable on a light background. */
-.flypatch-modal,
-.flypatch-group {
+.flypatch-modal {
     --fp-green: color-mix(in oklab, var(--green, #98c379) 60%, var(--text-soft, #888));
     --fp-yellow: color-mix(in oklab, var(--yellow, #e5c07b) 60%, var(--text-soft, #888));
     --fp-red: color-mix(in oklab, var(--red, #e06c75) 60%, var(--text-soft, #888));
@@ -67,39 +66,10 @@
 .flypatch-hidden-param {
     display: none !important;
 }
-.flypatch-group {
-    margin-bottom: 0.4rem;
-    min-width: 0;
-}
-.flypatch-group-head {
-    display: flex;
-    gap: 0.3rem;
-    min-width: 0;
-}
-.flypatch-script-select {
-    flex: 1 1 0;
-    min-width: 0;
-    width: 0;
-}
-.flypatch-script-edit.basic-button {
-    flex: none;
-}
+/* Everything else in the group is Swarm's own inputs; this is just the summary text next to the Edit Script button. */
 .flypatch-group-info {
-    margin-top: 0.15rem;
     font-size: 0.8rem;
     color: var(--text-soft);
-}
-.flypatch-group-note {
-    font-size: 0.8rem;
-    font-style: italic;
-    color: var(--text-soft);
-}
-.flypatch-group-note.fp-note-warn {
-    color: var(--fp-yellow);
-}
-/* The script's settings ('param' lines): Swarm's own parameter inputs, so only the spacing is set here. */
-.flypatch-param-controls {
-    margin-top: 0.2rem;
 }
 
 /* ---------- Editor modal ---------- */
