@@ -320,6 +320,12 @@ log "done"
     preview["line_nodes"] = lineNodes;
     preview["node_names"] = FlyPatch.FlyPatchAPI.NodeNames(run, g.Workflow);
     preview["patched_markers"] = FlyPatch.FlyPatchAPI.HookMarkersJson(run, g.Workflow);
+    JObject spans = [];
+    foreach ((string key, (int endCol, HashSet<string> ids)) in run.Spans)
+    {
+        spans[key] = new JArray(endCol, new JArray(ids.ToArray()));
+    }
+    preview["spans"] = spans;
     preview["original_markers"] = new JObject { ["4"] = new JArray(new JObject { ["hook"] = "model", ["slot"] = "model", ["output"] = 0 }) };
     ObjectInfo info = MockInfo();
     JObject classes = [];
