@@ -15,13 +15,22 @@ class FlyPatchDiffDialog {
                     <span class="flypatch-spacer"></span>
                     <button class="flypatch-diff-x" title="Close (Esc)">&times;</button>
                 </div>
-                <div class="flypatch-diff-intro">Compares a workflow you changed in ComfyUI with the one Swarm builds for the current parameters, and writes a patch for the differences.</div>
-                <div class="flypatch-diff-drop">
-                    <span>Drop a ComfyUI workflow <code>.json</code> here</span>
-                    <button class="basic-button flypatch-diff-file-button">Choose file...</button>
-                    <button class="basic-button flypatch-diff-comfy-button" title="Use the workflow open in the Comfy Workflow tab">From Comfy tab</button>
-                    <input type="file" class="flypatch-diff-file" accept=".json,application/json" style="display: none;">
-                </div>
+                <div class="flypatch-diff-intro">Turns changes you make to a workflow in ComfyUI into a patch: it compares your workflow with the one Swarm builds for the current Generate settings.</div>
+                <ol class="flypatch-diff-steps">
+                    <li class="flypatch-diff-step fp-step-send">
+                        <div><b>Send Swarm's workflow to ComfyUI.</b> It's the one the current Generate settings build, without your patch.</div>
+                        <button class="basic-button flypatch-diff-send-button" title="Load Swarm's workflow (without the patch) into the Comfy Workflow tab and switch there">Send to ComfyUI</button>
+                    </li>
+                    <li class="flypatch-diff-step">
+                        <div><b>Change it in the Comfy Workflow tab.</b> Leave the Generate settings as they are, so both workflows start from the same settings.</div>
+                    </li>
+                    <li class="flypatch-diff-step fp-step-import flypatch-diff-drop">
+                        <div><b>Come back and import it</b> (the editor reopens here). Or drop a saved workflow <code>.json</code> here.</div>
+                        <button class="basic-button flypatch-diff-comfy-button" title="Use the workflow open in the Comfy Workflow tab">From Comfy tab</button>
+                        <button class="basic-button flypatch-diff-file-button">Choose file...</button>
+                        <input type="file" class="flypatch-diff-file" accept=".json,application/json" style="display: none;">
+                    </li>
+                </ol>
                 <div class="flypatch-diff-result"></div>
                 <div class="flypatch-diff-actions">
                     <button class="basic-button flypatch-diff-replace" disabled title="Replace the whole script with the generated patch">Replace script</button>
@@ -45,6 +54,11 @@ class FlyPatchDiffDialog {
         q('.flypatch-diff-cancel').addEventListener('click', () => this.close());
         q('.flypatch-diff-file-button').addEventListener('click', () => this.fileInput.click());
         q('.flypatch-diff-comfy-button').addEventListener('click', () => this.fromComfyTab());
+        q('.flypatch-diff-send-button').addEventListener('click', () => {
+            // The editor reopens this dialog at step 3 when it comes back (see FlyPatchEditor.open).
+            this.awaitingReturn = true;
+            this.editor.sendToComfy(false);
+        });
         this.fileInput.addEventListener('change', () => {
             if (this.fileInput.files.length > 0) {
                 this.readFile(this.fileInput.files[0]);
@@ -96,7 +110,11 @@ class FlyPatchDiffDialog {
         this.resultElem.innerHTML = '';
         this.setButtons(false);
         this.overlay.style.display = '';
-        this.overlay.querySelector('.flypatch-diff-file-button').focus();
+        // Back from step 2: point at step 3.
+        let returning = !!this.awaitingReturn;
+        this.awaitingReturn = false;
+        this.overlay.querySelector('.fp-step-import').classList.toggle('fp-step-next', returning);
+        this.overlay.querySelector(returning ? '.flypatch-diff-comfy-button' : '.flypatch-diff-send-button').focus();
     }
 
     /** Hides the dialog. */
@@ -166,6 +184,7 @@ class FlyPatchDiffDialog {
             return;
         }
         let seq = ++this.seq;
+        this.overlay.querySelector('.fp-step-import').classList.remove('fp-step-next');
         this.showStatus(`Comparing ${sourceName} with Swarm's workflow...`);
         let upload = this.editor.prepareUpload(input, retried);
         let request = { input: upload.input, new_fingerprints: upload.newFingerprints, workflow: workflowText, names: this.editor.autocomplete.scriptVariables() };

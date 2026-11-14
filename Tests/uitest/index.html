@@ -75,7 +75,7 @@ function genericRequest(url, data, cb, depth = 0, err = null) {
             cb({
                 format: 'ui', original_count: 7, edited_count: 9, matched_by_id: 6, matched_by_structure: 1,
                 new_nodes: ['UpscaleModelLoader', 'ImageUpscaleWithModel'], removed_nodes: [],
-                statements: ['upscale_model_loader = UpscaleModelLoader { model_name: "4x-UltraSharp.pth" }', 'splice VAEDecode:\n    ImageUpscaleWithModel { upscale_model: upscale_model_loader.UPSCALE_MODEL, image: $in }', 'set SwarmKSampler { sigma_max: 14.6, rho: 7 }'],
+                statements: ['upscale_model_loader = new UpscaleModelLoader { model_name: "4x-UltraSharp.pth" }', 'splice VAEDecode:\n    new ImageUpscaleWithModel { upscale_model: upscale_model_loader.UPSCALE_MODEL, image: $in }', 'set SwarmKSampler { sigma_max: 14.6, rho: 7 }'],
                 params: [{ node: 'SwarmKSampler', input: 'noise_seed', param: 'seed', from: '1', to: '831204', code: 'SwarmKSampler.noise_seed = 831204' }, { node: 'SwarmKSampler', input: 'steps', param: 'steps', from: '20', to: '30', code: 'SwarmKSampler.steps = 30' }],
                 notes: ['1 muted or bypassed node left out, as ComfyUI would'],
                 remaining: []

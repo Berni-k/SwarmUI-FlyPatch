@@ -195,6 +195,10 @@ class FlyPatchEditor {
         setTimeout(() => {
             this.highlight.syncStyle();
             this.textarea.focus();
+            if (this.diffDialog.awaitingReturn) {
+                // Back from sending Swarm's workflow to ComfyUI for a diff: continue with importing it.
+                this.diffDialog.open();
+            }
         }, 200);
         this.runPreview();
     }
@@ -422,11 +426,12 @@ class FlyPatchEditor {
     }
 
     /**
-     * Loads the workflow the view shows (patched or original) into Swarm's Comfy Workflow tab and switches to it.
+     * Loads a workflow for the current generate parameters into Swarm's Comfy Workflow tab and switches to it.
      * The editor closes without touching the parameter, and keeps its text for the next time it opens.
+     * @param patched True for the patched workflow, false for Swarm's original, null for whichever the view shows.
      * @param retried True when re-sending after the server asked for the full input (see prepareUpload).
      */
-    sendToComfy(retried = false) {
+    sendToComfy(patched = null, retried = false) {
         let tab = document.getElementById('maintab_comfyworkflow');
         if (!tab) {
             this.showStatus('The Comfy Workflow tab isn\'t available here.', true);
@@ -440,14 +445,16 @@ class FlyPatchEditor {
             this.showStatus(`Couldn't read the generate parameters: ${e}`, true);
             return;
         }
-        let patched = this.view.mode == 'patched';
+        if (patched == null) {
+            patched = this.view.mode == 'patched';
+        }
         let upload = this.prepareUpload(input, retried);
         this.showStatus(`Building the ${patched ? 'patched' : 'original'} workflow...`, false);
         genericRequest('FlyPatchFullWorkflow', { input: upload.input, new_fingerprints: upload.newFingerprints, script: this.textarea.value, patched: patched }, data => {
             if (data.need_full) {
                 this.sentFingerprints.clear();
                 if (!retried) {
-                    this.sendToComfy(true);
+                    this.sendToComfy(patched, true);
                 }
                 return;
             }
