@@ -1126,7 +1126,10 @@ class FlyPatchHelper {
             html += this.scriptBoxHtml(entry);
         }
         let notes = hasScript ? this.notes(entry).map(n => n.text) : [];
-        html += `<div class="flypatch-group-row"><button class="basic-button flypatch-script-edit">Edit Script</button> <span class="flypatch-group-info">${escapeHtmlNoBr(notes.join(' · '))}</span></div>`;
+        if (notes.length > 0) {
+            html += `<div class="flypatch-group-info">${escapeHtmlNoBr(notes.join(' · '))}</div>`;
+        }
+        html += `<button class="basic-button flypatch-script-edit">Edit Script</button>`;
         html += `<div class="flypatch-param-controls"></div>`;
         this.root.innerHTML = html;
         let select = document.getElementById(id);
