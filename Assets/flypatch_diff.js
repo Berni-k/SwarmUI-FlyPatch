@@ -252,7 +252,10 @@ class FlyPatchDiffDialog {
             html += `<div class="flypatch-diff-verify fp-error">The generated patch fails: ${escapeHtml(data.verify_error)}</div>`;
         }
         else if (data.remaining && data.remaining.length == 0) {
-            html += `<div class="flypatch-diff-verify fp-ok">✓ Checked: the patch turns Swarm's workflow into yours${data.params.length > 0 ? ' (apart from the Swarm parameter values below)' : ''}.</div>`;
+            // All good: keep it short (only problems need explaining). Nothing to say when there's nothing to patch.
+            if (data.statements.length > 0) {
+                html += `<div class="flypatch-diff-verify fp-ok">✓ The patch works.</div>`;
+            }
         }
         else if (data.remaining) {
             html += `<div class="flypatch-diff-verify fp-warn">Checked: ${data.remaining.length}${data.remaining.length >= 20 ? '+' : ''} difference${data.remaining.length == 1 ? '' : 's'} the patch doesn't cover:</div>${this.listHtml(data.remaining)}`;
@@ -261,7 +264,7 @@ class FlyPatchDiffDialog {
             html += `<div class="flypatch-diff-notes">Notes:</div>${this.listHtml(data.notes)}`;
         }
         if (data.params.length > 0) {
-            html += `<div class="flypatch-diff-params"><div>Values that come from Swarm parameters are left out, so they keep following your settings. Tick any to fix them in the patch:</div>`;
+            html += `<div class="flypatch-diff-params"><div title="These values come from Swarm parameters, so they're left out of the patch and keep following your Generate settings. Tick one to fix it in the patch instead.">Include Swarm parameters in the patch:</div>`;
             for (let i = 0; i < data.params.length; i++) {
                 let p = data.params[i];
                 html += `<label class="flypatch-diff-param-row"><input type="checkbox" class="flypatch-diff-param" data-index="${i}"> <span class="flypatch-diff-param-name">${escapeHtml(p.node)}.${escapeHtml(p.input)}</span> <span class="flypatch-diff-param-from">(${escapeHtml(p.param)})</span> ${escapeHtml(p.from)} → ${escapeHtml(p.to)}</label>`;
