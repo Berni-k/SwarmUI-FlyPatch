@@ -242,7 +242,7 @@ public static class FlyPatchAPI
         JObject result = [];
         (JObject original, string originalError, PatchRun originalRun) = request.Generate("");
         result["original"] = StripLargeStrings(original);
-        result["original_markers"] = HookMarkersJson(originalRun, original);
+        result["original_markers"] = NodeMapJson(originalRun?.HookMarkers, original ?? []);
         if (originalError is not null)
         {
             result["original_error"] = originalError;
@@ -263,18 +263,8 @@ public static class FlyPatchAPI
         if (run is not null)
         {
             result["created"] = new JArray(run.Created.Where(id => patched is not null && patched.ContainsKey(id)).ToArray());
-            JObject changed = [];
-            foreach ((string id, HashSet<string> inputs) in run.ChangedInputs)
-            {
-                changed[id] = new JArray(inputs.ToArray());
-            }
-            result["changed"] = changed;
-            JObject rewired = [];
-            foreach ((string id, HashSet<string> inputs) in run.RewiredInputs)
-            {
-                rewired[id] = new JArray(inputs.ToArray());
-            }
-            result["rewired"] = rewired;
+            result["changed"] = NodeMapJson(run.ChangedInputs, null);
+            result["rewired"] = NodeMapJson(run.RewiredInputs, null);
             JObject removed = [];
             foreach ((string id, JObject node) in run.RemovedNodes)
             {
@@ -293,8 +283,8 @@ public static class FlyPatchAPI
                 };
             }
             result["line_nodes"] = lineNodes;
-            result["node_names"] = NodeNames(run, patched);
-            result["patched_markers"] = HookMarkersJson(run, patched);
+            result["node_names"] = NodeMapJson(run.NodeLabels, patched ?? []);
+            result["patched_markers"] = NodeMapJson(run.HookMarkers, patched ?? []);
             JObject spans = [];
             foreach ((string key, (int endCol, HashSet<string> ids)) in run.Spans)
             {
@@ -380,9 +370,6 @@ public static class FlyPatchAPI
         return result;
     }
 
-    /// <summary>File extensions dropped when comparing model names with parameter values.</summary>
-    public static readonly string[] ModelExtensions = [".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf", ".sft"];
-
     /// <summary>A comparable form of a value for spotting Swarm parameter values in a workflow: lowercased text with '/' and no model extension, or an invariant number. Null for values too common or too large to tell anything.</summary>
     public static string ComparableValue(object value)
     {
@@ -399,13 +386,10 @@ public static class FlyPatchAPI
                         return null;
                     }
                     string clean = text.Trim().Replace('\\', '/').ToLowerFast();
-                    foreach (string ext in ModelExtensions)
+                    string ext = clean.AfterLast('.');
+                    if (clean.Contains('.') && (T2IModel.NativelySupportedModelExtensions.Contains(ext) || T2IModel.LegacyModelExtensions.Contains(ext)))
                     {
-                        if (clean.EndsWith(ext))
-                        {
-                            clean = clean[..^ext.Length];
-                            break;
-                        }
+                        clean = clean.BeforeLast('.');
                     }
                     return "s:" + clean;
                 }
@@ -470,33 +454,22 @@ public static class FlyPatchAPI
         };
     }
 
-    /// <summary>The run's hook markers (which node each hook's slots point at) for nodes still in the workflow, eg {"4": [{"hook": "model", "slot": "model", "output": 0}]}.</summary>
-    public static JObject HookMarkersJson(PatchRun run, JObject workflow)
+    /// <summary>
+    /// A per-node map from a run as JSON, eg the hook markers {"4": [{"hook": "model", "slot": "model", "output": 0}]} or node names {"101": ["for dec: tiled ="]}.
+    /// Keeps only nodes still in <paramref name="workflow"/> (all nodes when it's null). Empty for a null map (no run).
+    /// </summary>
+    public static JObject NodeMapJson<TItems>(Dictionary<string, TItems> map, JObject workflow) where TItems : IEnumerable<object>
     {
         JObject result = [];
-        if (run is null)
+        if (map is null)
         {
             return result;
         }
-        foreach ((string id, List<JObject> markers) in run.HookMarkers)
+        foreach ((string id, TItems items) in map)
         {
-            if (workflow is not null && workflow.ContainsKey(id))
+            if (workflow is null || workflow.ContainsKey(id))
             {
-                result[id] = new JArray(markers.ToArray());
-            }
-        }
-        return result;
-    }
-
-    /// <summary>Maps node IDs (still in the workflow) to every name the patch gave them, with their block context, eg {"101": ["for dec: tiled ="], "8": ["for dec"]}.</summary>
-    public static JObject NodeNames(PatchRun run, JObject workflow)
-    {
-        JObject result = [];
-        foreach ((string id, List<string> labels) in run.NodeLabels)
-        {
-            if (workflow is not null && workflow.ContainsKey(id))
-            {
-                result[id] = new JArray(labels.ToArray());
+                result[id] = new JArray(items.ToArray());
             }
         }
         return result;

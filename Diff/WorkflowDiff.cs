@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using FlyPatch.Lang;
@@ -65,12 +64,6 @@ public class WorkflowDiff
 
     #region Helpers
 
-    /// <summary>True if a value is a link [id, index] to a node in the workflow.</summary>
-    public static bool IsLink(JToken value, JObject workflow)
-    {
-        return value is JArray arr && arr.Count == 2 && (arr[0].Type == JTokenType.String || arr[0].Type == JTokenType.Integer) && arr[1].Type == JTokenType.Integer && workflow.ContainsKey($"{arr[0]}");
-    }
-
     /// <summary>The class of a node.</summary>
     public static string ClassOf(JObject workflow, string id)
     {
@@ -81,22 +74,6 @@ public class WorkflowDiff
     public static JObject InputsOf(JObject workflow, string id)
     {
         return workflow[id]?["inputs"] as JObject ?? [];
-    }
-
-    /// <summary>Sort key for FlyPatch's node order: Swarm's fixed IDs (below 100), then dynamic IDs, then anything else.</summary>
-    public static (int, long, string) OrderKey(string id)
-    {
-        if (long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out long num))
-        {
-            return (num < 100 ? 0 : 1, num, id);
-        }
-        return (2, 0, id);
-    }
-
-    /// <summary>Node IDs of a workflow in node order.</summary>
-    public static List<string> Ordered(IEnumerable<string> ids)
-    {
-        return [.. ids.OrderBy(OrderKey)];
     }
 
     /// <summary>True for a plain identifier that isn't a keyword.</summary>
@@ -216,7 +193,7 @@ public class WorkflowDiff
         {
             foreach (JProperty input in InputsOf(workflow, node.Name).Properties())
             {
-                if (IsLink(input.Value, workflow))
+                if (FlyValue.IsLinkArray(input.Value, workflow))
                 {
                     string key = $"{input.Value[0]}:{input.Value[1]}";
                     if (!result.TryGetValue(key, out List<(string, string)> list))
@@ -249,8 +226,8 @@ public class WorkflowDiff
         Dictionary<string, List<(string, string)>> origConsumers = Consumers(Original);
         for (int round = 0; round < 20; round++)
         {
-            List<string> freeEdited = [.. Ordered(Edited.Properties().Select(p => p.Name).Where(id => !EditToOrig.ContainsKey(id)))];
-            List<string> freeOrig = [.. Ordered(Original.Properties().Select(p => p.Name).Where(id => !OrigToEdit.ContainsKey(id)))];
+            List<string> freeEdited = [.. PatchRun.OrderNodeIds(Edited.Properties().Select(p => p.Name).Where(id => !EditToOrig.ContainsKey(id)))];
+            List<string> freeOrig = [.. PatchRun.OrderNodeIds(Original.Properties().Select(p => p.Name).Where(id => !OrigToEdit.ContainsKey(id)))];
             List<(int Score, string Edit, string Orig)> candidates = [];
             foreach (string e in freeEdited)
             {
@@ -267,7 +244,7 @@ public class WorkflowDiff
                 }
             }
             bool any = false;
-            foreach ((int _, string e, string o) in candidates.OrderByDescending(c => c.Score).ThenBy(c => OrderKey(c.Orig)))
+            foreach ((int _, string e, string o) in candidates.OrderByDescending(c => c.Score).ThenBy(c => PatchRun.NodeOrderKey(c.Orig)).ThenBy(c => c.Orig, StringComparer.Ordinal))
             {
                 if (!EditToOrig.ContainsKey(e) && !OrigToEdit.ContainsKey(o))
                 {
@@ -281,8 +258,8 @@ public class WorkflowDiff
                 break;
             }
         }
-        NewNodes = Ordered(Edited.Properties().Select(p => p.Name).Where(id => !EditToOrig.ContainsKey(id)));
-        RemovedNodes = Ordered(Original.Properties().Select(p => p.Name).Where(id => !OrigToEdit.ContainsKey(id)));
+        NewNodes = PatchRun.OrderNodeIds(Edited.Properties().Select(p => p.Name).Where(id => !EditToOrig.ContainsKey(id)));
+        RemovedNodes = PatchRun.OrderNodeIds(Original.Properties().Select(p => p.Name).Where(id => !OrigToEdit.ContainsKey(id)));
     }
 
     /// <summary>Records a matched pair.</summary>
@@ -305,7 +282,7 @@ public class WorkflowDiff
             {
                 continue;
             }
-            if (IsLink(input.Value, Edited) && IsLink(origValue, Original))
+            if (FlyValue.IsLinkArray(input.Value, Edited) && FlyValue.IsLinkArray(origValue, Original))
             {
                 if (EditToOrig.TryGetValue($"{input.Value[0]}", out string mapped) && mapped == $"{origValue[0]}" && input.Value[1].Value<int>() == origValue[1].Value<int>())
                 {
@@ -325,7 +302,7 @@ public class WorkflowDiff
             }
             foreach ((string user, string input) in users)
             {
-                if (OrigToEdit.TryGetValue(user, out string editUser) && InputsOf(Edited, editUser)[input] is JArray link && IsLink(link, Edited) && $"{link[0]}" == e)
+                if (OrigToEdit.TryGetValue(user, out string editUser) && InputsOf(Edited, editUser)[input] is JArray link && FlyValue.IsLinkArray(link, Edited) && $"{link[0]}" == e)
                 {
                     score += 3;
                 }
@@ -352,7 +329,7 @@ public class WorkflowDiff
     public string Sel(string origId)
     {
         string className = ClassOf(Original, origId);
-        List<string> sameClass = [.. Ordered(Original.Properties().Select(p => p.Name).Where(id => ClassOf(Original, id) == className))];
+        List<string> sameClass = [.. PatchRun.OrderNodeIds(Original.Properties().Select(p => p.Name).Where(id => ClassOf(Original, id) == className))];
         string selector = ClassText(className);
         if (sameClass.Count > 1 || NewNodes.Any(id => ClassOf(Edited, id) == className))
         {
@@ -389,7 +366,7 @@ public class WorkflowDiff
     /// <summary>The script text for an edited input value: a literal, or a reference for a link.</summary>
     public string ValueText(JToken value, string spliceIn = null, string splicePrev = null)
     {
-        if (IsLink(value, Edited))
+        if (FlyValue.IsLinkArray(value, Edited))
         {
             string key = $"{value[0]}:{value[1]}";
             if (spliceIn is not null && key == spliceIn)
@@ -493,12 +470,12 @@ public class WorkflowDiff
             }
             foreach (JProperty input in InputsOf(Original, removed).Properties())
             {
-                if (!IsLink(input.Value, Original) || !OrigToEdit.TryGetValue($"{input.Value[0]}", out string feedEdit))
+                if (!FlyValue.IsLinkArray(input.Value, Original) || !OrigToEdit.TryGetValue($"{input.Value[0]}", out string feedEdit))
                 {
                     continue;
                 }
                 int feedIndex = input.Value[1].Value<int>();
-                bool all = users.All(u => InputsOf(Edited, OrigToEdit[u.Node])[u.Input] is JToken now && IsLink(now, Edited) && $"{now[0]}" == feedEdit && now[1].Value<int>() == feedIndex);
+                bool all = users.All(u => InputsOf(Edited, OrigToEdit[u.Node])[u.Input] is JToken now && FlyValue.IsLinkArray(now, Edited) && $"{now[0]}" == feedEdit && now[1].Value<int>() == feedIndex);
                 if (all)
                 {
                     bypassVia[removed] = input.Name;
@@ -555,7 +532,7 @@ public class WorkflowDiff
             {
                 foreach (JProperty input in InputsOf(Edited, id).Properties())
                 {
-                    if (IsLink(input.Value, Edited) && unitOf.TryGetValue($"{input.Value[0]}", out Unit dependency) && dependency != unit)
+                    if (FlyValue.IsLinkArray(input.Value, Edited) && unitOf.TryGetValue($"{input.Value[0]}", out Unit dependency) && dependency != unit)
                     {
                         emitUnit(dependency, visiting);
                     }
@@ -587,13 +564,13 @@ public class WorkflowDiff
                 continue;
             }
             JToken first = InputsOf(Edited, OrigToEdit[live[0].Node])[live[0].Input];
-            if (!IsLink(first, Edited) || !newIds.Contains($"{first[0]}"))
+            if (!FlyValue.IsLinkArray(first, Edited) || !newIds.Contains($"{first[0]}"))
             {
                 continue;
             }
             bool same = live.All(u => InputsOf(Edited, OrigToEdit[u.Node])[u.Input] is JToken v && JToken.DeepEquals(v, first));
             // Reroute moves every user of the old output, so it only fits if no other created node still uses it (except upstream of the new output).
-            HashSet<string> upstream = Upstream(Edited, $"{first[0]}");
+            HashSet<string> upstream = PatchRun.AncestorsOf(Edited, $"{first[0]}");
             string editSource = OrigToEdit[source];
             int sourceIndex = int.Parse(key.AfterLast(':'));
             bool otherUsers = consumersOf(editConsumers, editSource, sourceIndex).Any(u => newIds.Contains(u.Node) && !upstream.Contains(u.Node));
@@ -607,7 +584,7 @@ public class WorkflowDiff
             }
         }
         // 4. Input changes on matched nodes.
-        foreach (string orig in Ordered(OrigToEdit.Keys))
+        foreach (string orig in PatchRun.OrderNodeIds(OrigToEdit.Keys))
         {
             string edit = OrigToEdit[orig];
             JObject origInputs = InputsOf(Original, orig);
@@ -633,7 +610,7 @@ public class WorkflowDiff
                     Notes.Add($"{Sel(orig)}.{name}: this kind of value can't be written in a script, so it was left out");
                     continue;
                 }
-                string param = was is not null && !IsLink(was, Original) && now is not null && !IsLink(now, Edited) ? ParamOf(orig, name, was) : null;
+                string param = was is not null && !FlyValue.IsLinkArray(was, Original) && now is not null && !FlyValue.IsLinkArray(now, Edited) ? ParamOf(orig, name, was) : null;
                 if (param is not null)
                 {
                     ParamChanges.Add(new JObject() { ["node"] = ClassOf(Original, orig), ["input"] = name, ["param"] = param, ["from"] = Short(was), ["to"] = Short(now), ["code"] = $"{Sel(orig)}.{MemberText(name)} = {text}" });
@@ -681,8 +658,8 @@ public class WorkflowDiff
         {
             return was is null && now is null;
         }
-        bool wasLink = IsLink(was, Original);
-        bool nowLink = IsLink(now, Edited);
+        bool wasLink = FlyValue.IsLinkArray(was, Original);
+        bool nowLink = FlyValue.IsLinkArray(now, Edited);
         if (wasLink != nowLink)
         {
             return false;
@@ -711,7 +688,7 @@ public class WorkflowDiff
         {
             foreach (JProperty input in InputsOf(workflow, id).Properties())
             {
-                if (IsLink(input.Value, workflow))
+                if (FlyValue.IsLinkArray(input.Value, workflow))
                 {
                     depth = Math.Max(depth, 1 + Depth(workflow, $"{input.Value[0]}", memo, guard + 1));
                 }
@@ -719,29 +696,6 @@ public class WorkflowDiff
         }
         memo[id] = depth;
         return depth;
-    }
-
-    /// <summary>A node and every node it links from, directly or not.</summary>
-    public static HashSet<string> Upstream(JObject workflow, string id)
-    {
-        HashSet<string> result = [];
-        Stack<string> todo = new([id]);
-        while (todo.Count > 0)
-        {
-            string current = todo.Pop();
-            if (!result.Add(current))
-            {
-                continue;
-            }
-            foreach (JProperty input in InputsOf(workflow, current).Properties())
-            {
-                if (IsLink(input.Value, workflow))
-                {
-                    todo.Push($"{input.Value[0]}");
-                }
-            }
-        }
-        return result;
     }
 
     /// <summary>
@@ -755,7 +709,7 @@ public class WorkflowDiff
         int allUsers(string id) => editConsumers.Where(p => p.Key.StartsWith(id + ":")).Sum(p => p.Value.Count);
         foreach (JProperty input in InputsOf(Edited, start).Properties())
         {
-            if (!IsLink(input.Value, Edited) || !EditToOrig.TryGetValue($"{input.Value[0]}", out string sourceOrig))
+            if (!FlyValue.IsLinkArray(input.Value, Edited) || !EditToOrig.TryGetValue($"{input.Value[0]}", out string sourceOrig))
             {
                 continue;
             }
@@ -779,7 +733,7 @@ public class WorkflowDiff
                 List<(string Node, string Input)> endUsers = usersOf(end, 0);
                 bool onlyFirstOutput = allUsers(end) == endUsers.Count;
                 List<(string Node, string Input)> wereUsers = origConsumers.TryGetValue($"{sourceOrig}:{sourceIndex}", out List<(string Node, string Input)> list) ? [.. list.Where(u => OrigToEdit.ContainsKey(u.Node))] : [];
-                bool movedFromSource(string editNode, string editInput) => EditToOrig.TryGetValue(editNode, out string origNode) && InputsOf(Original, origNode)[editInput] is JArray was && IsLink(was, Original) && $"{was[0]}" == sourceOrig && was[1].Value<int>() == sourceIndex;
+                bool movedFromSource(string editNode, string editInput) => EditToOrig.TryGetValue(editNode, out string origNode) && InputsOf(Original, origNode)[editInput] is JArray was && FlyValue.IsLinkArray(was, Original) && $"{was[0]}" == sourceOrig && was[1].Value<int>() == sourceIndex;
                 if (onlyFirstOutput && endUsers.Count > 0 && endUsers.All(u => movedFromSource(u.Node, u.Input)))
                 {
                     Unit unit = new() { Nodes = chain, SpliceSource = $"{sourceOrig}:{sourceIndex}", FirstInput = input.Name };
@@ -889,7 +843,7 @@ public class WorkflowDiff
             JObject now = InputsOf(edited, edit);
             foreach (string name in was.Properties().Select(p => p.Name).Union(now.Properties().Select(p => p.Name)))
             {
-                if (!diff.SameValue(was[name], now[name]) && (was[name] is null || IsLink(was[name], result) || paramOf(orig, name, was[name]) is null))
+                if (!diff.SameValue(was[name], now[name]) && (was[name] is null || FlyValue.IsLinkArray(was[name], result) || paramOf(orig, name, was[name]) is null))
                 {
                     issues.Add($"{ClassOf(result, orig)} #{orig}.{name}: {Short(was[name])} instead of {Short(now[name])}");
                 }

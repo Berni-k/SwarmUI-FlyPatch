@@ -318,8 +318,8 @@ log "done"
         lineNodes[$"{line}"] = new JObject { ["affected"] = new JArray(affected.ToArray()), ["referenced"] = new JArray((run.LineReferenced.GetValueOrDefault(line) ?? []).Where(i => !affected.Contains(i)).ToArray()) };
     }
     preview["line_nodes"] = lineNodes;
-    preview["node_names"] = FlyPatch.FlyPatchAPI.NodeNames(run, g.Workflow);
-    preview["patched_markers"] = FlyPatch.FlyPatchAPI.HookMarkersJson(run, g.Workflow);
+    preview["node_names"] = FlyPatch.FlyPatchAPI.NodeMapJson(run.NodeLabels, g.Workflow);
+    preview["patched_markers"] = FlyPatch.FlyPatchAPI.NodeMapJson(run.HookMarkers, g.Workflow);
     JObject spans = [];
     foreach ((string key, (int endCol, HashSet<string> ids)) in run.Spans)
     {
@@ -409,7 +409,7 @@ splice after id(8):
 on raw:
     x = id(9)
 """);
-    JObject names = FlyPatch.FlyPatchAPI.NodeNames(run, g.Workflow);
+    JObject names = FlyPatch.FlyPatchAPI.NodeMapJson(run.NodeLabels, g.Workflow);
     string Labels(string id) => names[id] is JArray a ? string.Join(" | ", a.Select(t => $"{t}")) : "";
     string extraId = g.Workflow.Properties().First(p => $"{p.Value["class_type"]}" == "VAEDecode" && p.Name != "8").Name;
     List<string> tiledIds = [.. g.Workflow.Properties().Where(p => $"{p.Value["class_type"]}" == "VAEDecodeTiled").Select(p => p.Name)];
@@ -434,7 +434,7 @@ on raw:
     Check("save: extra save node is separate from #9", extra is not null && Link(In(g, extra, "images")) == "8:0", string.Join(",", saves));
     Check("save: #9 not marked as created", !run.Created.Contains("9"));
     Check("save: extra save node marked as created", extra is not null && run.Created.Contains(extra));
-    JObject saveNames = FlyPatch.FlyPatchAPI.NodeNames(run, g.Workflow);
+    JObject saveNames = FlyPatch.FlyPatchAPI.NodeMapJson(run.NodeLabels, g.Workflow);
     string saveLabel = extra is not null && saveNames[extra] is JArray sl ? string.Join("|", sl) : "";
     Check("save: label shown on the save node", saveLabel == "on final_image: save \"before\"", saveLabel);
 }
@@ -477,7 +477,7 @@ on raw:
 
 {
     (WorkflowGenerator g, PatchRun run) = Run("on model:\n    @model = new FreeU_V2 { model: @model }", HookKind.Model, HookKind.PreSample, HookKind.Raw);
-    JObject markers = FlyPatch.FlyPatchAPI.HookMarkersJson(run, g.Workflow);
+    JObject markers = FlyPatch.FlyPatchAPI.NodeMapJson(run.HookMarkers, g.Workflow);
     string M(string id) => markers[id] is JArray a ? string.Join(",", a.Select(m => $"{m["hook"]}:{m["slot"]}:{m["output"]}")) : "";
     string freeu = g.Workflow.Properties().First(p => $"{p.Value["class_type"]}" == "FreeU_V2").Name;
     Check("markers: loader has model/clip/vae at 'on model'", M("4") == "model:model:0,model:clip:1,model:vae:2", M("4"));
@@ -505,7 +505,7 @@ on raw:
     rd.RunHook(HookKind.PreDecode);
     gd.LoadingModelType = "refiner";
     rd.RunHook(HookKind.EveryModel);
-    JObject md = FlyPatch.FlyPatchAPI.HookMarkersJson(rd, gd.Workflow);
+    JObject md = FlyPatch.FlyPatchAPI.NodeMapJson(rd.HookMarkers, gd.Workflow);
     string MD(string id) => md[id] is JArray a ? string.Join(",", a.Select(m => $"{m["hook"]}:{m["slot"]}:{m["output"]}")) : "";
     Check("markers dedupe: loader only has 'on model'", MD("4") == "model:model:0,model:clip:1,model:vae:2", MD("4"));
     Check("markers dedupe: sampler latent only at post_sample", MD("10") == "post_sample:latent:0", MD("10"));

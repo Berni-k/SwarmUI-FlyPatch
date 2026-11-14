@@ -200,17 +200,10 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     /// <summary>Records a node against the current source line in one of the per-line maps.</summary>
     public void NoteLine(Dictionary<int, HashSet<string>> map, string id)
     {
-        int line = CurrentLine;
-        if (line <= 0 || id is null)
+        if (CurrentLine > 0 && id is not null)
         {
-            return;
+            AddToSet(map, CurrentLine, id);
         }
-        if (!map.TryGetValue(line, out HashSet<string> set))
-        {
-            set = [];
-            map[line] = set;
-        }
-        set.Add(id);
     }
 
     /// <summary>Records that the current line read from the node(s) a value refers to.</summary>
@@ -407,7 +400,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     }
 
     /// <summary>Adds a value to the set stored under a key, creating the set if needed.</summary>
-    public static void AddToSet(Dictionary<string, HashSet<string>> map, string key, string value)
+    public static void AddToSet<TKey>(Dictionary<TKey, HashSet<string>> map, TKey key, string value)
     {
         if (!map.TryGetValue(key, out HashSet<string> set))
         {

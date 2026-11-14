@@ -196,27 +196,26 @@ public partial class PatchRun
 
     #region Selectors
 
+    /// <summary>Sort key for node order: Swarm's fixed IDs (below 100), then dynamic IDs, then non-numeric IDs.</summary>
+    public static (int Group, long Number) NodeOrderKey(string id)
+    {
+        if (long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out long num))
+        {
+            return (num < 100 ? 0 : 1, num);
+        }
+        return (2, 0);
+    }
+
+    /// <summary>Puts node IDs in node order (<see cref="NodeOrderKey"/>, ties by ID). IDs in <paramref name="createdOrder"/> (patch-created nodes) come last, in creation order.</summary>
+    public static List<string> OrderNodeIds(IEnumerable<string> ids, Dictionary<string, int> createdOrder = null)
+    {
+        return [.. ids.OrderBy(id => createdOrder is not null && createdOrder.TryGetValue(id, out int order) ? (3, order) : NodeOrderKey(id)).ThenBy(id => id, StringComparer.Ordinal)];
+    }
+
     /// <summary>All workflow node IDs, in node order: Swarm's fixed IDs, then dynamic IDs, then patch-created nodes.</summary>
     public List<string> OrderedNodeIds()
     {
-        List<(int Group, double Key, string Id)> keyed = [];
-        foreach (JProperty prop in G.Workflow.Properties())
-        {
-            string id = prop.Name;
-            if (CreatedOrder.TryGetValue(id, out int order))
-            {
-                keyed.Add((3, order, id));
-            }
-            else if (long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out long num))
-            {
-                keyed.Add((num < 100 ? 0 : 1, num, id));
-            }
-            else
-            {
-                keyed.Add((2, 0, id));
-            }
-        }
-        return [.. keyed.OrderBy(k => k.Group).ThenBy(k => k.Key).ThenBy(k => k.Id, StringComparer.Ordinal).Select(k => k.Id)];
+        return OrderNodeIds(G.Workflow.Properties().Select(p => p.Name), CreatedOrder);
     }
 
     /// <summary>Returns true if the class matches one of the selector's class patterns.</summary>

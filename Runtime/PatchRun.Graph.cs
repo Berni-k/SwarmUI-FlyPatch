@@ -271,21 +271,21 @@ public partial class PatchRun
         return result;
     }
 
-    /// <summary>Returns the given node and every node upstream of it.</summary>
-    public HashSet<string> AncestorsOf(string id)
+    /// <summary>Returns the given node and every node of the workflow upstream of it.</summary>
+    public static HashSet<string> AncestorsOf(JObject workflow, string id)
     {
         HashSet<string> seen = [id];
         Stack<string> todo = new([id]);
         while (todo.Count > 0)
         {
             string current = todo.Pop();
-            if (G.Workflow[current] is not JObject node || node["inputs"] is not JObject inputs)
+            if (workflow[current] is not JObject node || node["inputs"] is not JObject inputs)
             {
                 continue;
             }
             foreach (JProperty prop in inputs.Properties())
             {
-                if (FlyValue.IsLinkArray(prop.Value, G.Workflow))
+                if (FlyValue.IsLinkArray(prop.Value, workflow))
                 {
                     string source = $"{prop.Value[0]}";
                     if (seen.Add(source))
@@ -301,7 +301,7 @@ public partial class PatchRun
     /// <summary>Moves every consumer of one output to another, skipping nodes upstream of the new output (which would form a cycle).</summary>
     public void Reroute(FlyValue from, FlyValue to, bool warnIfUnused)
     {
-        HashSet<string> skip = AncestorsOf(to.NodeId);
+        HashSet<string> skip = AncestorsOf(G.Workflow, to.NodeId);
         int count = 0;
         foreach (JProperty nodeProp in G.Workflow.Properties())
         {
@@ -363,16 +363,22 @@ public partial class PatchRun
         }
         foreach (string id in removing)
         {
-            if (!Created.Contains(id))
-            {
-                RemovedNodes[id] = (JObject)G.Workflow[id].DeepClone();
-            }
-            G.Workflow.Remove(id);
-            Removed[id] = CurrentLine;
-            NoteLine(LineAffected, id);
-            Touched.Remove(id);
+            DropNode(id);
         }
         G.UsedInputs = null;
+    }
+
+    /// <summary>Takes a node out of the workflow, noting the line that removed it (and, for the editor, keeping a copy of Swarm's own nodes).</summary>
+    public void DropNode(string id)
+    {
+        if (!Created.Contains(id))
+        {
+            RemovedNodes[id] = (JObject)G.Workflow[id].DeepClone();
+        }
+        G.Workflow.Remove(id);
+        Removed[id] = CurrentLine;
+        NoteLine(LineAffected, id);
+        Touched.Remove(id);
     }
 
     /// <summary>Removes a node, connecting each of its used outputs straight to a matching input's source.</summary>
@@ -421,14 +427,7 @@ public partial class PatchRun
             }
             ReplaceInTrackers(from, passPath);
         }
-        if (!Created.Contains(id))
-        {
-            RemovedNodes[id] = (JObject)G.Workflow[id].DeepClone();
-        }
-        G.Workflow.Remove(id);
-        Removed[id] = CurrentLine;
-        NoteLine(LineAffected, id);
-        Touched.Remove(id);
+        DropNode(id);
         G.UsedInputs = null;
     }
 
