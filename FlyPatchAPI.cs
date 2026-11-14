@@ -232,28 +232,22 @@ public static class FlyPatchAPI
         "\"original\": {...}, \"patched\": {...}, \"created\": [ids], \"changed\": {id: [inputs with new values]}, \"rewired\": {id: [inputs with only new connections]},\"removed\": {id: node}, \"messages\": [...], \"line_nodes\": {\"line\": {\"affected\": [ids], \"referenced\": [ids]}}, \"spans\": {\"line:col\": [endCol, [ids]]},\"patch_error\": \"...\", \"error_line\": 0, \"original_error\": \"...\"")]
     public static async Task<JObject> FlyPatchPreview(Session session, JObject rawInput)
     {
-        if (rawInput["input"] is not JObject genInput)
+        // Without a backend this isn't an error: the editor shows a 'waiting for ComfyUI' notice and asks again until a backend is running.
+        GenerateRequest request = GenerateRequest.From(session, rawInput, false, out JObject failure);
+        if (request is null)
         {
-            return new JObject() { ["error"] = "Missing 'input'." };
+            return failure;
         }
         string script = $"{rawInput["script"]}";
-        ComfyUIAPIAbstractBackend backend = ComfyUIBackendExtension.RunningComfyBackends.FirstOrDefault();
-        if (backend is null)
-        {
-            // Not an error: the editor shows a 'waiting for ComfyUI' notice and asks again until a backend is running.
-            return new JObject() { ["no_backend"] = true };
-        }
-        string format = backend.SupportedFeatures.Contains("folderbackslash") ? "\\" : "/";
-        HashSet<string> features = [.. backend.SupportedFeatures];
         JObject result = [];
-        (JObject original, string originalError, PatchRun originalRun) = GenerateWith(session, genInput, "", format, features);
+        (JObject original, string originalError, PatchRun originalRun) = request.Generate("");
         result["original"] = StripLargeStrings(original);
         result["original_markers"] = HookMarkersJson(originalRun, original);
         if (originalError is not null)
         {
             result["original_error"] = originalError;
         }
-        (JObject patched, string patchedError, PatchRun run) = GenerateWith(session, genInput, script, format, features);
+        (JObject patched, string patchedError, PatchRun run) = request.Generate(script);
         if (patchedError is not null)
         {
             result["patch_error"] = patchedError;
@@ -315,9 +309,10 @@ public static class FlyPatchAPI
         "\"format\": \"api|ui\", \"original_count\": 0, \"edited_count\": 0, \"matched_by_id\": 0, \"matched_by_structure\": 0, \"new_nodes\": [\"Class\"], \"removed_nodes\": [\"Class\"], \"statements\": [\"...\"], \"params\": [{\"node\", \"input\", \"param\", \"from\", \"to\", \"code\"}], \"notes\": [\"...\"], \"remaining\": [\"...\"], \"verify_error\": \"...\"")]
     public static async Task<JObject> FlyPatchDiffWorkflow(Session session, JObject rawInput)
     {
-        if (rawInput["input"] is not JObject genInput)
+        GenerateRequest request = GenerateRequest.From(session, rawInput, true, out JObject failure);
+        if (request is null)
         {
-            return new JObject() { ["error"] = "Missing 'input'." };
+            return failure;
         }
         JToken file = rawInput["workflow"];
         if (file is not null && file.Type == JTokenType.String)
@@ -331,11 +326,6 @@ public static class FlyPatchAPI
                 return new JObject() { ["error"] = $"That file isn't valid JSON: {ex.Message}" };
             }
         }
-        ComfyUIAPIAbstractBackend backend = ComfyUIBackendExtension.RunningComfyBackends.FirstOrDefault();
-        if (backend is null)
-        {
-            return new JObject() { ["error"] = "Diffing a workflow needs a running local ComfyUI backend." };
-        }
         ObjectInfo info = ObjectInfo.Current();
         List<string> notes = [];
         JObject edited;
@@ -348,9 +338,7 @@ public static class FlyPatchAPI
         {
             return new JObject() { ["error"] = $"Couldn't read the workflow: {ex.Message}" };
         }
-        string pathFormat = backend.SupportedFeatures.Contains("folderbackslash") ? "\\" : "/";
-        HashSet<string> features = [.. backend.SupportedFeatures];
-        (JObject original, string originalError, PatchRun originalRun) = GenerateWith(session, genInput, "", pathFormat, features);
+        (JObject original, string originalError, PatchRun originalRun) = request.Generate("");
         if (original is null)
         {
             return new JObject() { ["error"] = $"Couldn't generate Swarm's workflow to compare with: {originalError}" };
@@ -381,7 +369,7 @@ public static class FlyPatchAPI
         JObject patched = original;
         if (diff.Statements.Count > 0)
         {
-            (patched, string patchError, PatchRun _) = GenerateWith(session, genInput, Diff.WorkflowDiff.Compose(diff.Statements), pathFormat, features);
+            (patched, string patchError, PatchRun _) = request.Generate(Diff.WorkflowDiff.Compose(diff.Statements));
             if (patched is null)
             {
                 result["verify_error"] = patchError;
@@ -514,35 +502,78 @@ public static class FlyPatchAPI
         return result;
     }
 
-    /// <summary>Generates a workflow with the given script override (empty for no patch). Returns the workflow, or an error message, plus the captured run (if any).</summary>
-    public static (JObject, string, PatchRun) GenerateWith(Session session, JObject genInput, string script, string format, HashSet<string> features)
+    /// <summary>What the editor's workflow routes generate with: the request's generate input, and the first running ComfyUI backend's path format and features.</summary>
+    public class GenerateRequest
     {
-        List<PatchRun> captured = [];
-        string oldScript = FlyPatchExtension.ScriptOverride.Value;
-        List<PatchRun> oldCapture = FlyPatchExtension.Capture.Value;
-        FlyPatchExtension.ScriptOverride.Value = script;
-        FlyPatchExtension.Capture.Value = captured;
-        try
+        /// <summary>The user's session.</summary>
+        public Session Session;
+
+        /// <summary>The generate-tab input, as from getGenInput.</summary>
+        public JObject Input;
+
+        /// <summary>Model folder separator the backend expects.</summary>
+        public string Format;
+
+        /// <summary>The backend's supported features.</summary>
+        public HashSet<string> Features;
+
+        /// <summary>
+        /// Reads the request's 'input' and picks the backend. Returns null, with the response to send in <paramref name="failure"/>, when either is missing.
+        /// Without a backend that response is an error if <paramref name="errorWithoutBackend"/>, or else just "no_backend": true.
+        /// </summary>
+        public static GenerateRequest From(Session session, JObject rawInput, bool errorWithoutBackend, out JObject failure)
         {
-            T2IParamInput input = T2IAPI.RequestToParams(session, (JObject)genInput.DeepClone());
-            input.ApplySpecialLogic();
-            input.ApplyLateSpecialLogic();
-            string flow = ComfyUIAPIAbstractBackend.CreateWorkflow(input, w => w, format, features: features);
-            return (flow.ParseToJson(), null, captured.LastOrDefault());
+            failure = null;
+            if (rawInput["input"] is not JObject genInput)
+            {
+                failure = new JObject() { ["error"] = "Missing 'input'." };
+                return null;
+            }
+            ComfyUIAPIAbstractBackend backend = ComfyUIBackendExtension.RunningComfyBackends.FirstOrDefault();
+            if (backend is null)
+            {
+                failure = errorWithoutBackend ? new JObject() { ["error"] = "This needs a running local ComfyUI backend." } : new JObject() { ["no_backend"] = true };
+                return null;
+            }
+            return new GenerateRequest()
+            {
+                Session = session,
+                Input = genInput,
+                Format = backend.SupportedFeatures.Contains("folderbackslash") ? "\\" : "/",
+                Features = [.. backend.SupportedFeatures]
+            };
         }
-        catch (SwarmReadableErrorException ex)
+
+        /// <summary>Generates the workflow with the given script instead of the input's (empty for no patch). Returns the workflow, or an error message, plus the captured run (if any).</summary>
+        public (JObject, string, PatchRun) Generate(string script)
         {
-            return (null, ex.Message, captured.LastOrDefault());
-        }
-        catch (Exception ex)
-        {
-            Logs.Debug($"FlyPatch preview failed: {ex.ReadableString()}");
-            return (null, $"Workflow generation failed: {ex.Message}", captured.LastOrDefault());
-        }
-        finally
-        {
-            FlyPatchExtension.ScriptOverride.Value = oldScript;
-            FlyPatchExtension.Capture.Value = oldCapture;
+            List<PatchRun> captured = [];
+            string oldScript = FlyPatchExtension.ScriptOverride.Value;
+            List<PatchRun> oldCapture = FlyPatchExtension.Capture.Value;
+            FlyPatchExtension.ScriptOverride.Value = script;
+            FlyPatchExtension.Capture.Value = captured;
+            try
+            {
+                T2IParamInput input = T2IAPI.RequestToParams(Session, (JObject)Input.DeepClone());
+                input.ApplySpecialLogic();
+                input.ApplyLateSpecialLogic();
+                string flow = ComfyUIAPIAbstractBackend.CreateWorkflow(input, w => w, Format, features: Features);
+                return (flow.ParseToJson(), null, captured.LastOrDefault());
+            }
+            catch (SwarmReadableErrorException ex)
+            {
+                return (null, ex.Message, captured.LastOrDefault());
+            }
+            catch (Exception ex)
+            {
+                Logs.Debug($"FlyPatch preview failed: {ex.ReadableString()}");
+                return (null, $"Workflow generation failed: {ex.Message}", captured.LastOrDefault());
+            }
+            finally
+            {
+                FlyPatchExtension.ScriptOverride.Value = oldScript;
+                FlyPatchExtension.Capture.Value = oldCapture;
+            }
         }
     }
 
