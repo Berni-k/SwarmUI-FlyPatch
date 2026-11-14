@@ -65,6 +65,10 @@ The scripts a prompt ran are kept in the image's parameters too, so reusing them
 
 ![The wrench menu for a text-encode node, listing patch snippets](docs/image/Screenshot_Snippets.png)
 
+**Diff workflow:** send Swarm's workflow to ComfyUI, change it there, then import it back. FlyPatch compares the two and writes the patch, which you can use as the whole script or insert at the cursor.
+
+<img src="docs/image/Screenshot_Diff.png" alt="The Diff workflow dialog, with its three steps: send to ComfyUI, change it there, import it back" width="736">
+
 ## Saved scripts
 
 - Your scripts are saved in `Data/FlyPatch/Users/<your user>/`.
