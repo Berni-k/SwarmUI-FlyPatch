@@ -1,0 +1,4 @@
+# Keep Unix line endings on every system (eg run_tests.sh must stay LF), except Windows batch files.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary

@@ -1,4 +1,9 @@
 bin/
 obj/
+# Editor and IDE settings.
+.vs/
+.idea/
+.vscode/
+*.user
 # Written by the tests, for the editor test page.
 Tests/uitest/mock.js
