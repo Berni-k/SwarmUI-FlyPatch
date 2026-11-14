@@ -944,6 +944,17 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
         return prev;
     }
 
+    /// <summary>The end of a "node isn't installed" error: the repository a 'require node ... from' line of the script names for it, or how to install it by hand.</summary>
+    public string MissingNodeHint(string className)
+    {
+        string source = NodeSources.Find(string.Join("\n", Script.SourceLines)).FirstOrDefault(n => n.Node == className).Source;
+        if (source is not null)
+        {
+            return $". It comes from {source}; the FlyPatch editor and the FlyPatch group offer to install it";
+        }
+        return ". Install its node pack (eg with ComfyUI-Manager in the Comfy Workflow tab), or add 'from \"<repository URL>\"' to a 'require node' line for it so FlyPatch can offer to install it";
+    }
+
     /// <summary>Executes a 'require' statement.</summary>
     public void ExecRequire(RequireStmt require, Env env)
     {
@@ -959,7 +970,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                 }
                 if (!Info.HasClass(className))
                 {
-                    throw new FlyPatchException($"this patch needs the node '{className}', which is not installed on the ComfyUI backend (is a custom node pack missing?){Fuzzy.DidYouMean(Info.Suggest(className))}");
+                    throw new FlyPatchException($"this patch needs the node '{className}', which is not installed on the ComfyUI backend{Fuzzy.DidYouMean(Info.Suggest(className))}{MissingNodeHint(className)}");
                 }
                 continue;
             }

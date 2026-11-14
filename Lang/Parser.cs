@@ -382,6 +382,17 @@ public class Parser
                             Next();
                             req.Items.Add(ParseExpr());
                         }
+                        if (req.Nodes && Peek.IsIdent("from"))
+                        {
+                            Next();
+                            Token sourceTok = Next();
+                            string source = sourceTok.Type == TokenType.String ? NodeSources.CleanRepoUrl(sourceTok.Text) : null;
+                            if (source is null)
+                            {
+                                throw Error(sourceTok, "expected the node pack's repository after 'from', as an https URL in quotes, eg from \"https://github.com/owner/repo\"");
+                            }
+                            req.Source = source;
+                        }
                         ExpectStatementEnd();
                         return req;
                     }

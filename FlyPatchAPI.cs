@@ -47,6 +47,58 @@ public static class FlyPatchAPI
         API.RegisterAPICall(FlyPatchPreview, false, WorkflowPermission);
         API.RegisterAPICall(FlyPatchNodeInfo, false, WorkflowPermission);
         API.RegisterAPICall(FlyPatchDiffWorkflow, false, WorkflowPermission);
+        API.RegisterAPICall(FlyPatchMissingNodes, false, WorkflowPermission);
+        API.RegisterAPICall(FlyPatchInstallNodes, true, InstallPermission);
+    }
+
+    /// <summary>
+    /// The permission needed to install node packs named by scripts. Installing runs third-party code from any repository a script names, so this is
+    /// Swarm's 'Manage Extensions' (admins by default), not 'Install New Features' (which only covers Swarm's own list of known packs).
+    /// </summary>
+    public static PermInfo InstallPermission => Permissions.ManageExtensions;
+
+    /// <summary>The node classes a script uses that the running ComfyUI backends don't have, as [{node, source}] (source: the repository a 'require node ... from' line names, or null). Empty while no node info is available.</summary>
+    public static JArray MissingNodes(string script)
+    {
+        ObjectInfo info = ObjectInfo.Current();
+        JArray missing = [];
+        if (!info.Available)
+        {
+            return missing;
+        }
+        foreach ((string node, string source) in Lang.NodeSources.Find(script))
+        {
+            if (!info.HasClass(node))
+            {
+                missing.Add(new JObject() { ["node"] = node, ["source"] = source });
+            }
+        }
+        return missing;
+    }
+
+    [API.APIDescription("Lists the node classes a FlyPatch script uses that the running ComfyUI backends don't have, with the repository its 'require node ... from' lines name for each.",
+        "\"available\": true, \"missing\": [{\"node\": \"Class\", \"source\": \"https://github.com/owner/repo or null\"}]")]
+    public static async Task<JObject> FlyPatchMissingNodes(Session session,
+        [API.APIParameter("The script text.")] string script)
+    {
+        return new JObject() { ["available"] = ObjectInfo.Current().Available, ["missing"] = MissingNodes(script) };
+    }
+
+    [API.APIDescription("Installs the ComfyUI node pack at the given repository (as named by a script's 'require node ... from' line) with Swarm's node installer, which clones it, installs its requirements and restarts the ComfyUI backends. Needs a ComfyUI Self-Start backend.",
+        "\"success\": true")]
+    public static async Task<JObject> FlyPatchInstallNodes(Session session,
+        [API.APIParameter("The node pack's repository: an https://host/owner/repo URL.")] string url)
+    {
+        string clean = Lang.NodeSources.CleanRepoUrl(url);
+        if (clean is null)
+        {
+            return new JObject() { ["error"] = "That isn't a node pack repository URL FlyPatch can install (expected https://host/owner/repo)." };
+        }
+        string[] parts = clean.Split('/');
+        string id = "flypatch_" + Regex.Replace(clean["https://".Length..].ToLowerFast(), "[^a-z0-9]+", "_");
+        InstallableFeatures.RegisterInstallableFeature(new(parts[^1], id, clean, parts[^2]));
+        Logs.Info($"User {session.User.UserID} is installing the ComfyUI node pack {clean} for a FlyPatch script.");
+        return await ComfyUIWebAPI.ComfyInstallFeatures(session, id);
     }
 
     /// <summary>Cleans a script name into a safe relative path (no extension), or returns null if nothing is left.</summary>
@@ -310,6 +362,7 @@ public static class FlyPatchAPI
             }
             result["spans"] = spans;
         }
+        result["missing_nodes"] = MissingNodes(script);
         return result;
     }
 

@@ -357,6 +357,9 @@ public class RequireStmt : Stmt
 
     /// <summary>The required items.</summary>
     public List<Expr> Items = [];
+
+    /// <summary>For 'require node ... from "url"': the git repository of the node pack that provides the nodes (a cleaned https URL), or null.</summary>
+    public string Source;
 }
 
 /// <summary>'param name = default [between min and max | in [choices]]': a script setting, shown as a control under the FlyPatch Script parameter. Top level only.</summary>

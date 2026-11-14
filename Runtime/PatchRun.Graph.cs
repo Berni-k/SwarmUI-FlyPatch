@@ -83,7 +83,7 @@ public partial class PatchRun
         NodeDef def = Info.Get(className);
         if (def is null && Info.Available)
         {
-            throw new FlyPatchException($"node class '{className}' is not installed on the ComfyUI backend (is a custom node pack missing?){Fuzzy.DidYouMean(Info.Suggest(className))}");
+            throw new FlyPatchException($"node class '{className}' is not installed on the ComfyUI backend{Fuzzy.DidYouMean(Info.Suggest(className))}{MissingNodeHint(className)}");
         }
         JObject inputs = [];
         foreach (FieldAssign field in lit.Fields)

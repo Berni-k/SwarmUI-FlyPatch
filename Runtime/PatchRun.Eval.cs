@@ -351,7 +351,7 @@ public partial class PatchRun
         {
             if (sel.NodeId is null && sel.Classes.Count == 1 && !sel.Classes[0].Contains('*') && !sel.Classes[0].Contains('?') && Info.Available && !Info.HasClass(sel.Classes[0]))
             {
-                throw new FlyPatchException($"node class '{sel.Classes[0]}' is not installed on the ComfyUI backend{Fuzzy.DidYouMean(Info.Suggest(sel.Classes[0]))}");
+                throw new FlyPatchException($"node class '{sel.Classes[0]}' is not installed on the ComfyUI backend{Fuzzy.DidYouMean(Info.Suggest(sel.Classes[0]))}{MissingNodeHint(sel.Classes[0])}");
             }
             throw new FlyPatchException($"'{sel.Describe()}' matched no nodes at this point (on {HookInfo.Name(CurrentHook ?? HookKind.Raw)}); add '?' to make it optional");
         }
