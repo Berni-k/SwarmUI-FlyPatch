@@ -373,7 +373,7 @@ log "done"
     Check("nesting: deep parentheses rejected", ParseFails("x = " + new string('(', 5000) + "1" + new string(')', 5000)));
     Check("nesting: deep 'not' chain rejected", ParseFails("x = " + string.Concat(Enumerable.Repeat("not ", 5000)) + "true"));
     Check("nesting: deep unary minus rejected", ParseFails("x = " + string.Concat(Enumerable.Repeat("- ", 5000)) + "1"));
-    Check("nesting: normal nesting allowed", !ParseFails("x = ((1 + 2) * [3, [4, (5)]][0])"));
+    Check("nesting: normal nesting allowed", !ParseFails("x = ((1 + 2) * max(3, (4 - (5))))\ny = [1, [2, [3]]]\nif x > 1:\n    if y:\n        log -(-x)"));
     bool FolderFails(string folder)
     {
         try
