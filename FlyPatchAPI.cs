@@ -18,8 +18,11 @@ public static class FlyPatchAPI
     /// <summary>File extension for saved patch scripts.</summary>
     public const string FileExtension = ".flyp";
 
-    /// <summary>Folder that holds saved patch scripts.</summary>
+    /// <summary>Folder that holds the shared patch scripts: every user can read them, but nobody saves there from the editor (put files there by hand).</summary>
     public static string PatchDir => Utilities.CombinePathWithAbsolute(Program.DataDir, "FlyPatch");
+
+    /// <summary>Subfolder of <see cref="PatchDir"/> with one folder of saved scripts per user. It is never listed or read as shared scripts.</summary>
+    public const string UsersFolder = "Users";
 
     /// <summary>The permission needed to use the FlyPatch editor (the same one as for using patches).</summary>
     public static PermInfo Permission => ComfyUIBackendExtension.PermDynamicCustomWorkflows;
@@ -75,71 +78,117 @@ public static class FlyPatchAPI
         return string.IsNullOrWhiteSpace(name) ? null : name;
     }
 
-    /// <summary>Full file path for a cleaned script name.</summary>
-    public static string PathFor(string cleanName)
+    /// <summary>Folder that holds the given user's own saved scripts (where saving always goes).</summary>
+    public static string UserDir(Session session)
     {
+        string userFolder = Utilities.StrictFilenameClean(session.User.UserID).Replace('/', '_');
+        return Path.Combine(PatchDir, UsersFolder, string.IsNullOrWhiteSpace(userFolder) ? "_" : userFolder);
+    }
+
+    /// <summary>File path of a cleaned script name in the user's own folder (whether or not it exists).</summary>
+    public static string UserPathFor(Session session, string cleanName)
+    {
+        return Path.Combine(UserDir(session), cleanName + FileExtension);
+    }
+
+    /// <summary>File path of a cleaned script name among the shared scripts, or null for names inside the per-user area (other users' scripts).</summary>
+    public static string SharedPathFor(string cleanName)
+    {
+        if (cleanName.Split('/')[0].Equals(UsersFolder, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
         return Path.Combine(PatchDir, cleanName + FileExtension);
     }
 
-    [API.APIDescription("Lists the saved FlyPatch scripts.", "\"scripts\": [\"name\", \"folder/name\"]")]
-    public static async Task<JObject> FlyPatchListScripts(Session session)
+    /// <summary>The file of a saved script the user can read: their own if there is one, otherwise the shared one, or null if neither exists.</summary>
+    public static string FindScript(Session session, string cleanName)
     {
-        JArray scripts = [];
-        if (Directory.Exists(PatchDir))
+        string own = UserPathFor(session, cleanName);
+        if (File.Exists(own))
         {
-            foreach (string file in Directory.EnumerateFiles(PatchDir, "*" + FileExtension, SearchOption.AllDirectories).Order())
-            {
-                string relative = Path.GetRelativePath(PatchDir, file).Replace('\\', '/');
-                scripts.Add(relative[..^FileExtension.Length]);
-            }
+            return own;
         }
-        return new JObject() { ["scripts"] = scripts };
+        string shared = SharedPathFor(cleanName);
+        return shared is not null && File.Exists(shared) ? shared : null;
     }
 
-    [API.APIDescription("Loads a saved FlyPatch script.", "\"name\": \"name\", \"script\": \"...\"")]
+    /// <summary>Adds the names of the scripts saved under a folder (relative, with '/' and no extension), skipping the per-user area when listing the shared folder.</summary>
+    public static void AddScriptNames(string dir, HashSet<string> names, bool isShared)
+    {
+        if (!Directory.Exists(dir))
+        {
+            return;
+        }
+        foreach (string file in Directory.EnumerateFiles(dir, "*" + FileExtension, SearchOption.AllDirectories))
+        {
+            string name = Path.GetRelativePath(dir, file).Replace('\\', '/')[..^FileExtension.Length];
+            if (!isShared || SharedPathFor(name) is not null)
+            {
+                names.Add(name);
+            }
+        }
+    }
+
+    [API.APIDescription("Lists the saved FlyPatch scripts the user can load: their own and the shared ones.", "\"scripts\": [\"name\", \"folder/name\"]")]
+    public static async Task<JObject> FlyPatchListScripts(Session session)
+    {
+        HashSet<string> names = [];
+        AddScriptNames(UserDir(session), names, false);
+        AddScriptNames(PatchDir, names, true);
+        return new JObject() { ["scripts"] = new JArray(names.Order().ToArray()) };
+    }
+
+    [API.APIDescription("Loads a saved FlyPatch script: the user's own one of that name, or else the shared one.", "\"name\": \"name\", \"script\": \"...\"")]
     public static async Task<JObject> FlyPatchLoadScript(Session session,
         [API.APIParameter("The script name, as given by FlyPatchListScripts.")] string name)
     {
         string clean = CleanName(name);
-        if (clean is null || !File.Exists(PathFor(clean)))
+        string path = clean is null ? null : FindScript(session, clean);
+        if (path is null)
         {
             return new JObject() { ["error"] = $"No saved FlyPatch script named '{name}'." };
         }
-        return new JObject() { ["name"] = clean, ["script"] = await File.ReadAllTextAsync(PathFor(clean)) };
+        return new JObject() { ["name"] = clean, ["script"] = await File.ReadAllTextAsync(path) };
     }
 
-    [API.APIDescription("Saves a FlyPatch script to disk.", "\"success\": true, \"name\": \"name\"")]
+    [API.APIDescription("Saves a FlyPatch script into the user's own scripts (saving under a shared script's name makes the user's own copy, which is loaded instead from then on).", "\"success\": true, \"name\": \"name\"")]
     public static async Task<JObject> FlyPatchSaveScript(Session session,
         [API.APIParameter("The script name. Use '/' for subfolders.")] string name,
         [API.APIParameter("The script text.")] string script,
-        [API.APIParameter("If false, fail when a script with that name already exists.")] bool overwrite = true)
+        [API.APIParameter("If false, fail when a script with that name already exists (the user's own or a shared one).")] bool overwrite = true)
     {
         string clean = CleanName(name);
         if (clean is null)
         {
             return new JObject() { ["error"] = "Please give the script a name." };
         }
-        string path = PathFor(clean);
-        if (!overwrite && File.Exists(path))
+        if (!overwrite && FindScript(session, clean) is not null)
         {
             return new JObject() { ["error"] = $"A script named '{clean}' already exists." };
         }
+        string path = UserPathFor(session, clean);
         Directory.CreateDirectory(Path.GetDirectoryName(path));
         await File.WriteAllTextAsync(path, script ?? "");
         Logs.Info($"User {session.User.UserID} saved FlyPatch script '{clean}'.");
         return new JObject() { ["success"] = true, ["name"] = clean };
     }
 
-    [API.APIDescription("Deletes a saved FlyPatch script.", "\"success\": true")]
+    [API.APIDescription("Deletes one of the user's own saved FlyPatch scripts (shared scripts can't be deleted here).", "\"success\": true")]
     public static async Task<JObject> FlyPatchDeleteScript(Session session,
         [API.APIParameter("The script name.")] string name)
     {
         string clean = CleanName(name);
-        if (clean is null || !File.Exists(PathFor(clean)))
+        string path = clean is null ? null : UserPathFor(session, clean);
+        if (path is null || !File.Exists(path))
         {
+            if (clean is not null && FindScript(session, clean) is not null)
+            {
+                return new JObject() { ["error"] = $"'{clean}' is a shared script; only scripts you saved yourself can be deleted here." };
+            }
             return new JObject() { ["error"] = $"No saved FlyPatch script named '{name}'." };
         }
-        File.Delete(PathFor(clean));
+        File.Delete(path);
         Logs.Info($"User {session.User.UserID} deleted FlyPatch script '{clean}'.");
         return new JObject() { ["success"] = true };
     }
