@@ -254,7 +254,7 @@ class FlyPatchDiffDialog {
         else if (data.remaining && data.remaining.length == 0) {
             // All good: keep it short (only problems need explaining). Nothing to say when there's nothing to patch.
             if (data.statements.length > 0) {
-                html += `<div class="flypatch-diff-verify fp-ok">✓ The patch works.</div>`;
+                html += `<div class="flypatch-diff-verify fp-ok">✓ Patch verified.</div>`;
             }
         }
         else if (data.remaining) {
