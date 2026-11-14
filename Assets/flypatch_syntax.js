@@ -247,9 +247,89 @@ class FlyPatchSyntax {
         }
         return html;
     }
+
+    /** True if the text can be written bare in a script (as a class, input or output name); otherwise it needs quotes. */
+    isPlainName(text) {
+        return /^[A-Za-z_]\w*$/.test(text);
+    }
+
+    /** A class, input or output name as written in a script: bare when it's a plain name, otherwise as a quoted string. */
+    nameText(name) {
+        return this.isPlainName(name) ? name : JSON.stringify(`${name}`);
+    }
 }
 
 flyPatchSyntax = new FlyPatchSyntax();
+
+/** Shared behavior of the editor's small popups (snippet menu, node picker, autocomplete): showing and hiding, placement, and list keys. */
+class FlyPatchPopup {
+    /**
+     * @param elem The popup element. It starts hidden.
+     * @param host Element to put it in (inside the editor's modal, so Bootstrap's focus trap doesn't fight it).
+     */
+    constructor(elem, host) {
+        /** The popup element. */
+        this.elem = elem;
+        this.elem.style.display = 'none';
+        host.appendChild(elem);
+        /** Index of the highlighted item, for popups that show a list. */
+        this.selected = 0;
+        // Escape closes it, before anything else (eg the editor) sees the key.
+        document.addEventListener('keydown', e => {
+            if (e.key == 'Escape' && this.isOpen()) {
+                e.preventDefault();
+                e.stopPropagation();
+                this.close();
+            }
+        }, true);
+    }
+
+    /** True if showing. */
+    isOpen() {
+        return this.elem.style.display != 'none';
+    }
+
+    /** Hides the popup. */
+    close() {
+        this.elem.style.display = 'none';
+    }
+
+    /** Makes a mouse press anywhere outside the popup close it, except on elements matching keepSelector (eg the button that opens it). */
+    closeOnOutsideClick(keepSelector) {
+        document.addEventListener('mousedown', e => {
+            if (this.isOpen() && !this.elem.contains(e.target) && !e.target.closest(keepSelector)) {
+                this.close();
+            }
+        });
+    }
+
+    /** For ArrowUp/ArrowDown: moves the highlight through a list of the given length (wrapping around) and returns true. Returns false for other keys. */
+    moveSelection(e, count) {
+        if (e.key != 'ArrowDown' && e.key != 'ArrowUp') {
+            return false;
+        }
+        e.preventDefault();
+        if (count > 0) {
+            this.selected = (this.selected + (e.key == 'ArrowDown' ? 1 : count - 1)) % count;
+        }
+        return true;
+    }
+
+    /** Places a fixed-position popup below (or above, if there's no room) an anchor element, kept inside the window. */
+    static placeNear(elem, anchor, preferAbove = false) {
+        let rect = anchor.getBoundingClientRect();
+        let width = elem.offsetWidth;
+        let height = elem.offsetHeight;
+        let left = Math.min(rect.right - width, window.innerWidth - width - 8);
+        left = Math.max(8, left);
+        let below = rect.bottom + 4;
+        let above = rect.top - height - 4;
+        let top = preferAbove ? (above >= 8 ? above : below) : (below + height <= window.innerHeight - 8 ? below : above);
+        top = Math.max(8, Math.min(top, window.innerHeight - height - 8));
+        elem.style.left = `${left}px`;
+        elem.style.top = `${top}px`;
+    }
+}
 
 /** Puts a syntax-highlighted layer behind a textarea (the textarea's own text is made transparent, its caret and selection stay usable). */
 class FlyPatchHighlightBox {

@@ -1,5 +1,5 @@
 /** Context-aware autocomplete popup for the FlyPatch editor textarea. */
-class FlyPatchAutocomplete {
+class FlyPatchAutocomplete extends FlyPatchPopup {
     /**
      * @param textarea The editor textarea (expected to be monospace with wrap="off").
      * @param host Positioned element the popup is placed in (the textarea's highlight wrapper).
@@ -7,6 +7,7 @@ class FlyPatchAutocomplete {
      * @param getWorkflowClasses Function returning {class: node count} for the workflow being previewed, or null if there's none yet.
      */
     constructor(textarea, host, getClasses, getWorkflowClasses = () => null) {
+        super(createDiv(null, 'flypatch-ac-popup'), host);
         /** The editor textarea. */
         this.textarea = textarea;
         /** Element that holds the popup. */
@@ -15,20 +16,14 @@ class FlyPatchAutocomplete {
         this.getClasses = getClasses;
         /** Returns the classes in the previewed workflow with their node counts, or null. */
         this.getWorkflowClasses = getWorkflowClasses;
-        /** The popup element. */
-        this.popup = createDiv(null, 'flypatch-ac-popup');
-        this.popup.style.display = 'none';
         /** The scrolling suggestion list. */
         this.list = createDiv(null, 'flypatch-ac-list');
         /** The description of the highlighted suggestion. */
         this.docElem = createDiv(null, 'flypatch-ac-doc');
-        this.popup.appendChild(this.list);
-        this.popup.appendChild(this.docElem);
-        host.appendChild(this.popup);
+        this.elem.appendChild(this.list);
+        this.elem.appendChild(this.docElem);
         /** Current suggestions: {label, detail, insert, doc}, where doc is optional text or a function returning text. */
         this.items = [];
-        /** Index of the highlighted suggestion. */
-        this.selected = 0;
         /** Start of the text range a suggestion replaces. */
         this.replaceStart = 0;
         /** Max suggestions shown. */
@@ -38,7 +33,7 @@ class FlyPatchAutocomplete {
         textarea.addEventListener('blur', () => setTimeout(() => this.close(), 150));
         textarea.addEventListener('click', () => this.close());
         textarea.addEventListener('scroll', () => this.close());
-        this.popup.addEventListener('mousedown', e => {
+        this.elem.addEventListener('mousedown', e => {
             let item = e.target.closest('.flypatch-ac-item');
             if (item) {
                 e.preventDefault();
@@ -48,18 +43,13 @@ class FlyPatchAutocomplete {
         });
     }
 
-    /** Returns true if the popup is showing. */
-    isOpen() {
-        return this.popup.style.display != 'none';
-    }
-
-    /** Hides the popup. */
+    /** Hides the popup and forgets its suggestions. */
     close() {
-        this.popup.style.display = 'none';
+        super.close();
         this.items = [];
     }
 
-    /** Handles navigation keys while open, and ctrl+space to open. */
+    /** Handles navigation keys while open, and ctrl+space to open (Escape is handled by FlyPatchPopup). */
     onKeyDown(e) {
         if (e.key == ' ' && e.ctrlKey) {
             e.preventDefault();
@@ -69,20 +59,12 @@ class FlyPatchAutocomplete {
         if (!this.isOpen()) {
             return;
         }
-        if (e.key == 'ArrowDown' || e.key == 'ArrowUp') {
-            e.preventDefault();
-            let count = this.items.length;
-            this.selected = (this.selected + (e.key == 'ArrowDown' ? 1 : count - 1)) % count;
+        if (this.moveSelection(e, this.items.length)) {
             this.render();
         }
         else if (e.key == 'Enter' || e.key == 'Tab') {
             e.preventDefault();
             this.accept();
-        }
-        else if (e.key == 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
-            this.close();
         }
     }
 
@@ -140,7 +122,7 @@ class FlyPatchAutocomplete {
             html += `<div class="flypatch-ac-item${i == this.selected ? ' flypatch-ac-selected' : ''}" data-index="${i}"><span class="flypatch-ac-label">${escapeHtmlNoBr(item.label)}</span><span class="flypatch-ac-detail">${escapeHtmlNoBr(item.detail || '')}</span></div>`;
         }
         this.list.innerHTML = html;
-        this.popup.style.display = 'block';
+        this.elem.style.display = 'block';
         let selectedElem = this.list.querySelector('.flypatch-ac-selected');
         if (selectedElem) {
             selectedElem.scrollIntoView({ block: 'nearest' });
@@ -169,8 +151,8 @@ class FlyPatchAutocomplete {
         let x = ta.offsetLeft + parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth) + col * this.charWidth - ta.scrollLeft;
         let y = ta.offsetTop + parseFloat(style.paddingTop) + parseFloat(style.borderTopWidth) + lines.length * lineHeight - ta.scrollTop;
         let maxX = this.host.clientWidth - 320;
-        this.popup.style.left = `${Math.max(0, Math.min(x, maxX))}px`;
-        this.popup.style.top = `${y + 2}px`;
+        this.elem.style.left = `${Math.max(0, Math.min(x, maxX))}px`;
+        this.elem.style.top = `${y + 2}px`;
     }
 
     /** Scans for node-literal braces around the end of the given text. Returns {className, inner} for the innermost unclosed '{', or null. */
@@ -321,11 +303,6 @@ class FlyPatchAutocomplete {
         return text;
     }
 
-    /** Quotes a class name if it isn't a plain identifier. */
-    classInsertText(name) {
-        return /^[A-Za-z_]\w*$/.test(name) ? name : `"${name}"`;
-    }
-
     /** Works out what to suggest at the given caret position. Returns {start, items} or null. */
     computeSuggestions(text, pos, manual) {
         let classes = this.getClasses() || {};
@@ -376,7 +353,7 @@ class FlyPatchAutocomplete {
         match = before.match(/\bnew[ \t]+(?:"([^"\n]*)|([A-Za-z_]\w*)?)$/);
         if (match) {
             let typed = match[1] != null ? match[1] : (match[2] || '');
-            let items = Object.keys(classes).map(name => ({ label: name, detail: classes[name].c || 'node', insert: `${this.classInsertText(name)} { `, doc: () => this.classDoc(name) }));
+            let items = Object.keys(classes).map(name => ({ label: name, detail: classes[name].c || 'node', insert: `${flyPatchSyntax.nameText(name)} { `, doc: () => this.classDoc(name) }));
             return { start: pos - typed.length - (match[1] != null ? 1 : 0), items: this.rank(items, typed).slice(0, this.maxItems) };
         }
         let wordMatch = before.match(/[A-Za-z_]\w*$/);
@@ -424,7 +401,7 @@ class FlyPatchAutocomplete {
         let inWorkflow = this.getWorkflowClasses();
         for (let name of Object.keys(inWorkflow || classes)) {
             let detail = inWorkflow ? `${inWorkflow[name]} in the workflow` : ((classes[name] && classes[name].c) || 'node');
-            items.push({ label: name, detail: detail, insert: this.classInsertText(name), doc: () => this.classDoc(name) });
+            items.push({ label: name, detail: detail, insert: flyPatchSyntax.nameText(name), doc: () => this.classDoc(name) });
         }
         return { start: pos - word.length, items: this.rank(items, word).slice(0, this.maxItems) };
     }

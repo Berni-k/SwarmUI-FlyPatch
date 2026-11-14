@@ -282,7 +282,6 @@ class FlyPatchWorkflowView {
         let node = graph.workflow[id];
         let inputs = node.inputs || {};
         let base = this.nodeReference(id);
-        let member = name => /^[A-Za-z_]\w*$/.test(name) ? name : `"${name}"`;
         let html = '<div class="flypatch-wf-body">';
         let names = Object.keys(inputs);
         if (names.length > 0) {
@@ -299,7 +298,7 @@ class FlyPatchWorkflowView {
                 valueHtml = `<span class="flypatch-wf-value">${escapeHtmlNoBr(this.formatValue(value, 0))}</span>`;
             }
             let rowState = changedInputs.has(name) ? ' fp-input-changed' : (rewiredInputs.has(name) ? ' fp-input-rewired' : '');
-            html += `<div class="flypatch-wf-row${rowState}" data-input="${escapeHtmlNoBr(name)}">${this.copyHtml(`${base}.${member(name)}`)}<span class="flypatch-wf-name">${escapeHtmlNoBr(name)}</span><span class="flypatch-wf-val">${valueHtml}</span>${this.wrenchHtml('input', `data-name="${escapeHtmlNoBr(name)}"`)}</div>`;
+            html += `<div class="flypatch-wf-row${rowState}" data-input="${escapeHtmlNoBr(name)}">${this.copyHtml(`${base}.${flyPatchSyntax.nameText(name)}`)}<span class="flypatch-wf-name">${escapeHtmlNoBr(name)}</span><span class="flypatch-wf-val">${valueHtml}</span>${this.wrenchHtml('input', `data-name="${escapeHtmlNoBr(name)}"`)}</div>`;
         }
         for (let [set, rowClass, text] of [[changedInputs, 'fp-input-changed', 'removed'], [rewiredInputs, 'fp-input-rewired', 'disconnected']]) {
             for (let name of set) {
@@ -373,11 +372,6 @@ class FlyPatchWorkflowView {
         return (markers && markers[id]) || [];
     }
 
-    /** A FlyPatch class name, quoted if it isn't a plain identifier. */
-    classText(className) {
-        return /^[A-Za-z_]\w*$/.test(className) ? className : `"${className}"`;
-    }
-
     /**
      * A FlyPatch selector that finds the given node by class and position (which survives Swarm's dynamic node IDs).
      * Like the language, positions count Swarm's nodes in node order (fixed IDs, then dynamic IDs), including ones the patch removed (they keep their place)
@@ -396,7 +390,7 @@ class FlyPatchWorkflowView {
             candidates = candidates.concat(removed);
         }
         candidates.sort((a, b) => this.compareIds(a, b));
-        let selector = this.classText(className) + (isNew ? '(new)' : '');
+        let selector = flyPatchSyntax.nameText(className) + (isNew ? '(new)' : '');
         if (candidates.length > 1 || (!isNew && sameClass.length > candidates.length - removed.length)) {
             let position = candidates.indexOf(id);
             selector += position == 0 ? '[first]' : (position == candidates.length - 1 ? '[last]' : `[${position}]`);
@@ -409,7 +403,7 @@ class FlyPatchWorkflowView {
         let classes = this.getClasses() || {};
         let info = classes[this.graph.workflow[id].class_type];
         let name = info && info.o[index] ? info.o[index][0] : null;
-        return name && /^[A-Za-z_]\w*$/.test(name) ? name : `${index}`;
+        return name && flyPatchSyntax.isPlainName(name) ? name : `${index}`;
     }
 
     /** The Comfy type of a node's output, or null if unknown. */

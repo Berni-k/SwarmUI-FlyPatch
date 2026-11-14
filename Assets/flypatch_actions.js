@@ -34,11 +34,6 @@ class FlyPatchSnippets {
         return JSON.stringify(value);
     }
 
-    /** An input name as written after '.', quoted if it isn't a plain identifier. */
-    member(name) {
-        return /^[A-Za-z_]\w*$/.test(name) ? name : `"${name}"`;
-    }
-
     /** A variable name based on some text (snake_case, eg CLIPTextEncode becomes clip_text_encode), made unique against the script's existing names. */
     uniqueName(base) {
         let spaced = `${base}`.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2');
@@ -149,7 +144,7 @@ class FlyPatchSnippets {
         let items = this.hookActions(id);
         items.push({ label: 'Give it a name (to use it later)', code: `${this.uniqueName(node.class_type)} = ${sel}` });
         if (widgets.length > 0) {
-            items.push({ label: 'Set its values', code: this.setBlock(sel, widgets.map(n => `${this.member(n)}: ${this.literal(inputs[n])}`)), kind: 'change' });
+            items.push({ label: 'Set its values', code: this.setBlock(sel, widgets.map(n => `${flyPatchSyntax.nameText(n)}: ${this.literal(inputs[n])}`)), kind: 'change' });
         }
         if (view.outputType(id, 0) != null || (view.graph.consumers[id] || []).length > 0) {
             items.push({ label: 'Insert a node after it (first output)', code: `splice after ${sel}:\n${this.spliceBody(view.outputType(id, 0))}`, kind: 'add' });
@@ -166,7 +161,7 @@ class FlyPatchSnippets {
         let workflow = view.graph.workflow;
         let node = workflow[id];
         let sel = view.selectorFor(id);
-        let target = `${sel}.${this.member(input)}`;
+        let target = `${sel}.${flyPatchSyntax.nameText(input)}`;
         let value = (node.inputs || {})[input];
         let items = [];
         if (view.isLink(value, workflow)) {
@@ -210,7 +205,7 @@ class FlyPatchSnippets {
     newNodeSnippet(className) {
         let info = this.classes[className];
         let name = this.uniqueName(className);
-        let classText = this.view.classText(className);
+        let classText = flyPatchSyntax.nameText(className);
         if (!info) {
             return `${name} = new ${classText} { }`;
         }
@@ -224,10 +219,10 @@ class FlyPatchSnippets {
             let isWidget = ['INT', 'FLOAT', 'STRING', 'BOOLEAN', 'COMBO'].includes(input[1]);
             if (isWidget) {
                 let value = input.length > 4 ? input[4] : (input[3] ? input[3][0] : null);
-                lines.push(`\t${this.member(input[0])}: ${this.literal(value)},`);
+                lines.push(`\t${flyPatchSyntax.nameText(input[0])}: ${this.literal(value)},`);
             }
             else {
-                lines.push(`\t${this.member(input[0])}: null,  # connect: ${input[1]}`);
+                lines.push(`\t${flyPatchSyntax.nameText(input[0])}: null,  # connect: ${input[1]}`);
             }
         }
         // Optional inputs are listed in a comment at the end of the first line, so every line of the snippet is code.
@@ -240,15 +235,12 @@ class FlyPatchSnippets {
 }
 
 /** A small floating menu of snippet actions, each showing a highlighted preview of the code it inserts. */
-class FlyPatchMenu {
+class FlyPatchMenu extends FlyPatchPopup {
     /**
-     * @param host Element to put the menu in (inside the modal, so Bootstrap's focus trap doesn't fight it).
+     * @param host Element to put the menu in.
      */
     constructor(host) {
-        /** The menu element. */
-        this.elem = createDiv(null, 'flypatch-menu');
-        this.elem.style.display = 'none';
-        host.appendChild(this.elem);
+        super(createDiv(null, 'flypatch-menu'), host);
         /** Called with the chosen item's code. */
         this.onPick = null;
         /** Current items. */
@@ -261,27 +253,7 @@ class FlyPatchMenu {
                 this.onPick(code);
             }
         });
-        document.addEventListener('mousedown', e => {
-            if (this.isOpen() && !this.elem.contains(e.target) && !e.target.closest('.flypatch-wf-wrench')) {
-                this.close();
-            }
-        });
-        document.addEventListener('keydown', e => {
-            if (e.key == 'Escape' && this.isOpen()) {
-                e.stopPropagation();
-                this.close();
-            }
-        }, true);
-    }
-
-    /** True if showing. */
-    isOpen() {
-        return this.elem.style.display != 'none';
-    }
-
-    /** Hides the menu. */
-    close() {
-        this.elem.style.display = 'none';
+        this.closeOnOutsideClick('.flypatch-wf-wrench');
     }
 
     /**
@@ -304,46 +276,26 @@ class FlyPatchMenu {
         }
         this.elem.innerHTML = html;
         this.elem.style.display = 'block';
-        FlyPatchMenu.placeNear(this.elem, anchor);
-    }
-
-    /** Places a fixed-position popup below (or above, if there's no room) an anchor element, kept inside the window. */
-    static placeNear(elem, anchor, preferAbove = false) {
-        let rect = anchor.getBoundingClientRect();
-        let width = elem.offsetWidth;
-        let height = elem.offsetHeight;
-        let left = Math.min(rect.right - width, window.innerWidth - width - 8);
-        left = Math.max(8, left);
-        let below = rect.bottom + 4;
-        let above = rect.top - height - 4;
-        let top = preferAbove ? (above >= 8 ? above : below) : (below + height <= window.innerHeight - 8 ? below : above);
-        top = Math.max(8, Math.min(top, window.innerHeight - height - 8));
-        elem.style.left = `${left}px`;
-        elem.style.top = `${top}px`;
+        FlyPatchPopup.placeNear(this.elem, anchor);
     }
 }
 
 /** A searchable node class picker: type to filter, arrows + enter (or click) to insert a new-node snippet. Shows a preview of the snippet for the highlighted node. */
-class FlyPatchNodePicker {
+class FlyPatchNodePicker extends FlyPatchPopup {
     /**
      * @param host Element to put the picker in.
      * @param snippets The FlyPatchSnippets builder.
      */
     constructor(host, snippets) {
+        super(createDiv(null, 'flypatch-picker'), host);
         /** Snippet builder. */
         this.snippets = snippets;
-        /** The picker element. */
-        this.elem = createDiv(null, 'flypatch-picker');
-        this.elem.style.display = 'none';
         this.elem.innerHTML = `<input type="text" class="auto-input-text flypatch-picker-search" placeholder="Search nodes by name or category..." autocomplete="off"><div class="flypatch-picker-body"><div class="flypatch-picker-results"></div><pre class="flypatch-picker-preview"></pre></div>`;
-        host.appendChild(this.elem);
         this.search = this.elem.querySelector('.flypatch-picker-search');
         this.resultsElem = this.elem.querySelector('.flypatch-picker-results');
         this.preview = this.elem.querySelector('.flypatch-picker-preview');
         /** Current matching class names. */
         this.results = [];
-        /** Highlighted index. */
-        this.selected = 0;
         /** Called with the chosen snippet. */
         this.onPick = null;
         /** Max results listed. */
@@ -364,21 +316,7 @@ class FlyPatchNodePicker {
                 this.pick();
             }
         });
-        document.addEventListener('mousedown', e => {
-            if (this.isOpen() && !this.elem.contains(e.target) && !e.target.closest('.flypatch-add-node-button')) {
-                this.close();
-            }
-        });
-    }
-
-    /** True if showing. */
-    isOpen() {
-        return this.elem.style.display != 'none';
-    }
-
-    /** Hides the picker. */
-    close() {
-        this.elem.style.display = 'none';
+        this.closeOnOutsideClick('.flypatch-add-node-button');
     }
 
     /** Opens the picker next to an anchor element. */
@@ -387,7 +325,7 @@ class FlyPatchNodePicker {
         this.elem.style.display = 'block';
         this.search.value = '';
         this.update();
-        FlyPatchMenu.placeNear(this.elem, anchor, true);
+        FlyPatchPopup.placeNear(this.elem, anchor, true);
         this.search.focus();
     }
 
@@ -437,24 +375,14 @@ class FlyPatchNodePicker {
         this.preview.innerHTML = name ? flyPatchSyntax.toHtml(this.snippets.newNodeSnippet(name)) : '';
     }
 
-    /** Keyboard navigation in the search box. */
+    /** Keyboard navigation in the search box (Escape is handled by FlyPatchPopup). */
     onKey(e) {
-        if (e.key == 'ArrowDown' || e.key == 'ArrowUp') {
-            e.preventDefault();
-            let count = this.results.length;
-            if (count > 0) {
-                this.selected = (this.selected + (e.key == 'ArrowDown' ? 1 : count - 1)) % count;
-                this.renderSelection();
-            }
+        if (this.moveSelection(e, this.results.length)) {
+            this.renderSelection();
         }
         else if (e.key == 'Enter') {
             e.preventDefault();
             this.pick();
-        }
-        else if (e.key == 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
-            this.close();
         }
     }
 

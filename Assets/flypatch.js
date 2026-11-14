@@ -84,7 +84,7 @@ class FlyPatchEditor {
         this.autocomplete = new FlyPatchAutocomplete(this.textarea, q('.flypatch-editor-host'), () => this.nodeClasses, () => this.workflowClasses());
         this.highlight = new FlyPatchHighlightBox(this.textarea, () => this.onTextChanged());
         this.autocomplete.host = this.highlight.wrap;
-        this.highlight.wrap.appendChild(this.autocomplete.popup);
+        this.highlight.wrap.appendChild(this.autocomplete.elem);
         this.codeKeys = new FlyPatchCodeKeys(this.textarea, () => this.autocomplete.isOpen());
         this.view = new FlyPatchWorkflowView(q('.flypatch-wf-scroll'), () => this.nodeClasses);
         this.snippets = new FlyPatchSnippets(this);
