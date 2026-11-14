@@ -94,10 +94,20 @@ class FlyPatchAutocomplete {
             return;
         }
         let ta = this.textarea;
+        let insert = item.insert;
+        let end = ta.selectionStart;
+        if (item.quote) {
+            // A string value: close the string, replacing what's left of a string the caret was inside (up to its closing quote).
+            let rest = ta.value.substring(end).match(new RegExp(`^[^${item.quote}\\\\\\n,{}()\\[\\]]*${item.quote}`));
+            if (rest) {
+                end += rest[0].length;
+            }
+            insert += item.quote;
+        }
         ta.focus();
-        ta.setSelectionRange(this.replaceStart, ta.selectionStart);
-        if (!document.execCommand('insertText', false, item.insert)) {
-            ta.setRangeText(item.insert, this.replaceStart, ta.selectionEnd, 'end');
+        ta.setSelectionRange(this.replaceStart, end);
+        if (!document.execCommand('insertText', false, insert)) {
+            ta.setRangeText(insert, this.replaceStart, ta.selectionEnd, 'end');
             ta.dispatchEvent(new Event('input'));
         }
         this.close();
@@ -486,10 +496,11 @@ class FlyPatchAutocomplete {
             return null;
         }
         let isModel = /model\s*\(\s*$/.test(head);
+        let quote = stringToken.text.substring(0, quoteLength);
         let items = [];
         for (let option of input[3]) {
             let display = isModel ? option.replaceAll('\\', '/') : option;
-            items.push({ label: display, detail: isModel ? 'model' : inputName, insert: display.replaceAll('\\', '\\\\').replaceAll('"', '\\"') });
+            items.push({ label: display, detail: isModel ? 'model' : inputName, insert: display.replaceAll('\\', '\\\\').replaceAll(quote[0], `\\${quote[0]}`), quote: quote });
         }
         return { start: stringStart + quoteLength, items: this.rank(items, typed) };
     }

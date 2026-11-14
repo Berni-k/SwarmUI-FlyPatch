@@ -372,9 +372,19 @@ class FlyPatchCodeKeys {
         this.textarea = textarea;
         /** Returns true while another handler owns the keys. */
         this.isBusy = isBusy;
-        /** Indentation unit. */
-        this.indent = '    ';
         textarea.addEventListener('keydown', e => this.onKeyDown(e));
+    }
+
+    /** Indentation unit: a tab, or 4 spaces for a script that's already indented with spaces (so its blocks don't mix the two). */
+    get indent() {
+        let first = this.textarea.value.match(/^[ \t]+(?=\S)/m);
+        return first && first[0][0] == ' ' ? '    ' : '\t';
+    }
+
+    /** Converts a snippet's tab indentation to this script's indentation unit. */
+    matchIndent(code) {
+        let unit = this.indent;
+        return unit == '\t' ? code : code.replace(/^\t+/gm, tabs => unit.repeat(tabs.length));
     }
 
     /** Replaces the selection with text, keeping undo history where the browser supports it. */
@@ -405,12 +415,13 @@ class FlyPatchCodeKeys {
             let blockEnd = end > start && value[end - 1] == '\n' ? end - 1 : end;
             let lines = value.substring(lineStart, blockEnd).split('\n');
             let changed = [];
+            let indent = this.indent;
             for (let line of lines) {
                 if (e.shiftKey) {
-                    changed.push(line.startsWith(this.indent) ? line.substring(this.indent.length) : line.replace(/^\t| {1,3}/, ''));
+                    changed.push(line.replace(/^(\t| {1,4})/, ''));
                 }
                 else {
-                    changed.push(this.indent + line);
+                    changed.push(indent + line);
                 }
             }
             let joined = changed.join('\n');

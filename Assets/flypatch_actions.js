@@ -62,9 +62,9 @@ class FlyPatchSnippets {
     spliceBody(type) {
         let example = this.spliceExamples[type];
         if (example && (!this.editor.nodeClasses || this.classes[example.split(' ')[0]])) {
-            return `    new ${example}`;
+            return `\tnew ${example}`;
         }
-        return `    $in`;
+        return `\t$in`;
     }
 
     /** Comfy data type of each slot. */
@@ -82,9 +82,9 @@ class FlyPatchSnippets {
         let example = this.spliceExamples[this.slotTypes[marker.slot]];
         let line = example && (!this.editor.nodeClasses || this.classes[example.split(' ')[0]]) ? `${slot} = new ${example.replaceAll('$in', slot)}` : `${slot} = ${slot}`;
         if (marker.hook == 'every_model' && marker.load) {
-            return `on every_model:\n    if $load.type == ${this.literal(marker.load)}:\n        ${line}`;
+            return `on every_model:\n\tif $load.type == ${this.literal(marker.load)}:\n\t\t${line}`;
         }
-        return `on ${marker.hook}:\n    ${line}`;
+        return `on ${marker.hook}:\n\t${line}`;
     }
 
     /** Menu items for patching a node through the hooks whose slots point at it (optionally only those for one output). */
@@ -106,7 +106,7 @@ class FlyPatchSnippets {
         if (oneLine.length <= 90) {
             return oneLine;
         }
-        return `set ${target} {\n${entries.map(e => `    ${e},`).join('\n')}\n}`;
+        return `set ${target} {\n${entries.map(e => `\t${e},`).join('\n')}\n}`;
     }
 
     /** Menu order of snippet categories: hook blocks, adding nodes, changing nodes, removing nodes, then helpers without a category (naming, logging). */
@@ -224,10 +224,10 @@ class FlyPatchSnippets {
             let isWidget = ['INT', 'FLOAT', 'STRING', 'BOOLEAN', 'COMBO'].includes(input[1]);
             if (isWidget) {
                 let value = input.length > 4 ? input[4] : (input[3] ? input[3][0] : null);
-                lines.push(`    ${this.member(input[0])}: ${this.literal(value)},`);
+                lines.push(`\t${this.member(input[0])}: ${this.literal(value)},`);
             }
             else {
-                lines.push(`    ${this.member(input[0])}: null,  # connect: ${input[1]}`);
+                lines.push(`\t${this.member(input[0])}: null,  # connect: ${input[1]}`);
             }
         }
         // Optional inputs are listed in a comment at the end of the first line, so every line of the snippet is code.

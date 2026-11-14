@@ -552,7 +552,7 @@ on raw:
     }
     RoundTrip("values", BaseWorkflow(), RunOn(BaseWorkflow(), "set SwarmKSampler { cfg: 4.5, steps: 30 }"), (d, s) => s.Contains("set SwarmKSampler { steps: 30, cfg: 4.5 }"));
     RoundTrip("splice chain", BaseWorkflow(), RunOn(BaseWorkflow(), "splice VAEDecode:\n    new ImageSharpen { image: $in }\n    new ImageScaleBy { image: $prev, upscale_method: \"lanczos\", scale_by: 1.5 }"),
-        (d, s) => s.StartsWith("splice VAEDecode:\n    new ImageSharpen { image: $in }\n") && s.Contains("new ImageScaleBy { image: $prev, upscale_method: \"lanczos\", scale_by: 1.5 }"));
+        (d, s) => s.StartsWith("splice VAEDecode:\n\tnew ImageSharpen { image: $in }\n") && s.Contains("new ImageScaleBy { image: $prev, upscale_method: \"lanczos\", scale_by: 1.5 }"));
     // Swarm writes some optional inputs as null; ComfyUI drops them, which isn't a change.
     JObject withNulls = BaseWorkflow();
     withNulls["10"]["inputs"]["model_negative"] = JValue.CreateNull();
@@ -580,7 +580,7 @@ on raw:
     }
     Check("index: a removed position matches nothing", removedPick is not null && removedPick.Contains("matched no nodes"), removedPick);
     Check("hooks: 'on final' is gone", Parser.ParseSource("on raw:\n    log 1") is not null && Err("on final:\n    log 1") is not null);
-    RoundTrip("splice on model", BaseWorkflow(), RunOn(BaseWorkflow(), "splice SwarmKSampler.model:\n    new FreeU_V2 { model: $in }"), (d, s) => s == "splice CheckpointLoaderSimple:\n    new FreeU_V2 { model: $in }\n");
+    RoundTrip("splice on model", BaseWorkflow(), RunOn(BaseWorkflow(), "splice SwarmKSampler.model:\n    new FreeU_V2 { model: $in }"), (d, s) => s == "splice CheckpointLoaderSimple:\n\tnew FreeU_V2 { model: $in }\n");
     RoundTrip("splice with a side node", BaseWorkflow(), RunOn(BaseWorkflow(), "up = new UpscaleModelLoader { model_name: \"4x-UltraSharp.pth\" }\nbig = new ImageUpscaleWithModel { upscale_model: up, image: VAEDecode }\nid(9).images = big"),
         (d, s) => s.Contains("upscale_model_loader = new UpscaleModelLoader { model_name: \"4x-UltraSharp.pth\" }") && s.Contains("upscale_model: upscale_model_loader.UPSCALE_MODEL, image: $in"));
     RoundTrip("tiled reroute", BaseWorkflow(), RunOn(BaseWorkflow(), "for dec in VAEDecode:\n    tiled = new VAEDecodeTiled { samples: dec.samples, vae: dec.vae, tile_size: 768 }\n    reroute dec -> tiled"),

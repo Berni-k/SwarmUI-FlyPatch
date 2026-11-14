@@ -208,6 +208,7 @@ class FlyPatchEditor {
      * (one level deeper after a line ending in ':'). Without a known cursor position, it goes at the end of the script.
      */
     insertSnippet(code) {
+        code = this.codeKeys.matchIndent(code);
         if (this.snippetOpensBlock(code)) {
             this.insertTopLevelSnippet(code);
             return;

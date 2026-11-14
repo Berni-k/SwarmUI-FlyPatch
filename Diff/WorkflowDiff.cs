@@ -413,11 +413,11 @@ public class WorkflowDiff
             return $"{prefix} {{}}";
         }
         string oneLine = $"{prefix} {{ {string.Join(", ", fields)} }}";
-        if (indent.Length + oneLine.Length <= MaxLineLength)
+        if (indent.Length * 4 + oneLine.Length <= MaxLineLength)
         {
             return oneLine;
         }
-        return $"{prefix} {{\n{string.Join("\n", fields.Select(f => $"{indent}    {f},"))}\n{indent}}}";
+        return $"{prefix} {{\n{string.Join("\n", fields.Select(f => $"{indent}\t{f},"))}\n{indent}}}";
     }
 
     /// <summary>The fields of a node literal for a created node.</summary>
@@ -851,7 +851,7 @@ public class WorkflowDiff
         foreach (string id in unit.Nodes)
         {
             string className = ClassOf(Edited, id);
-            lines.Add("    " + FieldBlock($"new {ClassText(className)}", NodeFields(id, spliceIn, prev), "    "));
+            lines.Add("\t" + FieldBlock($"new {ClassText(className)}", NodeFields(id, spliceIn, prev), "\t"));
             prev = $"{id}:0";
             spliceIn = null;
         }
