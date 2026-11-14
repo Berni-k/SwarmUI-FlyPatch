@@ -33,6 +33,22 @@ public class Parser
     /// <summary>True while parsing inside a selector filter, enabling 'from', 'to', 'has' and 'new'.</summary>
     public bool InFilter = false;
 
+    /// <summary>Deepest nesting of expressions and blocks allowed, so a pathological script can't overflow the stack (which would end the whole server process).</summary>
+    public const int MaxNesting = 100;
+
+    /// <summary>Current nesting depth of expressions and blocks.</summary>
+    public int Nesting = 0;
+
+    /// <summary>Enters one nesting level, failing past <see cref="MaxNesting"/>. Each call is followed by 'Nesting--' once the nested part is parsed (an error ends the whole parse, so it needs no cleanup).</summary>
+    public void EnterNesting()
+    {
+        Nesting++;
+        if (Nesting > MaxNesting)
+        {
+            throw Error(Peek, $"nested too deeply (more than {MaxNesting} levels)");
+        }
+    }
+
     /// <summary>Parses the given source into a script.</summary>
     public static Script ParseSource(string source)
     {
@@ -241,7 +257,10 @@ public class Parser
             throw Error(Peek, $"expected an indented block after '{context}:'");
         }
         Next();
-        return ParseStatements(true);
+        EnterNesting();
+        List<Stmt> body = ParseStatements(true);
+        Nesting--;
+        return body;
     }
 
     /// <summary>Parses one statement.</summary>
@@ -512,7 +531,10 @@ public class Parser
     /// <summary>Parses a full expression.</summary>
     public Expr ParseExpr()
     {
-        return ParseOr();
+        EnterNesting();
+        Expr result = ParseOr();
+        Nesting--;
+        return result;
     }
 
     /// <summary>Parses 'or'.</summary>
@@ -547,7 +569,9 @@ public class Parser
         if (Peek.IsIdent("not"))
         {
             Token op = Next();
+            EnterNesting();
             Expr operand = ParseNot();
+            Nesting--;
             return new UnaryExpr() { Op = "not", Operand = operand, Line = op.Line, Col = op.Col };
         }
         return ParseComparison();
@@ -601,7 +625,9 @@ public class Parser
         if (Peek.IsOp("-"))
         {
             Token op = Next();
+            EnterNesting();
             Expr operand = ParseUnary();
+            Nesting--;
             if (operand is LiteralExpr lit && lit.Value.Kind == ValueKind.Int)
             {
                 return new LiteralExpr() { Value = FlyValue.FromInt(-lit.Value.IntValue), Line = op.Line, Col = op.Col };
