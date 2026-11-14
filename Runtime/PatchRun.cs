@@ -163,6 +163,22 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     /// <summary>Warnings already logged, to avoid spam from loops.</summary>
     public HashSet<string> WarnedOnce = [];
 
+    /// <summary>True for editor previews, which run on every edit and show their messages in the editor, so they only reach the server log at debug level.</summary>
+    public bool IsPreview = FlyPatchExtension.Capture.Value is not null;
+
+    /// <summary>Writes a message to the server log: Info for real generations, Debug for editor previews.</summary>
+    public void LogInfo(string text)
+    {
+        if (IsPreview)
+        {
+            Logs.Debug(text);
+        }
+        else
+        {
+            Logs.Info(text);
+        }
+    }
+
     /// <summary>Inputs whose value was changed by the patch on pre-existing nodes, by node ID (for the editor's diff view).</summary>
     public Dictionary<string, HashSet<string>> ChangedInputs = [];
 
@@ -407,7 +423,14 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
         string full = $"FlyPatch line {CurrentLine}: {message}";
         if (WarnedOnce.Add(full))
         {
-            Logs.Warning(full);
+            if (IsPreview)
+            {
+                Logs.Debug(full);
+            }
+            else
+            {
+                Logs.Warning(full);
+            }
             AddMessage("warning", message);
         }
     }
@@ -679,12 +702,12 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                         {
                             subset[id] = G.Workflow[id].DeepClone();
                         }
-                        Logs.Info($"FlyPatch log (line {log.Line}, on {HookInfo.Name(CurrentHook ?? HookKind.Raw)}):\n{subset}");
+                        LogInfo($"FlyPatch log (line {log.Line}, on {HookInfo.Name(CurrentHook ?? HookKind.Raw)}):\n{subset}");
                         AddMessage("dump", FlyPatchAPI.StripLargeStrings(subset).ToString());
                         return;
                     }
                     string text = value.ToDisplay();
-                    Logs.Info($"FlyPatch: {text}");
+                    LogInfo($"FlyPatch: {text}");
                     AddMessage("log", text);
                     return;
                 }

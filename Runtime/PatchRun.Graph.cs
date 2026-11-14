@@ -516,7 +516,7 @@ public partial class PatchRun
         }
         Touch(saveId);
         RecordName(label is null ? "save" : $"save \"{label}\"", FlyValue.FromNode(saveId));
-        Logs.Info($"FlyPatch: extra output{(label is null ? "" : $" '{label}'")} saved by node #{saveId}");
+        LogInfo($"FlyPatch: extra output{(label is null ? "" : $" '{label}'")} saved by node #{saveId}");
         G.UsedInputs = null;
     }
 
