@@ -361,7 +361,7 @@ public partial class PatchRun
     /// <summary>Takes a node out of the workflow, noting the line that removed it (and, for the editor, keeping a copy of Swarm's own nodes).</summary>
     public void DropNode(string id)
     {
-        if (!Created.Contains(id))
+        if (IsPreview && !Created.Contains(id))
         {
             RemovedNodes[id] = (JObject)G.Workflow[id].DeepClone();
         }

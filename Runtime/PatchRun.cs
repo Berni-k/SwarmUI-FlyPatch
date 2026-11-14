@@ -163,7 +163,10 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     /// <summary>Warnings already logged, to avoid spam from loops.</summary>
     public HashSet<string> WarnedOnce = [];
 
-    /// <summary>True for editor previews, which run on every edit and show their messages in the editor, so they only reach the server log at debug level.</summary>
+    /// <summary>
+    /// True for editor previews. Only previews keep the editor-only data (per-line nodes, names, spans, hook markers, changed inputs, removed-node copies, messages),
+    /// and since they run on every edit and show their messages in the editor, they only write to the server log at debug level.
+    /// </summary>
     public bool IsPreview = FlyPatchExtension.Capture.Value is not null;
 
     /// <summary>Writes a message to the server log: Info for real generations, Debug for editor previews.</summary>
@@ -200,7 +203,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     /// <summary>Records a node against the current source line in one of the per-line maps.</summary>
     public void NoteLine(Dictionary<int, HashSet<string>> map, string id)
     {
-        if (CurrentLine > 0 && id is not null)
+        if (IsPreview && CurrentLine > 0 && id is not null)
         {
             AddToSet(map, CurrentLine, id);
         }
@@ -209,7 +212,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     /// <summary>Records that the current line read from the node(s) a value refers to.</summary>
     public void NoteReference(FlyValue value)
     {
-        if (value is null)
+        if (!IsPreview || value is null)
         {
             return;
         }
@@ -235,7 +238,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     /// <summary>Runs an action inside a named block context (or as-is for a null context).</summary>
     public void WithContext(string context, Action action)
     {
-        if (context is null)
+        if (context is null || !IsPreview)
         {
             action();
             return;
@@ -254,6 +257,10 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     /// <summary>Records that a node (or one of its outputs) was given a name, prefixed by the blocks it happened in.</summary>
     public void RecordName(string label, FlyValue value)
     {
+        if (!IsPreview)
+        {
+            return;
+        }
         string id = value is null ? null : value.Kind switch
         {
             ValueKind.Node or ValueKind.Output => value.NodeId,
@@ -367,7 +374,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     /// <summary>Records a message for the editor.</summary>
     public void AddMessage(string kind, string text)
     {
-        if (Messages.Count < 500)
+        if (IsPreview && Messages.Count < 500)
         {
             Messages.Add(new JObject() { ["kind"] = kind, ["line"] = CurrentLine, ["text"] = text });
         }
@@ -377,7 +384,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     public void MarkChanged(string id, string input, bool rewire)
     {
         Touch(id);
-        if (Created.Contains(id))
+        if (!IsPreview || Created.Contains(id))
         {
             return;
         }
@@ -551,7 +558,10 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     public void RunHook(HookKind hook)
     {
         CurrentHook = hook;
-        RecordHookSlots(hook);
+        if (IsPreview)
+        {
+            RecordHookSlots(hook);
+        }
         IndexBase = [.. OrderedNodeIds().Where(id => !Created.Contains(id)).Select(id => (id, ClassOf(id)))];
         try
         {
@@ -696,7 +706,10 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                             subset[id] = G.Workflow[id].DeepClone();
                         }
                         LogInfo($"FlyPatch log (line {log.Line}, on {HookInfo.Name(CurrentHook ?? HookKind.Raw)}):\n{subset}");
-                        AddMessage("dump", FlyPatchAPI.StripLargeStrings(subset).ToString());
+                        if (IsPreview)
+                        {
+                            AddMessage("dump", FlyPatchAPI.StripLargeStrings(subset).ToString());
+                        }
                         return;
                     }
                     string text = value.ToDisplay();

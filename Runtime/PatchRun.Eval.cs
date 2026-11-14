@@ -171,7 +171,7 @@ public partial class PatchRun
     /// <summary>Records the nodes a selector or name evaluated to (over all the times it ran), for the editor's hover highlight.</summary>
     public void NoteSpan(Expr expr, FlyValue value)
     {
-        if (expr.EndCol <= 0 || FilterNode is not null || value is null)
+        if (!IsPreview || expr.EndCol <= 0 || FilterNode is not null || value is null)
         {
             return;
         }

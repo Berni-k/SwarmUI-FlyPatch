@@ -115,7 +115,8 @@ JObject BaseWorkflow() => JObject.Parse("""
     g.CurrentTextEnc = new WGNodeData(["4", 1], g, WGNodeData.DT_TEXTENC, null);
     g.CurrentVae = new WGNodeData(["4", 2], g, WGNodeData.DT_VAE, null);
     Script script = Parser.ParseSource(source);
-    PatchRun run = new(g, script) { Info = MockInfo() };
+    // As in the editor preview, so the editor-only data (lines, names, markers, ...) is kept for the checks.
+    PatchRun run = new(g, script) { Info = MockInfo(), IsPreview = true };
     run.Plan();
     HookKind[] toRun = hooks.Length > 0 ? hooks : [HookKind.Raw];
     foreach (HookKind h in toRun)
@@ -426,7 +427,7 @@ on raw:
     g.CurrentVae = new WGNodeData(["4", 2], g, WGNodeData.DT_VAE, null);
     g.CurrentMedia = new WGNodeData(["8", 0], g, WGNodeData.DT_IMAGE, null);
     g.FinalLoadedModel = (SwarmUI.Text2Image.T2IModel)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(SwarmUI.Text2Image.T2IModel));
-    PatchRun run = new(g, Parser.ParseSource("on final_image:\n    save @image as \"before\"\n    @image = new ImageScaleBy { image: @image, upscale_method: \"lanczos\", scale_by: 0.5 }")) { Info = MockInfo() };
+    PatchRun run = new(g, Parser.ParseSource("on final_image:\n    save @image as \"before\"\n    @image = new ImageScaleBy { image: @image, upscale_method: \"lanczos\", scale_by: 0.5 }")) { Info = MockInfo(), IsPreview = true };
     run.Plan();
     run.RunHook(HookKind.FinalImage);
     List<string> saves = [.. g.Workflow.Properties().Where(p => $"{p.Value["class_type"]}".StartsWith("Save") || $"{p.Value["class_type"]}".StartsWith("SwarmSave")).Select(p => p.Name)];
@@ -492,7 +493,7 @@ on raw:
     gd.LoadingClip = ["4", 1];
     gd.LoadingVAE = ["4", 2];
     gd.LoadingModelType = "base";
-    PatchRun rd = new(gd, Parser.ParseSource("")) { Info = MockInfo() };
+    PatchRun rd = new(gd, Parser.ParseSource("")) { Info = MockInfo(), IsPreview = true };
     rd.Plan();
     rd.RunHook(HookKind.EveryModel);
     rd.RunHook(HookKind.Model);
@@ -523,6 +524,20 @@ on raw:
     FlyPatch.FlyPatchExtension.ScriptOverride.Value = null;
     Check("markers: empty script still gets a run while previewing", captured.Count == 1);
     Check("markers: empty script gets no run in real generations", !FlyPatch.FlyPatchExtension.Runs.TryGetValue(g3, out _));
+}
+
+// ---- Real generations skip the editor-only data ----
+{
+    WorkflowGenerator gr = new() { Workflow = BaseWorkflow() };
+    gr.CurrentModel = new WGNodeData(["4", 0], gr, WGNodeData.DT_MODEL, null);
+    PatchRun rr = new(gr, Parser.ParseSource("SwarmKSampler.cfg = 3\nsplice after VAEDecode:\n    sharp = new ImageSharpen { image: $in }\nlog \"hi\"\nlog VAEDecode\nremove SwarmSaveImageWS")) { Info = MockInfo() };
+    rr.Plan();
+    rr.RunHook(HookKind.Raw);
+    rr.Validate();
+    Check("real run: not a preview", !rr.IsPreview);
+    Check("real run: patch still applied", $"{gr.Workflow["10"]["inputs"]["cfg"]}" == "3" && rr.Created.Count == 1 && !gr.Workflow.ContainsKey("9"));
+    Check("real run: no editor-only data", rr.LineAffected.Count == 0 && rr.LineReferenced.Count == 0 && rr.NodeLabels.Count == 0 && rr.Spans.Count == 0
+        && rr.HookMarkers.Count == 0 && rr.ChangedInputs.Count == 0 && rr.RewiredInputs.Count == 0 && rr.RemovedNodes.Count == 0 && rr.Messages.Count == 0 && rr.ContextStack.Count == 0);
 }
 
 // ---- Bypass follows every tracker ----
