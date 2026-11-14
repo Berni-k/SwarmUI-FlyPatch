@@ -25,42 +25,22 @@ public static class FlyPatchAPI
     /// <summary>Subfolder of <see cref="PatchDir"/> with one folder of saved scripts per user. It is never listed or read as shared scripts.</summary>
     public const string UsersFolder = "Users";
 
-    /// <summary>The permission needed to use the FlyPatch editor (the same one as for using patches).</summary>
-    public static PermInfo Permission => ComfyUIBackendExtension.PermDynamicCustomWorkflows;
+    /// <summary>The permission needed for saved scripts (the same one as for using patches).</summary>
+    public static PermInfo ScriptPermission => ComfyUIBackendExtension.PermDynamicCustomWorkflows;
+
+    /// <summary>The permission needed for routes that return generated workflows or ComfyUI node info, which core also keeps behind 'ComfyUI Direct Calls' (ComfyGetGeneratedWorkflow, the object_info proxy).</summary>
+    public static PermInfo WorkflowPermission => ComfyUIBackendExtension.PermDirectCalls;
 
     /// <summary>Registers the API routes.</summary>
     public static void Register()
     {
-        API.RegisterAPICall(FlyPatchListScripts, false, Permission);
-        API.RegisterAPICall(FlyPatchLoadScript, false, Permission);
-        API.RegisterAPICall(FlyPatchSaveScript, true, Permission);
-        API.RegisterAPICall(FlyPatchDeleteScript, true, Permission);
-        API.RegisterAPICall(FlyPatchPreview, false, Permission);
-        API.RegisterAPICall(FlyPatchNodeInfo, false, Permission);
-        API.RegisterAPICall(FlyPatchDiffWorkflow, false, Permission);
-        API.RegisterAPICall(FlyPatchFullWorkflow, false, Permission);
-    }
-
-    [API.APIDescription("Generates the complete workflow for the given generation input, with or without the given FlyPatch script, eg to load it into the Comfy Workflow tab.", "\"workflow\": {...}")]
-    public static async Task<JObject> FlyPatchFullWorkflow(Session session, JObject rawInput)
-    {
-        if (rawInput["input"] is not JObject genInput)
-        {
-            return new JObject() { ["error"] = "Missing 'input'." };
-        }
-        ComfyUIAPIAbstractBackend backend = ComfyUIBackendExtension.RunningComfyBackends.FirstOrDefault();
-        if (backend is null)
-        {
-            return new JObject() { ["error"] = "Generating the workflow needs a running local ComfyUI backend." };
-        }
-        string script = rawInput["patched"]?.Value<bool>() == true ? $"{rawInput["script"]}" : "";
-        string format = backend.SupportedFeatures.Contains("folderbackslash") ? "\\" : "/";
-        (JObject workflow, string error, PatchRun _) = GenerateWith(session, genInput, script, format, [.. backend.SupportedFeatures]);
-        if (workflow is null)
-        {
-            return new JObject() { ["error"] = error };
-        }
-        return new JObject() { ["workflow"] = workflow };
+        API.RegisterAPICall(FlyPatchListScripts, false, ScriptPermission);
+        API.RegisterAPICall(FlyPatchLoadScript, false, ScriptPermission);
+        API.RegisterAPICall(FlyPatchSaveScript, true, ScriptPermission);
+        API.RegisterAPICall(FlyPatchDeleteScript, true, ScriptPermission);
+        API.RegisterAPICall(FlyPatchPreview, false, WorkflowPermission);
+        API.RegisterAPICall(FlyPatchNodeInfo, false, WorkflowPermission);
+        API.RegisterAPICall(FlyPatchDiffWorkflow, false, WorkflowPermission);
     }
 
     /// <summary>Cleans a script name into a safe relative path (no extension), or returns null if nothing is left.</summary>

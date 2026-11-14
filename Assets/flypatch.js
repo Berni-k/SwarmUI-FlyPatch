@@ -442,26 +442,27 @@ class FlyPatchEditor {
             this.showStatus('The Comfy Workflow tab isn\'t available here.', true);
             return;
         }
+        if (patched == null) {
+            patched = this.view.mode == 'patched';
+        }
         let input;
         try {
-            input = getGenInput();
+            // The editor's text as the script (whether or not the group is on), or no script for Swarm's original.
+            input = getGenInput({ flypatchscript: patched ? this.textarea.value : null });
         }
         catch (e) {
             this.showStatus(`Couldn't read the generate parameters: ${e}`, true);
             return;
         }
-        if (patched == null) {
-            patched = this.view.mode == 'patched';
-        }
         this.showStatus(`Building the ${patched ? 'patched' : 'original'} workflow...`, false);
-        // The real input, images included: this workflow goes to ComfyUI as it is.
-        genericRequest('FlyPatchFullWorkflow', { input: input, script: this.textarea.value, patched: patched }, data => {
+        // Swarm's own route (the one behind the Comfy tab's import button), with the real input, images included.
+        genericRequest('ComfyGetGeneratedWorkflow', input, data => {
             this.kept = { targetText: this.target ? this.target.text : '', text: this.textarea.value, file: this.currentFile, fileText: this.fileText };
             this.autocomplete.close();
             this.diffDialog.close();
             $(this.modal).modal('hide');
             tab.click();
-            this.loadIntoComfy(data.workflow, Date.now());
+            this.loadIntoComfy(JSON.parse(data.workflow), Date.now());
         }, 0, e => this.showStatus(`${e}`, true));
     }
 

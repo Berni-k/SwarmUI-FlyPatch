@@ -19,7 +19,7 @@ See [FlyPatch_Language.md](FlyPatch_Language.md) for the full language.
 - A ComfyUI backend (the self-start backend, or a ComfyUI API backend).
 - Only workflows built by Swarm's workflow generator are patched, not custom workflows run from the Comfy Workflow tab.
 - The editor's live preview needs a running local ComfyUI backend.
-- Needs the `ComfyUI Dynamic Custom Workflows` permission (power users and admins by default).
+- Using scripts and saving them needs the `ComfyUI Dynamic Custom Workflows` permission. The editor's preview, Diff workflow, To ComfyUI and node autocomplete also need `ComfyUI Direct Calls`, like Swarm's own Comfy Workflow tab. Both go to power users and admins by default.
 
 ## Installation
 
