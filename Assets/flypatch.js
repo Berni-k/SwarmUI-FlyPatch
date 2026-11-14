@@ -411,6 +411,11 @@ class FlyPatchEditor {
         this.textarea.scrollLeft = 0;
     }
 
+    /** True while the editor is shown. */
+    isOpen() {
+        return !!this.modal && getComputedStyle(this.modal).display != 'none';
+    }
+
     /** True if the editor text differs from the script it was opened for. */
     differsFromTarget() {
         return this.target && this.target.text != this.textarea.value;
@@ -869,6 +874,24 @@ class FlyPatchEditor {
             }
             for (let fingerprint of Object.values(upload.newFingerprints)) {
                 this.sentFingerprints.add(fingerprint);
+            }
+            if (data.no_backend) {
+                // No ComfyUI backend yet: say so, and ask again shortly while the editor is open.
+                this.previewText = null;
+                this.view.setData(data);
+                this.renderMessages({});
+                this.statsElem.textContent = 'waiting for ComfyUI...';
+                clearTimeout(this.backendRetryTimer);
+                this.backendRetryTimer = setTimeout(() => {
+                    if (this.isOpen()) {
+                        this.runPreview(false);
+                    }
+                }, 5000);
+                return;
+            }
+            if (!this.hasNodeInfo()) {
+                // Eg ComfyUI only just started: now its node info (for autocomplete and checks) can load too.
+                this.loadNodeInfo();
             }
             let keepOld = !manual && data.patch_error && this.lastGoodPreview;
             if (keepOld) {

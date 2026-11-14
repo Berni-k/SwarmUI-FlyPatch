@@ -339,7 +339,7 @@ public static class FlyPatchAPI
     /// <summary>Matches the line number in a formatted FlyPatch error.</summary>
     public static readonly Regex ErrorLineMatcher = new(@"FlyPatch line (\d+)", RegexOptions.Compiled);
 
-    [API.APIDescription("Generates the workflow for the given generation input, both without and with the given FlyPatch script, for the editor's workflow view.",
+    [API.APIDescription("Generates the workflow for the given generation input, both without and with the given FlyPatch script, for the editor's workflow view. Gives just \"no_backend\": true while no ComfyUI backend is running.",
         "\"original\": {...}, \"patched\": {...}, \"created\": [ids], \"changed\": {id: [inputs with new values]}, \"rewired\": {id: [inputs with only new connections]},\"removed\": {id: node}, \"messages\": [...], \"line_nodes\": {\"line\": {\"affected\": [ids], \"referenced\": [ids]}}, \"spans\": {\"line:col\": [endCol, [ids]]},\"patch_error\": \"...\", \"error_line\": 0, \"original_error\": \"...\"")]
     public static async Task<JObject> FlyPatchPreview(Session session, JObject rawInput)
     {
@@ -356,7 +356,8 @@ public static class FlyPatchAPI
         ComfyUIAPIAbstractBackend backend = ComfyUIBackendExtension.RunningComfyBackends.FirstOrDefault();
         if (backend is null)
         {
-            return new JObject() { ["error"] = "The workflow preview needs a running local ComfyUI backend." };
+            // Not an error: the editor shows a 'waiting for ComfyUI' notice and asks again until a backend is running.
+            return new JObject() { ["no_backend"] = true };
         }
         string format = backend.SupportedFeatures.Contains("folderbackslash") ? "\\" : "/";
         HashSet<string> features = [.. backend.SupportedFeatures];

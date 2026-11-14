@@ -387,6 +387,9 @@
     padding: 1rem;
     color: var(--text-soft);
 }
+.flypatch-wf-waiting b {
+    color: var(--text);
+}
 .flypatch-wf-section-title {
     margin: 0.75rem 0 0.25rem;
     color: var(--text-soft);

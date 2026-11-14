@@ -207,6 +207,11 @@ class FlyPatchWorkflowView {
             this.list.innerHTML = `<div class="flypatch-wf-empty">No preview yet.</div>`;
             return;
         }
+        if (data.no_backend) {
+            this.graph = null;
+            this.list.innerHTML = `<div class="flypatch-wf-empty flypatch-wf-waiting"><b>Waiting for ComfyUI</b><br>The preview needs a running ComfyUI backend, and none is running yet. Start one (Server tab, Backends), or wait while it starts: the preview shows up by itself.</div>`;
+            return;
+        }
         let patchedMode = this.mode == 'patched';
         let workflow = patchedMode ? data.patched : data.original;
         if (!workflow) {
