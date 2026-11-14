@@ -958,6 +958,12 @@ class FlyPatchHelper {
         /** The parameter values the group last wrote (to tell its own changes from presets and reused parameters). */
         this.written = null;
         postParamBuildSteps.push(() => this.attach());
+        promptTabComplete.registerPrefix('flypatch', 'Run a saved FlyPatch script on this generation', prefix => {
+            return promptTabComplete.getOrderedMatches(this.savedNames || [], prefix.toLowerCase());
+        });
+        promptTabComplete.registerPrefix('flypatch[setting=value]', 'Run a saved FlyPatch script with some of its settings changed', prefix => {
+            return ['\nUse like "<flypatch[amount=0.8, method=lanczos]:sharpen>" to run the saved script "sharpen" with those values for its \'param\' settings.', '\nThe scripts a prompt ran are kept in the image\'s parameters, so reusing them runs the same scripts on any server.'];
+        });
     }
 
     /** Hides Swarm's own fields for the two parameters (they keep the values) and shows the dropdown instead. */
@@ -974,9 +980,17 @@ class FlyPatchHelper {
         scriptBox.before(this.root);
         // A class rather than an inline style: Swarm sets parameter boxes' display itself (eg for feature checks), which would show them again.
         scriptBox.classList.add('flypatch-hidden-param');
-        let nameBox = this.nameInput ? (this.nameInput.closest('.auto-input') || this.nameInput) : null;
-        if (nameBox) {
-            nameBox.classList.add('flypatch-hidden-param');
+        this.promptScriptsInput = document.getElementById('input_flypatchpromptscripts');
+        for (let input of [this.nameInput, this.promptScriptsInput]) {
+            let box = input ? (input.closest('.auto-input') || input) : null;
+            if (box) {
+                box.classList.add('flypatch-hidden-param');
+            }
+        }
+        if (this.promptScriptsInput) {
+            for (let eventName of ['input', 'change']) {
+                this.promptScriptsInput.addEventListener(eventName, () => this.render());
+            }
         }
         for (let input of [scriptInput, this.nameInput]) {
             for (let eventName of ['input', 'change']) {
@@ -1068,6 +1082,21 @@ class FlyPatchHelper {
         }
     }
 
+    /** Names of the prompt-tag scripts whose copies the FlyPatch Prompt Scripts parameter holds (eg from reused image parameters), or none. */
+    carriedPromptScripts() {
+        let text = this.promptScriptsInput ? this.promptScriptsInput.value.trim() : '';
+        if (!text) {
+            return [];
+        }
+        try {
+            let map = JSON.parse(text);
+            return map && typeof map == 'object' && !Array.isArray(map) ? Object.keys(map) : [];
+        }
+        catch (e) {
+            return [];
+        }
+    }
+
     /** A script's text for telling whether it differs from its saved version: settings and indentation style (tabs or spaces) don't count. */
     comparableText(text) {
         return FlyPatchCodeKeys.tabsForSpaces(FlyPatchParamControls.withoutParamValues(text)).trim();
@@ -1147,6 +1176,12 @@ class FlyPatchHelper {
         if (notes.length > 0) {
             html += `<div class="flypatch-group-info">${escapeHtmlNoBr(notes.join(' · '))}</div>`;
         }
+        let carried = this.carriedPromptScripts();
+        if (carried.length > 0) {
+            let labels = carried.map(name => this.savedNames && !this.savedNames.includes(name) ? `${name} (not saved here)` : name);
+            html += `<div class="flypatch-group-info flypatch-prompt-scripts">Prompt tags use the copies kept in these parameters: ${escapeHtmlNoBr(labels.join(', '))}
+                <button class="basic-button flypatch-prompt-scripts-clear" title="Forget the kept copies, so prompt tags use the saved scripts">Use saved scripts</button></div>`;
+        }
         html += `<button class="basic-button flypatch-script-edit">Edit Script</button>`;
         html += `<div class="flypatch-param-controls"></div>`;
         this.root.innerHTML = html;
@@ -1172,6 +1207,13 @@ class FlyPatchHelper {
             });
         });
         this.root.querySelector('.flypatch-script-edit').addEventListener('click', () => this.edit());
+        let clearCarried = this.root.querySelector('.flypatch-prompt-scripts-clear');
+        if (clearCarried) {
+            clearCarried.addEventListener('click', () => {
+                this.promptScriptsInput.value = '';
+                triggerChangeFor(this.promptScriptsInput);
+            });
+        }
         new FlyPatchParamControls(this.root.querySelector('.flypatch-param-controls'), 'flypatch_param', () => this.entry.text, text => {
             this.entry.text = text;
             this.write();

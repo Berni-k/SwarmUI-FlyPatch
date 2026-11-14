@@ -53,6 +53,7 @@ function escapeHtmlNoBr(t) { if (t == null) { return ''; } return `${t}`.replace
 function escapeHtml(t) { return escapeHtmlNoBr(t).replaceAll('\n', '\n<br>'); }
 function triggerChangeFor(e) { e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }
 function getGenInput() { return { prompt: 'a cat', model: 'x' }; }
+let promptTabComplete = { registerPrefix() {}, getOrderedMatches(list) { return list; } };
 function $(el) { return { modal(cmd) { el.style.display = cmd == 'show' ? 'block' : 'none'; } }; }
 function genericRequest(url, data, cb, depth = 0, err = null) {
     requestLog.push([url, data]);

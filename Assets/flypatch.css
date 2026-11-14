@@ -102,6 +102,12 @@
     color: var(--text-soft);
     margin-bottom: 0.3rem;
 }
+/* The kept prompt-tag scripts line: its small button sits on its own line under the names. */
+.flypatch-prompt-scripts .basic-button {
+    display: block;
+    margin-top: 0.2rem;
+    font-size: 0.8rem;
+}
 /* The only button in the group, so it takes the full width; the gap under it sets the script's settings apart. */
 .flypatch-script-edit.basic-button {
     display: block;
