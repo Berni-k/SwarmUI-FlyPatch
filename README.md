@@ -28,6 +28,8 @@ SwarmKSampler.sampler_name = "dpmpp_2m_sde"
 bypass LoraLoader
 ```
 
+See the [full language reference](docs/FlyPatch_Language.md) for everything a script can do.
+
 ## Installation
 
 1. Clone this repository into `SwarmUI/src/Extensions/`.
