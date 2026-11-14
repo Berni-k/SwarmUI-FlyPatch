@@ -237,38 +237,28 @@ public partial class PatchRun
         G.CurrentVae = Fix(G.CurrentVae);
         G.CurrentAudioVae = Fix(G.CurrentAudioVae);
         G.CurrentMedia = Fix(G.CurrentMedia);
+        G.BasicInputImage = Fix(G.BasicInputImage);
         G.FinalPrompt = FixPath(G.FinalPrompt);
         G.FinalNegativePrompt = FixPath(G.FinalNegativePrompt);
+        G.FinalMask = FixPath(G.FinalMask);
         G.LoadingModel = FixPath(G.LoadingModel);
         G.LoadingClip = FixPath(G.LoadingClip);
         G.LoadingVAE = FixPath(G.LoadingVAE);
         return changed;
     }
 
+    /// <summary>The outputs Swarm's trackers currently point at (the same trackers <see cref="ReplaceInTrackers"/> updates), as [id, index] links.</summary>
+    public IEnumerable<JArray> TrackedPaths()
+    {
+        JArray[] paths = [G.CurrentModel?.Path, G.CurrentTextEnc?.Path, G.CurrentVae?.Path, G.CurrentAudioVae?.Path, G.CurrentMedia?.Path, G.BasicInputImage?.Path,
+            G.FinalPrompt, G.FinalNegativePrompt, G.FinalMask, G.LoadingModel, G.LoadingClip, G.LoadingVAE];
+        return paths.Where(p => FlyValue.IsLinkArray(p, null));
+    }
+
     /// <summary>Node IDs that Swarm's trackers currently point at.</summary>
     public HashSet<string> TrackedNodeIds()
     {
-        HashSet<string> result = [];
-        void Add(JArray path)
-        {
-            if (path is not null && path.Count == 2)
-            {
-                result.Add($"{path[0]}");
-            }
-        }
-        Add(G.CurrentModel?.Path);
-        Add(G.CurrentTextEnc?.Path);
-        Add(G.CurrentVae?.Path);
-        Add(G.CurrentAudioVae?.Path);
-        Add(G.CurrentMedia?.Path);
-        Add(G.BasicInputImage?.Path);
-        Add(G.FinalPrompt);
-        Add(G.FinalNegativePrompt);
-        Add(G.FinalMask);
-        Add(G.LoadingModel);
-        Add(G.LoadingClip);
-        Add(G.LoadingVAE);
-        return result;
+        return [.. TrackedPaths().Select(p => $"{p[0]}")];
     }
 
     /// <summary>Returns the given node and every node of the workflow upstream of it.</summary>
@@ -402,9 +392,9 @@ public partial class PatchRun
                 }
             }
         }
-        foreach (string tracked in new[] { G.CurrentModel?.Path, G.CurrentTextEnc?.Path, G.CurrentVae?.Path, G.CurrentMedia?.Path, G.FinalPrompt, G.FinalNegativePrompt }.Where(p => p is not null && $"{p[0]}" == id).Select(p => $"{p[1]}"))
+        foreach (JArray tracked in TrackedPaths().Where(p => $"{p[0]}" == id))
         {
-            usedOutputs.Add(int.Parse(tracked));
+            usedOutputs.Add(tracked[1].Value<int>());
         }
         foreach (int outIndex in usedOutputs)
         {

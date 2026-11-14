@@ -525,6 +525,21 @@ on raw:
     Check("markers: empty script gets no run in real generations", !FlyPatch.FlyPatchExtension.Runs.TryGetValue(g3, out _));
 }
 
+// ---- Bypass follows every tracker ----
+{
+    // Nodes only Swarm's trackers point at (the model being loaded, the mask): bypassing them must move those trackers too.
+    WorkflowGenerator gb = new() { Workflow = BaseWorkflow() };
+    gb.Workflow["11"] = JObject.Parse("""{"class_type": "FreeU_V2", "inputs": {"model": ["4", 0], "b1": 1.3, "b2": 1.4, "s1": 0.9, "s2": 0.2}}""");
+    gb.Workflow["12"] = JObject.Parse("""{"class_type": "ImageSharpen", "inputs": {"image": ["8", 0]}}""");
+    gb.LoadingModel = ["11", 0];
+    gb.FinalMask = ["12", 0];
+    PatchRun rb = new(gb, Parser.ParseSource("bypass FreeU_V2\nbypass ImageSharpen")) { Info = MockInfo() };
+    rb.Plan();
+    rb.RunHook(HookKind.Raw);
+    Check("bypass: loading-model tracker moved", $"{gb.LoadingModel}" == $"{new JArray("4", 0)}" && !gb.Workflow.ContainsKey("11"), $"{gb.LoadingModel}");
+    Check("bypass: mask tracker moved", $"{gb.FinalMask}" == $"{new JArray("8", 0)}" && !gb.Workflow.ContainsKey("12"), $"{gb.FinalMask}");
+}
+
 // ---- Workflow diff ----
 {
     ObjectInfo dinfo = MockInfo();
