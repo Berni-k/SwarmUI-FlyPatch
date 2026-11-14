@@ -1,0 +1,8 @@
+# Replace every VAE decode with a tiled decode, which needs less VRAM on big images.
+# The old decode nodes stay in the workflow but nothing uses them anymore, so ComfyUI skips them.
+
+param tile_size = 768 in [512, 768, 1024, 1536]   # Tile size in pixels (smaller uses less VRAM)
+
+for dec in VAEDecode:
+	tiled = new VAEDecodeTiled { samples: dec.samples, vae: dec.vae, tile_size: tile_size, overlap: 64 }
+	reroute dec -> tiled

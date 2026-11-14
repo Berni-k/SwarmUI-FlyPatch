@@ -1,0 +1,15 @@
+# Upscale the final image with an upscale model, then scale it back down a bit
+# (sharper than a plain resize). Also keeps the image before upscaling as an extra output.
+# Needs an upscale model in Models/upscale_models: set 'upscaler' to part of its file name.
+
+param upscaler = "4x"                       # Part of the upscale model's file name
+param scale_back = 0.5 between 0.25 and 1   # Scale after upscaling (0.5 turns a 4x model into 2x)
+
+if not has_model(upscaler, folder: "upscale_models", any: true):
+	fail "no upscale model with '" + upscaler + "' in its name in Models/upscale_models: download one (eg 4x-UltraSharp) or change the 'upscaler' setting"
+
+on final_image:
+	save @image as "before upscale"
+	loader = new UpscaleModelLoader { model_name: model(upscaler, any: true) }
+	big = new ImageUpscaleWithModel { upscale_model: loader, image: @image }
+	@image = new ImageScaleBy { image: big, upscale_method: "lanczos", scale_by: scale_back }

@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.CompilerServices;
 using FlyPatch.Lang;
 using FlyPatch.Runtime;
@@ -54,6 +55,7 @@ public class FlyPatchExtension : Extension
     /// <inheritdoc/>
     public override void OnInit()
     {
+        FlyPatchAPI.ExamplesDir = Path.GetFullPath(Path.Combine(FilePath, "examples"));
         FlyPatchAPI.Register();
         FlyPatchGroup = new("FlyPatch", Toggles: true, Open: false, IsAdvanced: true, OrderPriority: 50,
             Description: "Patch the generated ComfyUI workflow with a FlyPatch script.\nOnly applies to workflows built by Swarm's workflow generator, not to custom workflows run from the Comfy Workflow tab.");

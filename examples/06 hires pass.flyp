@@ -1,0 +1,14 @@
+# A simple "hires fix": after the main sampler, upscale the latent and run a second,
+# partial sampling pass on it. Inputs not given here use their defaults.
+
+param scale = 1.5 between 1 and 2.5     # How much to enlarge the image
+
+on post_sample:
+	big = new LatentUpscaleBy { samples: @latent, upscale_method: "bislerp", scale_by: scale }
+	@latent = new SwarmKSampler {
+		model: @model, positive: @positive, negative: @negative, latent_image: big,
+		noise_seed: $seed + 1, steps: $steps, cfg: $cfg,
+		sampler_name: "euler", scheduler: "normal",
+		start_at_step: $steps // 2, end_at_step: 10000,
+		add_noise: "enable", return_with_leftover_noise: "disable"
+	}

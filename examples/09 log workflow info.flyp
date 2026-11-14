@@ -1,0 +1,10 @@
+# Debugging helpers: they change nothing, they only write information.
+# Output shows in the editor's message panel and in the server log.
+# 'log' writes text, or the JSON of nodes (log SwarmKSampler); 'log *' writes the whole workflow.
+
+log "model: " + $model.name + " (" + $model.compat + ")"
+log "steps " + $steps + ", cfg " + $cfg + ", size " + $width + "x" + $height
+
+on raw:
+	log "final workflow: " + count(*) + " nodes, " + count(SwarmKSampler) + " sampler(s)"
+	log SwarmKSampler

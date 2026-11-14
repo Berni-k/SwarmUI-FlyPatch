@@ -1,0 +1,12 @@
+# Tweak sampler settings that Swarm has no parameter for.
+# Lines outside an 'on' block run on the finished workflow, so no block is needed here.
+# (not new) skips samplers that a patch created itself.
+
+# One input on every Swarm sampler
+SwarmKSampler(not new).rho = 7
+
+# Several inputs at once
+set SwarmKSampler(not new) { sigma_max: 14.6, sigma_min: 0.03 }
+
+# Only the first (base) sampler: switch to a different sampler and scheduler
+set SwarmKSampler[first] { sampler_name: "dpmpp_2m", scheduler: "karras" }

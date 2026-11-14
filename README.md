@@ -38,7 +38,7 @@ See the [full language reference](docs/FlyPatch_Language.md) for everything a sc
 ## Usage
 
 1. On the Generate tab, enable **Display Advanced Options**, then open the **FlyPatch** group and switch it on.
-2. Pick a saved script from the dropdown, or press **Edit Script** to open the editor.
+2. Pick a script from the dropdown, or press **Edit Script** to open the editor. FlyPatch comes with ready-to-use examples under `examples/`: sampler tweaks, FreeU and PAG, model upscaling, sharpening, tiled VAE decode, a hires pass, and more.
 3. In the editor, write or click together your patch and check the preview. **Save** it to reuse it later, then press **Apply & Close**.
 4. Generate as usual.
 
@@ -71,6 +71,7 @@ The scripts a prompt ran are kept in the image's parameters too, so reusing them
 
 - Your scripts are saved in `Data/FlyPatch/Users/<your user>/`.
 - Scripts placed directly in `Data/FlyPatch/` (outside the `Users` folder) are shared: every user can load them. Saving one under the same name makes your own copy.
+- The examples that come with FlyPatch live in its `examples/` folder and can't be changed from the editor. Saving one makes your own copy, which is used instead from then on.
 
 ## Good to know
 

@@ -1,0 +1,12 @@
+# Add a model-only LoRA if one matching the name is installed, otherwise just log a note.
+# model() finds a model by a loose name: exact path, file name, glob ("*detail*") or part of the name.
+# any: true picks the best match instead of failing when several match.
+
+param lora = "detail"                    # Part of the LoRA's file name
+param strength = 0.6 between 0 and 2     # LoRA strength
+
+if has_model(lora, folder: "loras", any: true):
+	on model:
+		@model = new LoraLoaderModelOnly { model: @model, lora_name: model(lora, folder: "loras", any: true), strength_model: strength }
+else:
+	log "optional LoRA: no LoRA with '" + lora + "' in its name, skipping"

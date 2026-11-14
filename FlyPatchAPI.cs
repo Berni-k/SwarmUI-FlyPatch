@@ -25,6 +25,12 @@ public static class FlyPatchAPI
     /// <summary>Subfolder of <see cref="PatchDir"/> with one folder of saved scripts per user. It is never listed or read as shared scripts.</summary>
     public const string UsersFolder = "Users";
 
+    /// <summary>Name prefix of the example scripts that come with FlyPatch (eg "examples/03 upscale"). They're read-only; saving one makes the user's own copy.</summary>
+    public const string ExamplesPrefix = "examples/";
+
+    /// <summary>The 'examples' folder inside the extension, set when the extension loads (null before).</summary>
+    public static string ExamplesDir;
+
     /// <summary>The permission needed for saved scripts (the same one as for using patches).</summary>
     public static PermInfo ScriptPermission => ComfyUIBackendExtension.PermDynamicCustomWorkflows;
 
@@ -82,28 +88,39 @@ public static class FlyPatchAPI
         return Path.Combine(PatchDir, cleanName + FileExtension);
     }
 
-    /// <summary>The file of a saved script the user can read: their own if there is one, otherwise the shared one, or null if neither exists.</summary>
-    public static string FindScript(Session session, string cleanName)
+    /// <summary>File path of a cleaned script name among the examples that come with FlyPatch, or null for names outside 'examples/'.</summary>
+    public static string ExamplePathFor(string cleanName)
     {
-        string own = UserPathFor(session, cleanName);
-        if (File.Exists(own))
+        if (ExamplesDir is null || !cleanName.StartsWith(ExamplesPrefix, StringComparison.OrdinalIgnoreCase))
         {
-            return own;
+            return null;
         }
-        string shared = SharedPathFor(cleanName);
-        return shared is not null && File.Exists(shared) ? shared : null;
+        return Path.Combine(ExamplesDir, cleanName[ExamplesPrefix.Length..] + FileExtension);
     }
 
-    /// <summary>Adds the names of the scripts saved under a folder (relative, with '/' and no extension), skipping the per-user area when listing the shared folder.</summary>
-    public static void AddScriptNames(string dir, HashSet<string> names, bool isShared)
+    /// <summary>The file of a saved script the user can read: their own if there is one, otherwise a shared one, otherwise an example that comes with FlyPatch, or null.</summary>
+    public static string FindScript(Session session, string cleanName)
     {
-        if (!Directory.Exists(dir))
+        foreach (string path in new[] { UserPathFor(session, cleanName), SharedPathFor(cleanName), ExamplePathFor(cleanName) })
+        {
+            if (path is not null && File.Exists(path))
+            {
+                return path;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Adds the names of the scripts saved under a folder (relative, with '/' and no extension, after <paramref name="prefix"/>), skipping the per-user area when listing the shared folder.</summary>
+    public static void AddScriptNames(string dir, HashSet<string> names, bool isShared, string prefix = "")
+    {
+        if (dir is null || !Directory.Exists(dir))
         {
             return;
         }
         foreach (string file in Directory.EnumerateFiles(dir, "*" + FileExtension, SearchOption.AllDirectories))
         {
-            string name = Path.GetRelativePath(dir, file).Replace('\\', '/')[..^FileExtension.Length];
+            string name = prefix + Path.GetRelativePath(dir, file).Replace('\\', '/')[..^FileExtension.Length];
             if (!isShared || SharedPathFor(name) is not null)
             {
                 names.Add(name);
@@ -111,16 +128,17 @@ public static class FlyPatchAPI
         }
     }
 
-    [API.APIDescription("Lists the saved FlyPatch scripts the user can load: their own and the shared ones.", "\"scripts\": [\"name\", \"folder/name\"]")]
+    [API.APIDescription("Lists the saved FlyPatch scripts the user can load: their own, the shared ones and the examples that come with FlyPatch.", "\"scripts\": [\"name\", \"folder/name\"]")]
     public static async Task<JObject> FlyPatchListScripts(Session session)
     {
         HashSet<string> names = [];
         AddScriptNames(UserDir(session), names, false);
         AddScriptNames(PatchDir, names, true);
+        AddScriptNames(ExamplesDir, names, false, ExamplesPrefix);
         return new JObject() { ["scripts"] = new JArray(names.Order().ToArray()) };
     }
 
-    [API.APIDescription("Loads a saved FlyPatch script: the user's own one of that name, or else the shared one.", "\"name\": \"name\", \"script\": \"...\"")]
+    [API.APIDescription("Loads a saved FlyPatch script: the user's own one of that name, or else a shared one, or else an example that comes with FlyPatch.", "\"name\": \"name\", \"script\": \"...\"")]
     public static async Task<JObject> FlyPatchLoadScript(Session session,
         [API.APIParameter("The script name, as given by FlyPatchListScripts.")] string name)
     {
@@ -155,7 +173,7 @@ public static class FlyPatchAPI
         return new JObject() { ["success"] = true, ["name"] = clean };
     }
 
-    [API.APIDescription("Deletes one of the user's own saved FlyPatch scripts (shared scripts can't be deleted here).", "\"success\": true")]
+    [API.APIDescription("Deletes one of the user's own saved FlyPatch scripts (shared scripts and the examples that come with FlyPatch can't be deleted here).", "\"success\": true")]
     public static async Task<JObject> FlyPatchDeleteScript(Session session,
         [API.APIParameter("The script name.")] string name)
     {
@@ -165,7 +183,7 @@ public static class FlyPatchAPI
         {
             if (clean is not null && FindScript(session, clean) is not null)
             {
-                return new JObject() { ["error"] = $"'{clean}' is a shared script; only scripts you saved yourself can be deleted here." };
+                return new JObject() { ["error"] = $"'{clean}' is a shared script or an example that comes with FlyPatch; only scripts you saved yourself can be deleted here." };
             }
             return new JObject() { ["error"] = $"No saved FlyPatch script named '{name}'." };
         }

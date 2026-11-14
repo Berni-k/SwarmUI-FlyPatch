@@ -48,6 +48,32 @@ if (scriptsArg >= 0 && scriptsArg + 1 < args.Length)
     }
 }
 
+// ---- 0b. Every example script that comes with FlyPatch parses ----
+foreach (string file in Directory.EnumerateFiles("examples", "*.flyp", SearchOption.AllDirectories))
+{
+    string src = File.ReadAllText(file);
+    try
+    {
+        Parser.ParseSource(src);
+        Check($"example parses: {Path.GetFileName(file)}", true);
+    }
+    catch (FlyPatchException ex)
+    {
+        Check($"example parses: {Path.GetFileName(file)}", false, ex.Format(src.Split('\n')));
+    }
+}
+FlyPatch.FlyPatchAPI.ExamplesDir = Path.GetFullPath("examples");
+Check("examples: names map into the examples folder", FlyPatch.FlyPatchAPI.ExamplePathFor("examples/01 sampler tweaks") == Path.Combine(Path.GetFullPath("examples"), "01 sampler tweaks.flyp")
+    && File.Exists(FlyPatch.FlyPatchAPI.ExamplePathFor("examples/01 sampler tweaks")));
+Check("examples: other names aren't examples", FlyPatch.FlyPatchAPI.ExamplePathFor("sharpen") is null && FlyPatch.FlyPatchAPI.ExamplePathFor("my/examples/x") is null);
+HashSet<string> exampleNames = [];
+FlyPatch.FlyPatchAPI.AddScriptNames(FlyPatch.FlyPatchAPI.ExamplesDir, exampleNames, false, FlyPatch.FlyPatchAPI.ExamplesPrefix);
+Check("examples: listed with the examples/ prefix", exampleNames.Count >= 10 && exampleNames.All(n => n.StartsWith("examples/")) && exampleNames.Contains("examples/10 sharpen with settings"), string.Join(", ", exampleNames));
+foreach (string name in exampleNames)
+{
+    Check($"examples: name survives cleaning: {name}", FlyPatch.FlyPatchAPI.CleanName(name) == name, FlyPatch.FlyPatchAPI.CleanName(name));
+}
+
 // ---- 1. Parse every code block in the language doc ----
 string spec = File.ReadAllText("docs/FlyPatch_Language.md");
 int blockNum = 0;

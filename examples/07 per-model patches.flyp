@@ -1,0 +1,17 @@
+# Different patches for different model families.
+# An 'if' outside any block is decided before the workflow is built, from built-ins like $model.compat.
+
+if $model.compat ~ "flux":
+	# Flux is CFG-distilled: blank out the negative conditioning.
+	on pre_sample:
+		@negative = new ConditioningZeroOut { conditioning: @negative }
+elif $model.compat == "stable-diffusion-xl-v1":
+	on model:
+		@model = new FreeU_V2 { model: @model, b1: 1.3, b2: 1.4, s1: 0.9, s2: 0.2 }
+else:
+	log "per-model patches: nothing to do for " + $model.compat
+
+# Patch only the refiner model ('on every_model' runs for each model Swarm loads).
+on every_model:
+	if $load.type == "Refiner":
+		@model = new PerturbedAttentionGuidance { model: @model, scale: 2 }

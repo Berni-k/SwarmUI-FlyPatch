@@ -1,0 +1,9 @@
+# Insert a small chain of nodes right after the last VAE decode.
+# 'splice' on a node (or one of its outputs) goes after it; on an input, eg SwarmKSampler.model,
+# it goes before that input instead.
+# $in is the original output and $prev the line above. The last line's output replaces $in
+# everywhere it was used.
+
+splice VAEDecode[last]:
+	new ImageSharpen { image: $in, sharpen_radius: 1, sigma: 0.5, alpha: 0.4 }
+	new ImageScaleBy { image: $prev, upscale_method: "lanczos", scale_by: 1.25 }
