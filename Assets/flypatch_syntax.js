@@ -370,19 +370,68 @@ class FlyPatchCodeKeys {
         this.textarea = textarea;
         /** Returns true while another handler owns the keys. */
         this.isBusy = isBusy;
+        /** Indentation unit. Always a tab: scripts indented with spaces are converted when loaded or pasted (see tabsForSpaces). */
+        this.indent = '\t';
         textarea.addEventListener('keydown', e => this.onKeyDown(e));
+        textarea.addEventListener('paste', e => this.onPaste(e));
     }
 
-    /** Indentation unit: a tab, or 4 spaces for a script that's already indented with spaces (so its blocks don't mix the two). */
-    get indent() {
-        let first = this.textarea.value.match(/^[ \t]+(?=\S)/m);
-        return first && first[0][0] == ' ' ? '    ' : '\t';
+    /**
+     * Converts a script's space indentation to tabs. The script's own indent width (its smallest top-level space indentation, usually 4) becomes one tab;
+     * a remainder narrower than that stays as spaces. Only whitespace between tokens changes, so text inside strings (eg '"""' blocks) is kept as it is.
+     */
+    static tabsForSpaces(text) {
+        let tokens = flyPatchSyntax.tokenize(text);
+        let runs = [];
+        let depth = 0;
+        for (let i = 0; i < tokens.length; i++) {
+            let token = tokens[i];
+            if (token.type == 'punct' && '{(['.includes(token.text)) {
+                depth++;
+            }
+            else if (token.type == 'punct' && '})]'.includes(token.text)) {
+                depth = Math.max(0, depth - 1);
+            }
+            else if (token.type == 'space' && (token.start == 0 || token.text.includes('\n'))) {
+                runs.push({ index: i, topLevel: depth == 0, fromStart: token.start == 0 });
+            }
+        }
+        let unit = 0;
+        for (let run of runs) {
+            let text = tokens[run.index].text;
+            let indent = run.fromStart ? text : text.substring(text.lastIndexOf('\n') + 1);
+            if (run.topLevel && indent.length > 0 && /^ +$/.test(indent) && (unit == 0 || indent.length < unit)) {
+                unit = indent.length;
+            }
+        }
+        if (unit == 0) {
+            return text;
+        }
+        let convert = indent => {
+            if (!indent.includes(' ')) {
+                return indent;
+            }
+            let columns = 0;
+            for (let c of indent) {
+                columns += c == '\t' ? unit : 1;
+            }
+            return '\t'.repeat(Math.floor(columns / unit)) + ' '.repeat(columns % unit);
+        };
+        for (let run of runs) {
+            let token = tokens[run.index];
+            token.text = run.fromStart ? token.text.replace(/^[ \t]*/, convert) : token.text.replace(/\n[ \t]*/g, m => '\n' + convert(m.substring(1)));
+        }
+        return tokens.map(t => t.text).join('');
     }
 
-    /** Converts a snippet's tab indentation to this script's indentation unit. */
-    matchIndent(code) {
-        let unit = this.indent;
-        return unit == '\t' ? code : code.replace(/^\t+/gm, tabs => unit.repeat(tabs.length));
+    /** Pastes text with its space indentation turned into tabs. */
+    onPaste(e) {
+        let text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+        if (!text || !/^ +\S/m.test(text)) {
+            return;
+        }
+        e.preventDefault();
+        this.insertText(FlyPatchCodeKeys.tabsForSpaces(text.replace(/\r\n?/g, '\n')));
     }
 
     /** Replaces the selection with text, keeping undo history where the browser supports it. */

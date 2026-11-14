@@ -185,7 +185,8 @@ class FlyPatchEditor {
         else {
             this.setText(target.text);
             this.currentFile = target.name || '';
-            this.fileText = target.name ? (target.savedText != null ? target.savedText : target.text) : '';
+            // Compared with the editor text, which has tabs for indentation: a saved script indented with spaces isn't 'changed' just by opening it.
+            this.fileText = target.name ? FlyPatchCodeKeys.tabsForSpaces(target.savedText != null ? target.savedText : target.text) : '';
         }
         this.refreshFileList();
         if (!this.hasNodeInfo()) {
@@ -208,7 +209,6 @@ class FlyPatchEditor {
      * (one level deeper after a line ending in ':'). Without a known cursor position, it goes at the end of the script.
      */
     insertSnippet(code) {
-        code = this.codeKeys.matchIndent(code);
         if (this.snippetOpensBlock(code)) {
             this.insertTopLevelSnippet(code);
             return;
@@ -404,10 +404,10 @@ class FlyPatchEditor {
         this.lineInfo.textContent = parts.length > 0 ? `cursor line: ${parts.join(', ')}` : '';
     }
 
-    /** Replaces the editor text. */
+    /** Replaces the editor text, with any space indentation turned into tabs. */
     setText(text) {
         this.caretKnown = false;
-        this.textarea.value = text;
+        this.textarea.value = FlyPatchCodeKeys.tabsForSpaces(text);
         this.textarea.scrollTop = 0;
         this.textarea.scrollLeft = 0;
     }
@@ -705,7 +705,7 @@ class FlyPatchEditor {
         }
         genericRequest('FlyPatchLoadScript', { name: name }, data => {
             this.currentFile = data.name;
-            this.fileText = data.script;
+            this.fileText = FlyPatchCodeKeys.tabsForSpaces(data.script);
             this.setText(data.script);
             this.updateFileStatus();
             this.runPreview();
@@ -1068,6 +1068,11 @@ class FlyPatchHelper {
         }
     }
 
+    /** A script's text for telling whether it differs from its saved version: settings and indentation style (tabs or spaces) don't count. */
+    comparableText(text) {
+        return FlyPatchCodeKeys.tabsForSpaces(FlyPatchParamControls.withoutParamValues(text)).trim();
+    }
+
     /** Notes about the script: not saved on this server, or changed from the saved script (settings aside). */
     notes(entry) {
         let notes = [];
@@ -1076,7 +1081,7 @@ class FlyPatchHelper {
             if (saved === false || (this.savedNames && !this.savedNames.includes(entry.name))) {
                 notes.push({ text: 'not saved on this server (kept as its own script)', kind: 'warn' });
             }
-            else if (typeof saved == 'string' && FlyPatchParamControls.withoutParamValues(saved).trim() != FlyPatchParamControls.withoutParamValues(entry.text).trim()) {
+            else if (typeof saved == 'string' && this.comparableText(saved) != this.comparableText(entry.text)) {
                 notes.push({ text: 'edited (differs from the saved script)', kind: 'info' });
             }
         }
