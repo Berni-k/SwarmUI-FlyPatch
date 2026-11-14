@@ -49,7 +49,7 @@ if (scriptsArg >= 0 && scriptsArg + 1 < args.Length)
 }
 
 // ---- 1. Parse every code block in the language doc ----
-string spec = File.ReadAllText("FlyPatch_Language.md");
+string spec = File.ReadAllText("docs/FlyPatch_Language.md");
 int blockNum = 0;
 foreach (Match m in Regex.Matches(spec, "```\\n(.*?)```", RegexOptions.Singleline))
 {

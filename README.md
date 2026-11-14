@@ -1,62 +1,86 @@
 # FlyPatch
 
-A [SwarmUI](https://github.com/mcmonkeyprojects/SwarmUI) extension that patches the ComfyUI workflow Swarm generates, using a small script language.
+A [SwarmUI](https://github.com/mcmonkeyprojects/SwarmUI) extension that makes it easy to add new or modified nodes to any existing SwarmUI generation. No coding or special extensions needed.
 
-<!-- TODO: a short pitch and a screenshot of the editor. -->
+![The FlyPatch editor: a short patch on the left, Swarm's workflow with the patch applied on the right](docs/image/Screenshot_Editor.png)
 
-## What it does
+Swarm builds a ComfyUI workflow for every generation. FlyPatch lets you change that workflow on the fly: put a node after the decode, swap a sampler setting Swarm doesn't expose, bypass a LoRA, and keep using Swarm's normal Generate tab for everything else.
 
-- Adds a **FlyPatch** parameter group to the Generate tab. Pick a saved script, or write one in the editor.
-- Scripts add, change, splice, reroute, bypass or remove nodes at fixed points of the generation (after model load, before sampling, before decode, on the final image, ...).
-- The editor shows a live preview of Swarm's workflow with the patch applied, highlights what each line touches, and can turn a workflow you changed in ComfyUI into a patch.
+## What you can do
 
-See [FlyPatch_Language.md](FlyPatch_Language.md) for the full language.
+- **Add nodes** anywhere in the workflow, eg sharpen, upscale or color-correct the final image, or patch the model before sampling.
+- **Change any node's values**, including the ones Swarm has no parameter for.
+- **Bypass or remove** nodes Swarm adds.
+- **See every change live.** The editor shows Swarm's real workflow for your current settings, with new, changed, rewired and removed nodes marked.
+- **Click instead of type.** The wrench on any node, input or output offers ready-made patch lines, and **+ Add node** searches every installed node.
+- **Turn a ComfyUI edit into a patch.** Send Swarm's workflow to the Comfy Workflow tab, change it there, and **Diff workflow** writes the patch for you.
+- **Reuse anywhere.** The whole patch is stored in the generation's parameters, so presets and image metadata carry it to any server.
 
-<!-- TODO: a small before/after example. -->
+A patch is a few readable lines:
 
-## Requirements and limits
+```
+splice after VAEDecode.IMAGE:
+    new ImageSharpen { image: $in, sharpen_radius: 1, sigma: 0.5, alpha: 0.3 }
 
-- A ComfyUI backend (the self-start backend, or a ComfyUI API backend).
-- Only workflows built by Swarm's workflow generator are patched, not custom workflows run from the Comfy Workflow tab.
-- The editor's live preview needs a running local ComfyUI backend.
-- Using scripts and saving them needs the `ComfyUI Dynamic Custom Workflows` permission. The editor's preview, Diff workflow, To ComfyUI and node autocomplete also need `ComfyUI Direct Calls`, like Swarm's own Comfy Workflow tab. Both go to power users and admins by default.
+SwarmKSampler.steps = 8
+SwarmKSampler.sampler_name = "dpmpp_2m_sde"
+
+bypass LoraLoader
+```
 
 ## Installation
 
-1. Clone this repository into `SwarmUI/src/Extensions/` (so the files end up in `SwarmUI/src/Extensions/SwarmUI-FlyPatch/`).
-2. Restart SwarmUI, using the update script or a `launch-dev` script so the extension gets built.
+1. Clone this repository into `SwarmUI/src/Extensions/`.
+2. Restart SwarmUI with the update script or a `launch-dev` script, so the extension gets built.
 
 <!-- TODO: add the repository URL once published, and the Server -> Extensions route once listed. -->
 
 ## Usage
 
-1. On the Generate tab, enable **Display Advanced Options**.
-2. Open the **FlyPatch** group and turn it on.
-3. Pick a saved script from the dropdown, or press **Edit Script** to write one.
+1. On the Generate tab, enable **Display Advanced Options**, then open the **FlyPatch** group and switch it on.
+2. Pick a saved script from the dropdown, or press **Edit Script** to open the editor.
+3. In the editor, write or click together your patch and check the preview. **Save** it to reuse it later, then press **Apply & Close**.
+4. Generate as usual.
 
-Saved scripts can also run straight from the prompt, with Swarm's tag syntax: `<flypatch:sharpen>`, or `<flypatch[amount=0.8]:sharpen>` to change a setting. The scripts a prompt ran are kept in the image's parameters, so reusing them runs the same scripts on any server. See section 12 of the language reference.
+Scripts can declare settings (`param strength = 0.4 between 0 and 1`). Each one becomes a slider, checkbox, dropdown or text box in the FlyPatch group, so a saved script can be tuned without opening the editor.
 
-<!-- TODO: walk through the editor (preview, wrench menu, Add node, Diff workflow, To ComfyUI). -->
+### From the prompt
+
+Saved scripts also run straight from the prompt, with Swarm's tag syntax:
+
+- `<flypatch:sharpen>` runs the saved script `sharpen` on this generation.
+- `<flypatch[strength=0.8, upscale=true]:sharpen>` also changes some of its settings.
+
+The scripts a prompt ran are kept in the image's parameters too, so reusing them runs the same scripts on any server.
+
+## Screenshots
+
+**The FlyPatch group** on the Generate tab: the chosen script, its description and code, and its settings as normal Swarm controls.
+
+<img src="docs/image/Screenshot_GenerateGroup.png" alt="The FlyPatch group on the Generate tab, with a sharpen script and its settings" width="374">
+
+**Patch snippets:** the wrench on a node offers ready-made lines, like patching a slot in a build stage, inserting a node after it, setting its values, or bypassing it.
+
+![The wrench menu for a text-encode node, listing patch snippets](docs/image/Screenshot_Snippets.png)
 
 ## Saved scripts
 
 - Your scripts are saved in `Data/FlyPatch/Users/<your user>/`.
 - Scripts placed directly in `Data/FlyPatch/` (outside the `Users` folder) are shared: every user can load them. Saving one under the same name makes your own copy.
-- The script text itself goes into the generation parameters, so presets and image metadata carry the whole script.
 
-## Network connections
+## Good to know
 
-FlyPatch makes no external web connections.
+- FlyPatch patches the workflows Swarm builds from the Generate tab. Custom workflows run from the Comfy Workflow tab are left as they are.
+- Patches are checked before anything generates. Errors name the line, and the editor highlights it.
+
+## Learn more
+
+The [FlyPatch language reference](docs/FlyPatch_Language.md) covers everything a script can do: selectors, build stages (hooks), slots, settings, model lookup and recipes.
 
 ## Updating and uninstalling
 
 - Update from **Server -> Extensions**, or with `git pull` in the extension folder, then restart SwarmUI.
 - To uninstall, delete the `SwarmUI-FlyPatch` folder and restart SwarmUI. Saved scripts stay in `Data/FlyPatch/`.
-
-## Development
-
-- `run_tests.bat` / `run_tests.sh` run the tests in `Tests/` (needs SwarmUI built once).
-- `Tests/uitest/index.html` is a test page for the editor without a running Swarm (see the comment at its top).
 
 ## License
 

@@ -58,7 +58,7 @@ public class FlyPatchExtension : Extension
         FlyPatchGroup = new("FlyPatch", Toggles: true, Open: false, IsAdvanced: true, OrderPriority: 50,
             Description: "Patch the generated ComfyUI workflow with a FlyPatch script.\nOnly applies to workflows built by Swarm's workflow generator, not to custom workflows run from the Comfy Workflow tab.");
         ScriptParam = T2IParamTypes.Register<string>(new("FlyPatch Script",
-            "The FlyPatch script that modifies the generated ComfyUI workflow (the whole text, so it works on any server).\nSee the FlyPatch extension's FlyPatch_Language.md for the language.",
+            "The FlyPatch script that modifies the generated ComfyUI workflow (the whole text, so it works on any server).\nSee the FlyPatch extension's docs/FlyPatch_Language.md for the language.",
             "", Group: FlyPatchGroup, ViewType: ParamViewType.BIG, FeatureFlag: "comfyui", Permission: ComfyUIBackendExtension.PermDynamicCustomWorkflows, OrderPriority: 1, ChangeWeight: 0));
         ScriptNameParam = T2IParamTypes.Register<string>(new("FlyPatch Script Name",
             "Name of the saved FlyPatch script the FlyPatch Script came from. Only informational: the FlyPatch Script holds everything that runs.",
