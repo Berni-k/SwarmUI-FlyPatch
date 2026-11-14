@@ -1055,22 +1055,6 @@ class FlyPatchHelper {
         }
     }
 
-    /** A short summary of a script: its size, hooks and settings, eg "4 lines · on model · 2 settings". */
-    summary(entry) {
-        let lines = entry.text.split('\n');
-        let code = lines.filter(l => l.trim().length > 0 && !l.trim().startsWith('#'));
-        let hooks = [...new Set(lines.map(l => l.match(/^on[ \t]+(\w+)[ \t]*:/)).filter(m => m).map(m => m[1]))];
-        let params = FlyPatchParamControls.paramsOf(entry.text).length;
-        let stats = [`${code.length} line${code.length == 1 ? '' : 's'}`];
-        if (hooks.length > 0) {
-            stats.push(`on ${hooks.join(', ')}`);
-        }
-        if (params > 0) {
-            stats.push(`${params} setting${params == 1 ? '' : 's'}`);
-        }
-        return stats.join(' · ');
-    }
-
     /** Notes about the script: not saved on this server, or changed from the saved script (settings aside). */
     notes(entry) {
         let notes = [];
@@ -1102,7 +1086,26 @@ class FlyPatchHelper {
         });
     }
 
-    /** Draws the group with Swarm's own inputs: the script dropdown, an Edit button with the script's summary and notes, then its settings. */
+    /**
+     * A read-only view of the script: its first comment line as a description, then its code (without comment and blank lines), highlighted.
+     * Editing happens in the editor (the Edit Script button).
+     */
+    scriptBoxHtml(entry) {
+        let lines = entry.text.split('\n');
+        let first = lines.find(l => l.trim().length > 0) || '';
+        let description = first.trim().startsWith('#') ? first.trim().replace(/^#+\s*/, '') : '';
+        let code = lines.filter(l => l.trim().length > 0 && !l.trim().startsWith('#')).join('\n');
+        let html = '<div class="flypatch-script-box">';
+        if (description) {
+            html += `<div class="flypatch-script-desc">${escapeHtmlNoBr(description)}</div>`;
+        }
+        if (code) {
+            html += `<pre class="flypatch-script-code">${flyPatchSyntax.toHtml(code)}</pre>`;
+        }
+        return html + '</div>';
+    }
+
+    /** Draws the group with Swarm's own inputs: the script dropdown, a view of the script, an Edit button with any notes, then its settings. */
     render() {
         if (!this.root) {
             return;
@@ -1111,23 +1114,23 @@ class FlyPatchHelper {
         let hasScript = entry.text.trim().length > 0;
         let names = this.savedNames || [];
         let values = [''].concat(names);
-        let labels = [hasScript && !entry.name ? '(own script)' : '(none)'].concat(names);
+        let labels = [hasScript && !entry.name ? 'Custom script' : 'None'].concat(names);
         if (entry.name && !names.includes(entry.name)) {
             values.push(entry.name);
-            labels.push(`${entry.name} (not saved here)`);
+            labels.push(entry.name);
         }
         let id = 'flypatch_script_select';
         let description = 'The saved FlyPatch script to apply. Edit Script opens the FlyPatch editor on it (or on a new script).';
         let html = makeGenericPopover(id, 'Script', 'dropdown', description, '') + makeDropdownInput(null, id, '', 'Script', description, values, entry.name, false, true, labels, true);
-        let info = [];
         if (hasScript) {
-            info.push(this.summary(entry));
-            info = info.concat(this.notes(entry).map(n => n.text));
+            html += this.scriptBoxHtml(entry);
         }
-        html += `<div class="flypatch-group-row"><button class="basic-button flypatch-script-edit">Edit Script</button> <span class="flypatch-group-info">${escapeHtmlNoBr(info.join(' · '))}</span></div>`;
+        let notes = hasScript ? this.notes(entry).map(n => n.text) : [];
+        html += `<div class="flypatch-group-row"><button class="basic-button flypatch-script-edit">Edit Script</button> <span class="flypatch-group-info">${escapeHtmlNoBr(notes.join(' · '))}</span></div>`;
         html += `<div class="flypatch-param-controls"></div>`;
         this.root.innerHTML = html;
         let select = document.getElementById(id);
+        select.classList.add('flypatch-script-select');
         select.value = entry.name;
         select.addEventListener('change', () => {
             let name = select.value;

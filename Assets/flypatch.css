@@ -66,7 +66,38 @@
 .flypatch-hidden-param {
     display: none !important;
 }
-/* Everything else in the group is Swarm's own inputs; this is just the summary text next to the Edit Script button. */
+/* The rest of the group is Swarm's own inputs; these are the script dropdown's width, the read-only script view and the notes next to Edit Script. */
+/* A full-width item of Swarm's (wrapping, flex) group content, like its wide parameters; min-width 0 so long code lines scroll inside
+   the script view instead of stretching the group. */
+.flypatch-group {
+    flex-basis: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+}
+/* Capped so the label and dropdown fit side by side in the narrowest sidebar (a long name is just cut off in the closed dropdown). */
+.auto-dropdown.flypatch-script-select {
+    max-width: min(9rem, calc(100% - 16px)) !important;
+}
+.flypatch-script-box {
+    margin: 0.2rem 0 0.3rem;
+}
+.flypatch-script-desc {
+    font-size: 0.85rem;
+    margin-bottom: 0.15rem;
+}
+.flypatch-script-code {
+    margin: 0;
+    padding: 0.3rem 0.45rem;
+    max-height: 12rem;
+    overflow: auto;
+    border-radius: 0.5rem;
+    background: var(--background);
+    color: var(--text);
+    font-family: var(--font-monospace), monospace;
+    font-size: 0.75rem;
+    line-height: 1.35;
+    white-space: pre;
+}
 .flypatch-group-info {
     font-size: 0.8rem;
     color: var(--text-soft);

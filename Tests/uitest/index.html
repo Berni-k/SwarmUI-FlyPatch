@@ -4,44 +4,41 @@
 <meta charset="utf-8">
 <title>FlyPatch UI test</title>
 <!--
-    Test page for the FlyPatch editor, without a running Swarm: Swarm's own util.js, translator.js, site.js and site.css (for its parameter
-    inputs), stubs for the rest of Swarm's page functions, and canned server responses.
+    Test page for the FlyPatch editor, without a running Swarm. It loads the same stylesheets as Swarm's generate page, in the same order
+    (Bootstrap, site.css, genpage.css, then the default 'modern_dark' theme), Swarm's own util.js, translator.js and site.js (for its parameter
+    inputs), stubs for the rest of Swarm's page functions, and canned server responses. The parameters sit in Swarm's group markup.
     Run the tests first (they write mock.js), then serve Swarm's src folder (so both FlyPatch and Swarm's wwwroot are reachable), eg:
         python -m http.server 8765    (from src)
         http://127.0.0.1:8765/Extensions/FlyPatch/Tests/uitest/index.html
-    The colors mimic Swarm's default theme, including its pure red/green/yellow.
 -->
+<link rel="stylesheet" href="../../../../wwwroot/css/bootstrap.min.css">
 <link rel="stylesheet" href="../../../../wwwroot/css/site.css">
-<style>
-:root {
-    --background: #1b1d22; --background-soft: #24272e; --text: #dcdfe4; --text-soft: #8b919c; --light-border: #3a3f4a;
-    --emphasis: #4c8bf5; --red: #ff0000; --green: #00ff00; --yellow: #ffff00; --font-monospace: Consolas;
-    --popup-back: #2b2f38; --button-background: #303540; --button-text: #dcdfe4;
-}
-body { background: var(--background); color: var(--text); font-family: sans-serif; margin: 0; }
-.basic-button { background: var(--button-background); color: var(--button-text); border: 1px solid var(--light-border); padding: 2px 10px; border-radius: 4px; cursor: pointer; }
-select, .auto-input-text { background: var(--background-soft); color: var(--text); border: 1px solid var(--light-border); border-radius: 4px; padding: 2px 4px; }
-.sidebar { width: 380px; padding: 12px; background: var(--background-soft); }
-.auto-text { width: 100%; background: #15171b; color: var(--text); border: 1px solid var(--light-border); border-radius: 4px; padding: 4px 6px; box-sizing: border-box; font-size: 14px; line-height: 1.4; resize: vertical; }
-.modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; }
-.modal-content { background: var(--background); border: 1px solid var(--light-border); border-radius: 6px; }
-.modal-dialog { margin: 0 auto; }
-</style>
 <link rel="stylesheet" href="../../Assets/flypatch.css">
+<link rel="stylesheet" href="../../../../wwwroot/css/genpage.css">
+<link rel="stylesheet" href="../../../../wwwroot/css/themes/modern.css">
+<link rel="stylesheet" href="../../../../wwwroot/css/themes/modern_dark.css">
+<style>
+/* Only the test page's own frame: a resizable stand-in for Swarm's parameter sidebar. */
+.test-sidebar { width: 380px; padding: 8px; }
+</style>
 </head>
 <body>
 <!-- Swarm's site.js looks for this on load. -->
 <div id="input_image_browser_upload_container" style="display: none;"></div>
-<div class="sidebar">
-  <div class="auto-input auto-text-box">
-    <label><span class="auto-input-name">FlyPatch Script</span></label>
-    <textarea class="auto-text auto-text-block" id="input_flypatchscript" rows="6"></textarea>
+<div class="test-sidebar sidebar">
+  <div class="input-group input-group-open" id="auto-group-flypatch">
+    <span id="input_group_flypatch" class="input-group-header"><span class="header-label-wrap"><span class="header-label">FlyPatch</span><span class="header-label-spacer"></span><span class="header-label-counter"></span><input type="checkbox" id="input_group_content_flypatch_toggle" title="group toggle"></span></span>
+    <div class="input-group-content" id="input_group_content_flypatch">
+      <div class="auto-input auto-text-box auto-input-flex-wide">
+        <label><span class="auto-input-name">FlyPatch Script</span></label>
+        <textarea class="auto-text auto-text-block" id="input_flypatchscript" rows="2"></textarea>
+      </div>
+      <div class="auto-input auto-text-box auto-input-flex auto-input-flex-wide">
+        <label><span class="auto-input-name">FlyPatch Script Name</span></label>
+        <textarea class="auto-text" id="input_flypatchscriptname" rows="1"></textarea>
+      </div>
+    </div>
   </div>
-  <div class="auto-input auto-text-box">
-    <label><span class="auto-input-name">FlyPatch Script Name</span></label>
-    <input type="text" class="auto-input-text" id="input_flypatchscriptname">
-  </div>
-  <label><input type="checkbox" id="input_group_content_flypatch_toggle"> group toggle</label>
 </div>
 <script src="../../../../wwwroot/js/util.js"></script>
 <script src="../../../../wwwroot/js/translator.js"></script>
