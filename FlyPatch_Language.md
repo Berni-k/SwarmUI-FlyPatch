@@ -332,7 +332,7 @@ model("detail", any: true)                # best of several matches
 has_model("4x-UltraSharp", folder: "upscale_models")
 ```
 
-- As an input value: searches that input's dropdown (works for custom nodes). Otherwise, or as fallback with `folder:`, searches that folder, read fresh.
+- As an input value: searches that input's dropdown (works for custom nodes). Otherwise, or as fallback with `folder:`, searches that folder, read fresh. The folder must be a plain name inside the model folders (letters, digits, `_`, `-`, spaces and `/`; no `..` or drive paths).
 - First rule with a hit wins: exact path; path without extension; file name (with or without extension); glob; file name contains; path contains. Ignores case and slash direction.
 - Several matches: error listing them, unless `any: true` (shortest path). None: error with close names. `has_model` returns `false` instead.
 

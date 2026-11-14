@@ -45,11 +45,19 @@ public static class ModelResolver
         return dot > slash + 1 ? path[..dot] : path;
     }
 
+    /// <summary>A model folder name a script may list: plain relative names only (no '..', drive letters or leading '/'), eg 'loras' or 'upscale_models/extra'.</summary>
+    public static readonly Regex FolderNameMatcher = new(@"^[A-Za-z0-9_\- ]+(/[A-Za-z0-9_\- ]+)*$", RegexOptions.Compiled);
+
     /// <summary>Lists the models in a Comfy model folder, with the given folder separator.</summary>
     /// <param name="folder">Comfy folder name, eg 'loras' or 'upscale_models'.</param>
     /// <param name="separator">The separator the backend expects.</param>
     public static List<string> ListFolder(string folder, string separator)
     {
+        folder = folder.Replace('\\', '/').Trim();
+        if (!FolderNameMatcher.IsMatch(folder))
+        {
+            throw new FlyPatchException($"model folder '{folder}' must be a plain folder name inside the model folders (eg \"loras\" or \"upscale_models\")");
+        }
         IEnumerable<string> names;
         if (FolderToSwarmSet.TryGetValue(folder.ToLowerInvariant(), out string setName) && Program.T2IModelSets.TryGetValue(setName, out T2IModelHandler handler))
         {
