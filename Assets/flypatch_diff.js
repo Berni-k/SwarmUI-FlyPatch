@@ -172,9 +172,9 @@ class FlyPatchDiffDialog {
 
     /**
      * Sends the workflow text and the current generate parameters to the server for comparison.
-     * @param retried True when re-sending after the server asked for the full input (see FlyPatchEditor.prepareUpload).
+     * The real input goes along, images included, so embedded images match the ones in the compared workflow.
      */
-    compare(workflowText, sourceName, retried = false) {
+    compare(workflowText, sourceName) {
         let input;
         try {
             input = getGenInput();
@@ -186,21 +186,10 @@ class FlyPatchDiffDialog {
         let seq = ++this.seq;
         this.overlay.querySelector('.fp-step-import').classList.remove('fp-step-next');
         this.showStatus(`Comparing ${sourceName} with Swarm's workflow...`);
-        let upload = this.editor.prepareUpload(input, retried);
-        let request = { input: upload.input, new_fingerprints: upload.newFingerprints, workflow: workflowText, names: this.editor.autocomplete.scriptVariables() };
+        let request = { input: input, workflow: workflowText, names: this.editor.autocomplete.scriptVariables() };
         genericRequest('FlyPatchDiffWorkflow', request, data => {
             if (seq != this.seq) {
                 return;
-            }
-            if (data.need_full) {
-                this.editor.sentFingerprints.clear();
-                if (!retried) {
-                    this.compare(workflowText, sourceName, true);
-                }
-                return;
-            }
-            for (let fingerprint of Object.values(upload.newFingerprints)) {
-                this.editor.sentFingerprints.add(fingerprint);
             }
             this.result = data;
             this.result.source = sourceName;

@@ -358,20 +358,39 @@ log "done"
 }
 
 {
-    SwarmUI.Accounts.Session session = (SwarmUI.Accounts.Session)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(SwarmUI.Accounts.Session));
-    session.ID = "test-session";
-    string big = new string('A', 40000);
-    JObject first = new() { ["prompt"] = "x", ["initimage"] = big, ["promptimages"] = new JArray("small", big + "B") };
-    Dictionary<string, string> fps = FlyPatch.FlyPatchAPI.ResolveCachedValues(session, first, new JObject { ["initimage"] = "fp1", ["promptimages.1"] = "fp2" });
-    Check("cache: first request stores values", fps is not null && fps["initimage"] == "fp1" && fps["promptimages.1"] == "fp2" && $"{first["initimage"]}" == big);
-    JObject second = new() { ["prompt"] = "y", ["initimage"] = "flypatch-cached:fp1", ["promptimages"] = new JArray("small", "flypatch-cached:fp2") };
-    fps = FlyPatch.FlyPatchAPI.ResolveCachedValues(session, second, null);
-    Check("cache: placeholders resolved", fps is not null && $"{second["initimage"]}" == big && $"{second["promptimages"][1]}" == big + "B" && $"{second["promptimages"][0]}" == "small");
-    JObject third = new() { ["initimage"] = "flypatch-cached:fp1" };
-    fps = FlyPatch.FlyPatchAPI.ResolveCachedValues(session, third, null);
-    Check("cache: unused values pruned", fps is not null && !FlyPatch.FlyPatchAPI.UploadCache["test-session"].ContainsKey("fp2"));
-    JObject fourth = new() { ["promptimages"] = new JArray("flypatch-cached:fp2") };
-    Check("cache: missing value asks for full input", FlyPatch.FlyPatchAPI.ResolveCachedValues(session, fourth, null) is null);
+    bool ParseFails(string source)
+    {
+        try
+        {
+            Parser.ParseSource(source);
+            return false;
+        }
+        catch (FlyPatchException)
+        {
+            return true;
+        }
+    }
+    Check("nesting: deep parentheses rejected", ParseFails("x = " + new string('(', 5000) + "1" + new string(')', 5000)));
+    Check("nesting: deep 'not' chain rejected", ParseFails("x = " + string.Concat(Enumerable.Repeat("not ", 5000)) + "true"));
+    Check("nesting: deep unary minus rejected", ParseFails("x = " + string.Concat(Enumerable.Repeat("- ", 5000)) + "1"));
+    Check("nesting: normal nesting allowed", !ParseFails("x = ((1 + 2) * [3, [4, (5)]][0])"));
+    bool FolderFails(string folder)
+    {
+        try
+        {
+            ModelResolver.ListFolder(folder, "/");
+            return false;
+        }
+        catch (FlyPatchException)
+        {
+            return true;
+        }
+    }
+    Check("folder: '..' rejected", FolderFails("../secrets") && FolderFails("loras/../../x"));
+    Check("folder: absolute paths rejected", FolderFails("C:/") && FolderFails("/etc") && FolderFails("\\\\server\\share"));
+}
+
+{
     JObject wf = new() { ["5"] = new JObject { ["class_type"] = "SwarmLoadImageB64", ["inputs"] = new JObject { ["image_base64"] = new string('Q', 3_000_000), ["prompt"] = string.Join(" ", Enumerable.Repeat("word", 1000)) } } };
     JObject stripped = (JObject)FlyPatch.FlyPatchAPI.StripLargeStrings(wf);
     string b64 = $"{stripped["5"]["inputs"]["image_base64"]}";

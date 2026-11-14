@@ -17,8 +17,8 @@ class FlyPatchEditor {
         this.previewSeq = 0;
         /** Line of the current error, or 0. */
         this.errorLine = 0;
-        /** Fingerprints of big input values (images, videos) the server already has from earlier previews. */
-        this.sentFingerprints = new Set();
+        /** Small placeholder image (data URL) that stands in for big images in preview requests, made on first use. */
+        this.placeholderImage = null;
     }
 
     /** Builds the modal DOM. */
@@ -435,9 +435,8 @@ class FlyPatchEditor {
      * Loads a workflow for the current generate parameters into Swarm's Comfy Workflow tab and switches to it.
      * The editor closes without touching the parameter, and keeps its text for the next time it opens.
      * @param patched True for the patched workflow, false for Swarm's original, null for whichever the view shows.
-     * @param retried True when re-sending after the server asked for the full input (see prepareUpload).
      */
-    sendToComfy(patched = null, retried = false) {
+    sendToComfy(patched = null) {
         let tab = document.getElementById('maintab_comfyworkflow');
         if (!tab) {
             this.showStatus('The Comfy Workflow tab isn\'t available here.', true);
@@ -454,19 +453,9 @@ class FlyPatchEditor {
         if (patched == null) {
             patched = this.view.mode == 'patched';
         }
-        let upload = this.prepareUpload(input, retried);
         this.showStatus(`Building the ${patched ? 'patched' : 'original'} workflow...`, false);
-        genericRequest('FlyPatchFullWorkflow', { input: upload.input, new_fingerprints: upload.newFingerprints, script: this.textarea.value, patched: patched }, data => {
-            if (data.need_full) {
-                this.sentFingerprints.clear();
-                if (!retried) {
-                    this.sendToComfy(patched, true);
-                }
-                return;
-            }
-            for (let fingerprint of Object.values(upload.newFingerprints)) {
-                this.sentFingerprints.add(fingerprint);
-            }
+        // The real input, images included: this workflow goes to ComfyUI as it is.
+        genericRequest('FlyPatchFullWorkflow', { input: input, script: this.textarea.value, patched: patched }, data => {
             this.kept = { targetText: this.target ? this.target.text : '', text: this.textarea.value, file: this.currentFile, fileText: this.fileText };
             this.autocomplete.close();
             this.diffDialog.close();
@@ -775,49 +764,54 @@ class FlyPatchEditor {
         });
     }
 
-    /** A quick fingerprint of a long string (length plus a hash of evenly spaced samples and the tail), used to recognize unchanged big inputs. */
-    fingerprint(text) {
-        let hash = 2166136261;
-        let step = Math.max(1, Math.floor(text.length / 8192));
-        for (let i = 0; i < text.length; i += step) {
-            hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+    /** A small white PNG as a data URL, made once, to stand in for big images in preview requests. */
+    getPlaceholderImage() {
+        if (!this.placeholderImage) {
+            let canvas = document.createElement('canvas');
+            canvas.width = 64;
+            canvas.height = 64;
+            let ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            this.placeholderImage = canvas.toDataURL('image/png');
         }
-        for (let i = Math.max(0, text.length - 512); i < text.length; i++) {
-            hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
-        }
-        return `${text.length.toString(36)}-${(hash >>> 0).toString(36)}`;
+        return this.placeholderImage;
     }
 
     /**
-     * Prepares the generate input for a preview request: big values (images, videos) the server already has from an earlier preview
-     * are replaced by a short reference, so they aren't uploaded and parsed again on every keystroke.
-     * Returns {input, newFingerprints}, where newFingerprints maps input paths ("key" or "key.index") of big values sent in full to their fingerprints.
+     * Prepares the generate input for a live preview: big embedded images (init image, mask, prompt images) become a small placeholder image,
+     * so the workflow keeps its shape without uploading them on every keystroke, and other big embedded data (eg video, audio) is left out.
+     * Previews never show those values anyway (the server shortens them in what it sends back).
      */
-    prepareUpload(input, sendEverything) {
-        let minLength = 32768;
-        let result = {};
-        let newFingerprints = {};
-        let handle = (path, value) => {
-            if (typeof value != 'string' || value.length < minLength) {
+    previewInput(input) {
+        let minLength = 4096;
+        let swap = value => {
+            if (typeof value != 'string' || value.length < minLength || !value.startsWith('data:')) {
                 return value;
             }
-            let fingerprint = this.fingerprint(value);
-            if (!sendEverything && this.sentFingerprints.has(fingerprint)) {
-                return `flypatch-cached:${fingerprint}`;
-            }
-            newFingerprints[path] = fingerprint;
-            return value;
+            return value.startsWith('data:image/') ? this.getPlaceholderImage() : null;
         };
+        let result = {};
         for (let key of Object.keys(input)) {
             let value = input[key];
             if (Array.isArray(value)) {
-                result[key] = value.map((v, i) => handle(`${key}.${i}`, v));
+                let items = [];
+                for (let item of value) {
+                    let swapped = swap(item);
+                    if (swapped != null) {
+                        items.push(swapped);
+                    }
+                }
+                result[key] = items;
             }
             else {
-                result[key] = handle(key, value);
+                let swapped = swap(value);
+                if (swapped != null) {
+                    result[key] = swapped;
+                }
             }
         }
-        return { input: result, newFingerprints: newFingerprints };
+        return result;
     }
 
     /** Shows a short status message in the top bar. */
@@ -845,9 +839,8 @@ class FlyPatchEditor {
     /**
      * Asks the server for the original and patched workflows for the current generate-tab parameters.
      * @param manual True for explicit refreshes (button, Ctrl+Enter, opening, loading). Automatic (live) refreshes keep showing the last working preview while the script has an error, since it's usually just half-typed.
-     * @param retried True when re-sending after the server asked for the full input (see prepareUpload).
      */
-    runPreview(manual = true, retried = false) {
+    runPreview(manual = true) {
         clearTimeout(this.previewTimer);
         let input;
         try {
@@ -859,22 +852,10 @@ class FlyPatchEditor {
         }
         let seq = ++this.previewSeq;
         this.statsElem.textContent = 'generating preview...';
-        let upload = this.prepareUpload(input, retried);
         let script = this.textarea.value;
-        genericRequest('FlyPatchPreview', { input: upload.input, new_fingerprints: upload.newFingerprints, script: script }, data => {
+        genericRequest('FlyPatchPreview', { input: this.previewInput(input), script: script }, data => {
             if (seq != this.previewSeq) {
                 return;
-            }
-            if (data.need_full) {
-                // The server dropped a big value we referred to: send everything once more.
-                this.sentFingerprints.clear();
-                if (!retried) {
-                    this.runPreview(manual, true);
-                }
-                return;
-            }
-            for (let fingerprint of Object.values(upload.newFingerprints)) {
-                this.sentFingerprints.add(fingerprint);
             }
             if (data.no_backend) {
                 // No ComfyUI backend yet: say so, and ask again shortly while the editor is open.

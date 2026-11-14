@@ -6,7 +6,6 @@ using Newtonsoft.Json.Linq;
 using SwarmUI.Accounts;
 using SwarmUI.Builtin_ComfyUIBackend;
 using SwarmUI.Core;
-using SwarmUI.Media;
 using SwarmUI.Text2Image;
 using SwarmUI.Utils;
 using SwarmUI.WebAPI;
@@ -45,11 +44,6 @@ public static class FlyPatchAPI
         {
             return new JObject() { ["error"] = "Missing 'input'." };
         }
-        Dictionary<string, string> pathFingerprints = ResolveCachedValues(session, genInput, rawInput["new_fingerprints"] as JObject);
-        if (pathFingerprints is null)
-        {
-            return new JObject() { ["need_full"] = true };
-        }
         ComfyUIAPIAbstractBackend backend = ComfyUIBackendExtension.RunningComfyBackends.FirstOrDefault();
         if (backend is null)
         {
@@ -57,7 +51,7 @@ public static class FlyPatchAPI
         }
         string script = rawInput["patched"]?.Value<bool>() == true ? $"{rawInput["script"]}" : "";
         string format = backend.SupportedFeatures.Contains("folderbackslash") ? "\\" : "/";
-        (JObject workflow, string error, PatchRun _) = GenerateWith(session, genInput, script, format, [.. backend.SupportedFeatures], pathFingerprints);
+        (JObject workflow, string error, PatchRun _) = GenerateWith(session, genInput, script, format, [.. backend.SupportedFeatures]);
         if (workflow is null)
         {
             return new JObject() { ["error"] = error };
@@ -150,141 +144,6 @@ public static class FlyPatchAPI
         return new JObject() { ["success"] = true };
     }
 
-    /// <summary>Prefix of a preview input value that refers to a large value the editor already sent (by fingerprint), to avoid re-uploading big images/videos on every preview.</summary>
-    public const string CachedValuePrefix = "flypatch-cached:";
-
-    /// <summary>Per-session cache of large raw input values the editor already sent, by fingerprint. Only the values used by the latest preview are kept.</summary>
-    public static ConcurrentDictionary<string, ConcurrentDictionary<string, string>> UploadCache = new();
-
-    /// <summary>Parsed media objects by fingerprint, so an unchanged image is only decoded once (Swarm caches the decode inside the object).</summary>
-    public static ConcurrentDictionary<string, (MediaFile Media, long LastUsed)> MediaCache = new();
-
-    /// <summary>Most parsed media objects kept in <see cref="MediaCache"/>.</summary>
-    public const int MaxCachedMedia = 8;
-
-    /// <summary>
-    /// Swaps cached-value placeholders in the generate input for the real values, and stores newly sent large values.
-    /// Returns the map of input path ("key" or "key.index") to fingerprint, or null if a placeholder refers to something the server no longer has.
-    /// </summary>
-    public static Dictionary<string, string> ResolveCachedValues(Session session, JObject genInput, JObject newFingerprints)
-    {
-        ConcurrentDictionary<string, string> cache = UploadCache.GetOrAdd(session.ID, _ => new());
-        Dictionary<string, string> pathFingerprints = [];
-        if (newFingerprints is not null)
-        {
-            foreach (JProperty prop in newFingerprints.Properties())
-            {
-                string path = prop.Name;
-                string fingerprint = $"{prop.Value}";
-                string key = path.Contains('.') ? path.BeforeLast('.') : path;
-                JToken value = genInput[key];
-                if (path.Contains('.') && value is JArray arr && int.TryParse(path.AfterLast('.'), out int index) && index < arr.Count)
-                {
-                    value = arr[index];
-                }
-                if (value is not null && value.Type == JTokenType.String)
-                {
-                    cache[fingerprint] = $"{value}";
-                    pathFingerprints[path] = fingerprint;
-                }
-            }
-        }
-        string resolve(string path, JToken token)
-        {
-            string text = token.Type == JTokenType.String ? $"{token}" : null;
-            if (text is null || !text.StartsWith(CachedValuePrefix))
-            {
-                return text;
-            }
-            string fingerprint = text[CachedValuePrefix.Length..];
-            pathFingerprints[path] = fingerprint;
-            return cache.TryGetValue(fingerprint, out string real) ? real : null;
-        }
-        foreach (JProperty prop in genInput.Properties().ToList())
-        {
-            if (prop.Value is JArray arr)
-            {
-                for (int i = 0; i < arr.Count; i++)
-                {
-                    if (arr[i].Type == JTokenType.String && $"{arr[i]}".StartsWith(CachedValuePrefix))
-                    {
-                        string real = resolve($"{prop.Name}.{i}", arr[i]);
-                        if (real is null)
-                        {
-                            return null;
-                        }
-                        arr[i] = real;
-                    }
-                }
-            }
-            else if (prop.Value.Type == JTokenType.String && $"{prop.Value}".StartsWith(CachedValuePrefix))
-            {
-                string real = resolve(prop.Name, prop.Value);
-                if (real is null)
-                {
-                    return null;
-                }
-                genInput[prop.Name] = real;
-            }
-        }
-        HashSet<string> used = [.. pathFingerprints.Values];
-        foreach (string fingerprint in cache.Keys)
-        {
-            if (!used.Contains(fingerprint))
-            {
-                cache.TryRemove(fingerprint, out _);
-            }
-        }
-        return pathFingerprints;
-    }
-
-    /// <summary>Replaces freshly parsed media in the params with cached objects for the same fingerprint (keeping their decoded data), or caches the new ones.</summary>
-    public static void ReuseParsedMedia(T2IParamInput input, Dictionary<string, string> pathFingerprints)
-    {
-        if (pathFingerprints is null || pathFingerprints.Count == 0)
-        {
-            return;
-        }
-        MediaFile reuse(string path, MediaFile media)
-        {
-            if (media is null || !pathFingerprints.TryGetValue(path, out string fingerprint))
-            {
-                return media;
-            }
-            long now = Environment.TickCount64;
-            if (MediaCache.TryGetValue(fingerprint, out (MediaFile Media, long LastUsed) cached) && cached.Media.GetType() == media.GetType())
-            {
-                MediaCache[fingerprint] = (cached.Media, now);
-                return cached.Media;
-            }
-            MediaCache[fingerprint] = (media, now);
-            while (MediaCache.Count > MaxCachedMedia)
-            {
-                string oldest = MediaCache.OrderBy(p => p.Value.LastUsed).First().Key;
-                MediaCache.TryRemove(oldest, out _);
-            }
-            return media;
-        }
-        Dictionary<string, object> values = input.InternalSet.ValuesInput;
-        foreach ((string key, object value) in values.ToList())
-        {
-            if (value is MediaFile media)
-            {
-                values[key] = reuse(key, media);
-            }
-            else if (value is System.Collections.IList list)
-            {
-                for (int i = 0; i < list.Count; i++)
-                {
-                    if (list[i] is MediaFile item)
-                    {
-                        list[i] = reuse($"{key}.{i}", item);
-                    }
-                }
-            }
-        }
-    }
-
     /// <summary>Base64-looking strings longer than this are replaced with a short placeholder in preview output (embedded images/videos: useless to show and slow to send).</summary>
     public const int MaxPreviewDataLength = 2000;
 
@@ -348,11 +207,6 @@ public static class FlyPatchAPI
             return new JObject() { ["error"] = "Missing 'input'." };
         }
         string script = $"{rawInput["script"]}";
-        Dictionary<string, string> pathFingerprints = ResolveCachedValues(session, genInput, rawInput["new_fingerprints"] as JObject);
-        if (pathFingerprints is null)
-        {
-            return new JObject() { ["need_full"] = true };
-        }
         ComfyUIAPIAbstractBackend backend = ComfyUIBackendExtension.RunningComfyBackends.FirstOrDefault();
         if (backend is null)
         {
@@ -362,14 +216,14 @@ public static class FlyPatchAPI
         string format = backend.SupportedFeatures.Contains("folderbackslash") ? "\\" : "/";
         HashSet<string> features = [.. backend.SupportedFeatures];
         JObject result = [];
-        (JObject original, string originalError, PatchRun originalRun) = GenerateWith(session, genInput, "", format, features, pathFingerprints);
+        (JObject original, string originalError, PatchRun originalRun) = GenerateWith(session, genInput, "", format, features);
         result["original"] = StripLargeStrings(original);
         result["original_markers"] = HookMarkersJson(originalRun, original);
         if (originalError is not null)
         {
             result["original_error"] = originalError;
         }
-        (JObject patched, string patchedError, PatchRun run) = GenerateWith(session, genInput, script, format, features, pathFingerprints);
+        (JObject patched, string patchedError, PatchRun run) = GenerateWith(session, genInput, script, format, features);
         if (patchedError is not null)
         {
             result["patch_error"] = patchedError;
@@ -447,11 +301,6 @@ public static class FlyPatchAPI
                 return new JObject() { ["error"] = $"That file isn't valid JSON: {ex.Message}" };
             }
         }
-        Dictionary<string, string> pathFingerprints = ResolveCachedValues(session, genInput, rawInput["new_fingerprints"] as JObject);
-        if (pathFingerprints is null)
-        {
-            return new JObject() { ["need_full"] = true };
-        }
         ComfyUIAPIAbstractBackend backend = ComfyUIBackendExtension.RunningComfyBackends.FirstOrDefault();
         if (backend is null)
         {
@@ -471,7 +320,7 @@ public static class FlyPatchAPI
         }
         string pathFormat = backend.SupportedFeatures.Contains("folderbackslash") ? "\\" : "/";
         HashSet<string> features = [.. backend.SupportedFeatures];
-        (JObject original, string originalError, PatchRun originalRun) = GenerateWith(session, genInput, "", pathFormat, features, pathFingerprints);
+        (JObject original, string originalError, PatchRun originalRun) = GenerateWith(session, genInput, "", pathFormat, features);
         if (original is null)
         {
             return new JObject() { ["error"] = $"Couldn't generate Swarm's workflow to compare with: {originalError}" };
@@ -502,7 +351,7 @@ public static class FlyPatchAPI
         JObject patched = original;
         if (diff.Statements.Count > 0)
         {
-            (patched, string patchError, PatchRun _) = GenerateWith(session, genInput, Diff.WorkflowDiff.Compose(diff.Statements), pathFormat, features, pathFingerprints);
+            (patched, string patchError, PatchRun _) = GenerateWith(session, genInput, Diff.WorkflowDiff.Compose(diff.Statements), pathFormat, features);
             if (patched is null)
             {
                 result["verify_error"] = patchError;
@@ -636,7 +485,7 @@ public static class FlyPatchAPI
     }
 
     /// <summary>Generates a workflow with the given script override (empty for no patch). Returns the workflow, or an error message, plus the captured run (if any).</summary>
-    public static (JObject, string, PatchRun) GenerateWith(Session session, JObject genInput, string script, string format, HashSet<string> features, Dictionary<string, string> pathFingerprints)
+    public static (JObject, string, PatchRun) GenerateWith(Session session, JObject genInput, string script, string format, HashSet<string> features)
     {
         List<PatchRun> captured = [];
         string oldScript = FlyPatchExtension.ScriptOverride.Value;
@@ -646,7 +495,6 @@ public static class FlyPatchAPI
         try
         {
             T2IParamInput input = T2IAPI.RequestToParams(session, (JObject)genInput.DeepClone());
-            ReuseParsedMedia(input, pathFingerprints);
             input.ApplySpecialLogic();
             input.ApplyLateSpecialLogic();
             string flow = ComfyUIAPIAbstractBackend.CreateWorkflow(input, w => w, format, features: features);
