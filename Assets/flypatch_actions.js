@@ -304,23 +304,23 @@ class FlyPatchMenu {
         }
         this.elem.innerHTML = html;
         this.elem.style.display = 'block';
-        flyPatchPlaceNear(this.elem, anchor);
+        FlyPatchMenu.placeNear(this.elem, anchor);
     }
-}
 
-/** Places a fixed-position popup below (or above, if there's no room) an anchor element, kept inside the window. */
-function flyPatchPlaceNear(elem, anchor, preferAbove = false) {
-    let rect = anchor.getBoundingClientRect();
-    let width = elem.offsetWidth;
-    let height = elem.offsetHeight;
-    let left = Math.min(rect.right - width, window.innerWidth - width - 8);
-    left = Math.max(8, left);
-    let below = rect.bottom + 4;
-    let above = rect.top - height - 4;
-    let top = preferAbove ? (above >= 8 ? above : below) : (below + height <= window.innerHeight - 8 ? below : above);
-    top = Math.max(8, Math.min(top, window.innerHeight - height - 8));
-    elem.style.left = `${left}px`;
-    elem.style.top = `${top}px`;
+    /** Places a fixed-position popup below (or above, if there's no room) an anchor element, kept inside the window. */
+    static placeNear(elem, anchor, preferAbove = false) {
+        let rect = anchor.getBoundingClientRect();
+        let width = elem.offsetWidth;
+        let height = elem.offsetHeight;
+        let left = Math.min(rect.right - width, window.innerWidth - width - 8);
+        left = Math.max(8, left);
+        let below = rect.bottom + 4;
+        let above = rect.top - height - 4;
+        let top = preferAbove ? (above >= 8 ? above : below) : (below + height <= window.innerHeight - 8 ? below : above);
+        top = Math.max(8, Math.min(top, window.innerHeight - height - 8));
+        elem.style.left = `${left}px`;
+        elem.style.top = `${top}px`;
+    }
 }
 
 /** A searchable node class picker: type to filter, arrows + enter (or click) to insert a new-node snippet. Shows a preview of the snippet for the highlighted node. */
@@ -387,7 +387,7 @@ class FlyPatchNodePicker {
         this.elem.style.display = 'block';
         this.search.value = '';
         this.update();
-        flyPatchPlaceNear(this.elem, anchor, true);
+        FlyPatchMenu.placeNear(this.elem, anchor, true);
         this.search.focus();
     }
 

@@ -151,8 +151,9 @@ class FlyPatchDiffDialog {
     async fromComfyTab() {
         let app = null;
         try {
-            let frame = typeof comfyFrame == 'function' ? comfyFrame() : null;
-            app = frame && frame.contentWindow ? frame.contentWindow.app : null;
+            // Swarm's comfyFrame() throws while the tab has never been opened (no frame yet).
+            let frame = comfyFrame();
+            app = frame.contentWindow ? frame.contentWindow.app : null;
         }
         catch (e) {
             app = null;

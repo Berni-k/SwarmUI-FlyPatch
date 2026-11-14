@@ -32,6 +32,7 @@ public class FlyPatchExtension : Extension
     /// <summary>When set (by the editor preview), this script is used instead of the parameter value.</summary>
     public static AsyncLocal<string> ScriptOverride = new();
 
+    /// <inheritdoc/>
     public override void OnPreInit()
     {
         ScriptFiles.Add("Assets/flypatch_syntax.js");
@@ -44,6 +45,7 @@ public class FlyPatchExtension : Extension
         StyleSheetFiles.Add("Assets/flypatch.css");
     }
 
+    /// <inheritdoc/>
     public override void OnInit()
     {
         FlyPatchAPI.Register();

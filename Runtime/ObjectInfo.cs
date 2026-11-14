@@ -1,3 +1,4 @@
+using FreneticUtilities.FreneticExtensions;
 using Newtonsoft.Json.Linq;
 using SwarmUI.Builtin_ComfyUIBackend;
 
@@ -223,8 +224,8 @@ public static class Fuzzy
     /// <summary>Case-insensitive Levenshtein distance.</summary>
     public static int Distance(string a, string b)
     {
-        a = a.ToLowerInvariant();
-        b = b.ToLowerInvariant();
+        a = a.ToLowerFast();
+        b = b.ToLowerFast();
         int[] prev = new int[b.Length + 1];
         int[] cur = new int[b.Length + 1];
         for (int j = 0; j <= b.Length; j++)

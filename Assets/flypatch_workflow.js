@@ -41,12 +41,10 @@ class FlyPatchWorkflowView {
         this.headerPortOffset = 4;
         /** Cached SVG markup of the ghost arcs, or null when the layout changed. */
         this.ghostCache = null;
-        if (typeof ResizeObserver != 'undefined') {
-            new ResizeObserver(() => {
-                this.ghostCache = null;
-                this.drawLinks();
-            }).observe(this.list);
-        }
+        new ResizeObserver(() => {
+            this.ghostCache = null;
+            this.drawLinks();
+        }).observe(this.list);
         /** Last preview response from the server. */
         this.data = null;
         /** 'patched' or 'original'. */

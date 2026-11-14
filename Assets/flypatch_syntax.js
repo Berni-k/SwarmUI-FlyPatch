@@ -278,10 +278,8 @@ class FlyPatchHighlightBox {
         textarea.addEventListener('input', () => this.update());
         textarea.addEventListener('scroll', () => this.syncScroll());
         this.hookValueSetter();
-        if (typeof ResizeObserver != 'undefined') {
-            this.resizeObserver = new ResizeObserver(() => this.syncStyle());
-            this.resizeObserver.observe(textarea);
-        }
+        this.resizeObserver = new ResizeObserver(() => this.syncStyle());
+        this.resizeObserver.observe(textarea);
         this.syncStyle();
         this.update();
     }

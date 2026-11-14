@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using FlyPatch.Lang;
+using FreneticUtilities.FreneticExtensions;
 using SwarmUI.Builtin_ComfyUIBackend;
 using SwarmUI.Core;
 using SwarmUI.Text2Image;
@@ -27,7 +28,7 @@ public static class ModelResolver
     /// <summary>Normalizes a model path for comparison: forward slashes, lowercase.</summary>
     public static string Norm(string path)
     {
-        return path.Replace('\\', '/').ToLowerInvariant();
+        return path.Replace('\\', '/').ToLowerFast();
     }
 
     /// <summary>File name part of a normalized path.</summary>
@@ -59,7 +60,7 @@ public static class ModelResolver
             throw new FlyPatchException($"model folder '{folder}' must be a plain folder name inside the model folders (eg \"loras\" or \"upscale_models\")");
         }
         IEnumerable<string> names;
-        if (FolderToSwarmSet.TryGetValue(folder.ToLowerInvariant(), out string setName) && Program.T2IModelSets.TryGetValue(setName, out T2IModelHandler handler))
+        if (FolderToSwarmSet.TryGetValue(folder.ToLowerFast(), out string setName) && Program.T2IModelSets.TryGetValue(setName, out T2IModelHandler handler))
         {
             names = handler.Models.Keys;
         }

@@ -186,7 +186,7 @@ public class WorkflowDiff
     public string UniqueName(string className)
     {
         string spaced = Regex.Replace(Regex.Replace(className, "([a-z0-9])([A-Z])", "$1 $2"), "([A-Z])([A-Z][a-z])", "$1 $2");
-        string name = string.Join("_", Regex.Split(spaced, "[^A-Za-z0-9]+").Where(w => w.Length > 0).Select(w => w.ToLowerInvariant()));
+        string name = string.Join("_", Regex.Split(spaced, "[^A-Za-z0-9]+").Where(w => w.Length > 0).Select(w => w.ToLowerFast()));
         if (name.Length == 0)
         {
             name = "node";

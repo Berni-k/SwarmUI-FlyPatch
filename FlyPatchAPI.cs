@@ -13,6 +13,7 @@ using SwarmUI.WebAPI;
 namespace FlyPatch;
 
 /// <summary>API routes for the FlyPatch editor: saved scripts, workflow previews and node info.</summary>
+[API.APIClass("API routes for the FlyPatch extension's script editor: saved scripts, workflow previews, workflow diffs and node info.")]
 public static class FlyPatchAPI
 {
     /// <summary>File extension for saved patch scripts.</summary>
