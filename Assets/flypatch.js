@@ -948,6 +948,9 @@ flyPatchEditor = new FlyPatchEditor();
  * leaves the script as one of its own.
  */
 class FlyPatchHelper {
+    /** Dropdown value of the 'Custom script' entry. Saved script names can't contain dots, so it never matches one. */
+    static customValue = '.custom';
+
     constructor() {
         /** The script: {name, text}. name is the saved script it came from, or '' for a script of its own. */
         this.entry = { name: '', text: '' };
@@ -1160,15 +1163,18 @@ class FlyPatchHelper {
         let entry = this.entry;
         let hasScript = entry.text.trim().length > 0;
         let names = this.savedNames || [];
-        let values = [''].concat(names);
-        let labels = [hasScript && !entry.name ? 'Custom script' : 'None'].concat(names);
+        // 'None' always clears the script. A script that isn't a saved one gets its own 'Custom script' entry, which just shows it.
+        let isCustom = hasScript && !entry.name;
+        let values = [''].concat(isCustom ? [FlyPatchHelper.customValue] : [], names);
+        let labels = ['None'].concat(isCustom ? ['Custom script'] : [], names);
         if (entry.name && !names.includes(entry.name)) {
             values.push(entry.name);
             labels.push(entry.name);
         }
         let id = 'flypatch_script_select';
         let description = 'The saved FlyPatch script to apply. Edit Script opens the FlyPatch editor on it (or on a new script).';
-        let html = makeGenericPopover(id, 'Script', 'dropdown', description, '') + makeDropdownInput(null, id, '', 'Script', description, values, entry.name, false, true, labels, true);
+        let current = isCustom ? FlyPatchHelper.customValue : entry.name;
+        let html = makeGenericPopover(id, 'Script', 'dropdown', description, '') + makeDropdownInput(null, id, '', 'Script', description, values, current, false, true, labels, true);
         if (hasScript) {
             html += this.scriptBoxHtml(entry);
         }
@@ -1186,9 +1192,12 @@ class FlyPatchHelper {
         html += `<div class="flypatch-param-controls"></div>`;
         this.root.innerHTML = html;
         let select = document.getElementById(id);
-        select.value = entry.name;
+        select.value = current;
         select.addEventListener('change', () => {
             let name = select.value;
+            if (name == FlyPatchHelper.customValue) {
+                return;
+            }
             if (!name) {
                 this.entry = { name: '', text: '' };
                 this.write();
