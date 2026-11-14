@@ -35,8 +35,6 @@ See the [full language reference](docs/FlyPatch_Language.md) for everything a sc
 1. Clone this repository into `SwarmUI/src/Extensions/`.
 2. Restart SwarmUI with the update script or a `launch-dev` script, so the extension gets built.
 
-<!-- TODO: add the repository URL once published, and the Server -> Extensions route once listed. -->
-
 ## Usage
 
 1. On the Generate tab, enable **Display Advanced Options**, then open the **FlyPatch** group and switch it on.
@@ -91,5 +89,3 @@ The [FlyPatch language reference](docs/FlyPatch_Language.md) covers everything a
 ## License
 
 [MIT](LICENSE). Made by Berni.
-
-<!-- TODO: where to report problems. -->
