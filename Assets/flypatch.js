@@ -922,6 +922,9 @@ class FlyPatchEditor {
         if (data.original_error) {
             html += `<div class="flypatch-msg flypatch-msg-error">Swarm couldn't build the workflow for the current parameters: ${escapeHtmlNoBr(data.original_error)}</div>`;
         }
+        if (data.missing_nodes && data.missing_nodes.length > 0) {
+            html += `<div class="flypatch-msg flypatch-msg-warning">${flyPatchHelper.missingNodesHtml(data.missing_nodes)}</div>`;
+        }
         for (let msg of data.messages || []) {
             let line = msg.line ? `<span class="flypatch-msg-line">line ${msg.line}</span>` : '';
             if (msg.kind == 'dump') {
@@ -935,6 +938,8 @@ class FlyPatchEditor {
             html = `<div class="flypatch-msg flypatch-msg-ok">Patch OK.</div>`;
         }
         this.messages.innerHTML = html;
+        // After an install, ComfyUI restarts: the preview waits for it, then node info (autocomplete) loads again.
+        flyPatchHelper.bindInstallButtons(this.messages, () => this.runPreview());
         this.updateGutter();
     }
 }
@@ -1100,6 +1105,102 @@ class FlyPatchHelper {
         }
     }
 
+    /**
+     * The nodes a script uses that ComfyUI doesn't have ([{node, source}]), or null while that's being checked. Checked once per script text,
+     * and only for users who may see ComfyUI's node info (the check needs it).
+     */
+    missingNodesFor(text) {
+        let known = this.missingNodes;
+        // Checked while ComfyUI's node info wasn't loaded yet (eg still starting): check again on a later redraw.
+        let stale = known && known.unknownAt && Date.now() - known.unknownAt > 15000;
+        if (known && known.text == text && !stale) {
+            return known.missing;
+        }
+        this.missingNodes = { text: text, missing: null };
+        if (!permissions.hasPermission('comfy_direct_calls')) {
+            this.missingNodes.missing = [];
+            return [];
+        }
+        genericRequest('FlyPatchMissingNodes', { script: text }, data => {
+            if (this.missingNodes && this.missingNodes.text == text) {
+                this.missingNodes.missing = data.missing || [];
+                if (!data.available) {
+                    this.missingNodes.unknownAt = Date.now();
+                }
+                this.render();
+            }
+        }, 0, () => {
+            if (this.missingNodes && this.missingNodes.text == text) {
+                this.missingNodes.missing = [];
+            }
+        });
+        return null;
+    }
+
+    /**
+     * HTML for a script's missing nodes ([{node, source}]): one line per node pack, with an Install button when the script names the pack's
+     * repository ('require node ... from') and the user may install node packs, otherwise how to get it.
+     */
+    missingNodesHtml(missing) {
+        let bySource = {};
+        let unknown = [];
+        for (let entry of missing) {
+            if (entry.source) {
+                bySource[entry.source] = (bySource[entry.source] || []).concat([entry.node]);
+            }
+            else {
+                unknown.push(entry.node);
+            }
+        }
+        let canInstall = permissions.hasPermission('manage_extensions');
+        let html = '';
+        for (let source of Object.keys(bySource)) {
+            let nodes = bySource[source].join(', ');
+            html += `<div class="flypatch-missing-line">Missing ${escapeHtmlNoBr(nodes)}, from <a href="${escapeHtmlNoBr(source)}" target="_blank" rel="noopener noreferrer">${escapeHtmlNoBr(source)}</a>`;
+            html += canInstall ? ` <button class="basic-button flypatch-install-nodes" data-url="${escapeHtmlNoBr(source)}" data-nodes="${escapeHtmlNoBr(nodes)}">Install</button>` : ' (an admin can install it)';
+            html += '</div>';
+        }
+        if (unknown.length > 0) {
+            html += `<div class="flypatch-missing-line">Missing ${escapeHtmlNoBr(unknown.join(', '))}: install the node pack that provides it, eg with ComfyUI-Manager in the Comfy Workflow tab.</div>`;
+        }
+        return html;
+    }
+
+    /** Makes the Install buttons from missingNodesHtml inside an element work. onInstalled is called once ComfyUI has had a moment to restart. */
+    bindInstallButtons(root, onInstalled) {
+        for (let button of root.querySelectorAll('.flypatch-install-nodes')) {
+            button.addEventListener('click', e => {
+                e.stopPropagation();
+                this.installNodes(button, onInstalled);
+            });
+        }
+    }
+
+    /** Asks for confirmation, then has Swarm install the node pack of an Install button (cloning it and restarting ComfyUI). */
+    installNodes(button, onInstalled) {
+        let url = button.dataset.url;
+        let question = `Install the ComfyUI node pack ${url} ?\n\nIt provides: ${button.dataset.nodes}.\n\n`
+            + `This downloads and runs third-party code from that repository, so only install packs you trust.\n`
+            + `The ComfyUI backends restart afterwards, which interrupts any generation that's running.`;
+        if (!confirm(question)) {
+            return;
+        }
+        button.disabled = true;
+        button.textContent = 'Installing...';
+        genericRequest('FlyPatchInstallNodes', { url: url }, () => {
+            button.textContent = 'Installed, ComfyUI is restarting...';
+            setTimeout(() => {
+                if (onInstalled) {
+                    onInstalled();
+                }
+            }, 8000);
+        }, 0, e => {
+            showError(`${e}`);
+            button.disabled = false;
+            button.textContent = 'Install';
+        });
+    }
+
     /** A script's text for telling whether it differs from its saved version: settings and indentation style (tabs or spaces) don't count. */
     comparableText(text) {
         return FlyPatchCodeKeys.tabsForSpaces(FlyPatchParamControls.withoutParamValues(text)).trim();
@@ -1182,6 +1283,10 @@ class FlyPatchHelper {
         if (notes.length > 0) {
             html += `<div class="flypatch-group-info">${escapeHtmlNoBr(notes.join(' · '))}</div>`;
         }
+        let missing = hasScript ? this.missingNodesFor(entry.text) : null;
+        if (missing && missing.length > 0) {
+            html += `<div class="flypatch-group-info">${this.missingNodesHtml(missing)}</div>`;
+        }
         let carried = this.carriedPromptScripts();
         if (carried.length > 0) {
             let labels = carried.map(name => this.savedNames && !this.savedNames.includes(name) ? `${name} (not saved here)` : name);
@@ -1216,6 +1321,10 @@ class FlyPatchHelper {
             });
         });
         this.root.querySelector('.flypatch-script-edit').addEventListener('click', () => this.edit());
+        this.bindInstallButtons(this.root, () => {
+            this.missingNodes = null;
+            this.render();
+        });
         let clearCarried = this.root.querySelector('.flypatch-prompt-scripts-clear');
         if (clearCarried) {
             clearCarried.addEventListener('click', () => {

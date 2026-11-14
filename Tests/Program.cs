@@ -417,6 +417,42 @@ log "done"
     Check("folder: absolute paths rejected", FolderFails("C:/") && FolderFails("/etc") && FolderFails("\\\\server\\share"));
 }
 
+// ---- Node pack sources ('require node ... from') ----
+{
+    Check("repo url: plain", NodeSources.CleanRepoUrl("https://github.com/WASasquatch/was-node-suite-comfyui") == "https://github.com/WASasquatch/was-node-suite-comfyui");
+    Check("repo url: trailing .git and slash dropped", NodeSources.CleanRepoUrl(" https://github.com/owner/repo.git/ ") == "https://github.com/owner/repo", NodeSources.CleanRepoUrl(" https://github.com/owner/repo.git/ "));
+    string[] badUrls = ["http://github.com/owner/repo", "https://github.com/owner", "https://github.com/owner/repo/tree/main", "https://github.com/owner/repo --upload-pack=x",
+        "https://github.com/-owner/repo", "git@github.com:owner/repo.git", "file:///C:/repo", "https://github.com/owner/repo;rm", ""];
+    Check("repo url: anything else rejected", badUrls.All(u => NodeSources.CleanRepoUrl(u) is null), string.Join(" | ", badUrls.Where(u => NodeSources.CleanRepoUrl(u) is not null)));
+    string script = "require node \"Image Blend (WAS)\", \"Image Film Grain\" from \"https://github.com/WASasquatch/was-node-suite-comfyui.git\"\nrequire node \"ColorMatch\"\non final_image:\n\t@image = new \"Image Film Grain\" { image: @image }\n\tx = new ImageSharpen { image: @image }\n";
+    Script parsed = Parser.ParseSource(script);
+    RequireStmt firstRequire = (RequireStmt)parsed.Statements[0];
+    Check("require from: parsed and cleaned", firstRequire.Nodes && firstRequire.Items.Count == 2 && firstRequire.Source == "https://github.com/WASasquatch/was-node-suite-comfyui", firstRequire.Source);
+    Check("require from: optional", ((RequireStmt)parsed.Statements[1]).Source is null);
+    bool fromFails;
+    try
+    {
+        Parser.ParseSource("require node \"X\" from \"https://github.com/owner/repo --upload-pack=evil\"");
+        fromFails = false;
+    }
+    catch (FlyPatchException)
+    {
+        fromFails = true;
+    }
+    Check("require from: bad URL is a parse error", fromFails);
+    List<(string Node, string Source)> found = NodeSources.Find(script);
+    string Found() => string.Join("; ", found.Select(f => $"{f.Node}={f.Source}"));
+    Check("node sources: required and created nodes, in order", found.Select(f => f.Node).SequenceEqual(["Image Blend (WAS)", "Image Film Grain", "ColorMatch", "ImageSharpen"]), Found());
+    Check("node sources: sources from the require line", found[0].Source == "https://github.com/WASasquatch/was-node-suite-comfyui" && found[1].Source == found[0].Source && found[2].Source is null && found[3].Source is null, Found());
+    Check("node sources: a 'new' before the require still gets the source", NodeSources.Find("x = new A { }\nrequire node \"A\" from \"https://github.com/o/r\"").Single().Source == "https://github.com/o/r");
+    Check("node sources: unlexable text gives nothing", NodeSources.Find("x = \"unterminated").Count == 0);
+    Check("node sources: selector filter '(new)' isn't a node", NodeSources.Find("set SwarmKSampler(new) { cfg: 2 }").Count == 0);
+    string withSource = Err("require node \"Image Film Grain\" from \"https://github.com/WASasquatch/was-node-suite-comfyui\"");
+    Check("missing node error names the source", withSource is not null && withSource.Contains("It comes from https://github.com/WASasquatch/was-node-suite-comfyui"), withSource);
+    string withoutSource = Err("x = new NotInstalledAnywhere { }");
+    Check("missing node error explains manual install", withoutSource is not null && withoutSource.Contains("ComfyUI-Manager") && withoutSource.Contains("from \\\"<repository URL>\\\"") == false && withoutSource.Contains("from \"<repository URL>\""), withoutSource);
+}
+
 // ---- Prompt tags: settings and labels ----
 {
     Dictionary<string, string> settings = FlyPatch.FlyPatchPromptTags.ParseSettings(" amount = 0.8, method=lanczos,,oops ", out List<string> bad);

@@ -102,6 +102,12 @@
     color: var(--text-soft);
     margin-bottom: 0.3rem;
 }
+/* Missing nodes (in the editor's messages and the FlyPatch group), with a small Install button after each node pack. */
+.flypatch-missing-line .basic-button {
+    padding: 0 0.5rem;
+    margin-left: 0.3rem;
+    font-size: 0.8rem;
+}
 /* The kept prompt-tag scripts line: its small button sits on its own line under the names. */
 .flypatch-prompt-scripts .basic-button {
     display: block;

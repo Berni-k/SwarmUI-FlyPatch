@@ -143,7 +143,7 @@ A bare input name in a filter is its value; a linked input compared to a value i
 | `if` / `elif` / `else` | conditionals |
 | `for name in Sel:` | loop over matches |
 | `on hook:` | run at a hook (section 6) |
-| `require node "A", "B"` / `require expr` | fail early if missing / falsy |
+| `require node "A", "B" [from "url"]` / `require expr` | fail early if missing / falsy |
 | `log value` | log a value; nodes as JSON, `log *` the whole workflow |
 | `fail "msg"` | stop the generation |
 | `param name = default ...` | a script setting, shown as a control (top level) |
@@ -234,6 +234,17 @@ fail "This patch needs a refiner model"
 ```
 
 Top-level `require` is checked before anything else runs.
+
+`require node` can also name the node pack the nodes come from:
+
+```
+require node "Image Blend (WAS)", "Image Film Grain" from "https://github.com/WASasquatch/was-node-suite-comfyui"
+```
+
+- The source must be an `https://host/owner/repo` URL (a trailing `.git` or `/` is fine).
+- When those nodes are missing, the editor's messages and the FlyPatch group show them with an **Install** button. It asks first, then installs the pack with Swarm's own node installer: the pack is cloned, its requirements are installed and the ComfyUI backends restart.
+- Installing runs third-party code from that repository, so the button asks for confirmation and needs Swarm's *Manage Extensions* permission (admins by default). It only works with ComfyUI backends that Swarm starts itself (Self-Start), not remote ComfyUI servers.
+- Nodes without a source are still listed, with a hint to install their pack by hand (eg with ComfyUI-Manager).
 
 ### 5.8 `param`
 

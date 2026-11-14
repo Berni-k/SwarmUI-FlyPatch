@@ -77,6 +77,7 @@ The scripts a prompt ran are kept in the image's parameters too, so reusing them
 
 - FlyPatch patches the workflows Swarm builds from the Generate tab. Custom workflows run from the Comfy Workflow tab are left as they are.
 - Patches are checked before anything generates. Errors name the line, and the editor highlights it.
+- A script can name the node pack its custom nodes come from (`require node "X" from "https://github.com/owner/repo"`). If they're missing, FlyPatch offers an **Install** button that uses Swarm's own node installer (admins only).
 
 ## Learn more
 

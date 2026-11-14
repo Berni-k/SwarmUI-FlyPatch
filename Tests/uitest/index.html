@@ -54,6 +54,13 @@ function escapeHtml(t) { return escapeHtmlNoBr(t).replaceAll('\n', '\n<br>'); }
 function triggerChangeFor(e) { e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }
 function getGenInput() { return { prompt: 'a cat', model: 'x' }; }
 let promptTabComplete = { registerPrefix() {}, getOrderedMatches(list) { return list; } };
+let permissions = { hasPermission() { return true; } };
+function mockMissingNodes(script) {
+    let missing = [];
+    let match = /require node "([^"]+)"(?: from "([^"]+)")?/.exec(script || '');
+    if (match) { missing.push({ node: match[1], source: match[2] || null }); }
+    return missing;
+}
 function $(el) { return { modal(cmd) { el.style.display = cmd == 'show' ? 'block' : 'none'; } }; }
 function genericRequest(url, data, cb, depth = 0, err = null) {
     requestLog.push([url, data]);
@@ -69,8 +76,11 @@ function genericRequest(url, data, cb, depth = 0, err = null) {
         else if (url == 'FlyPatchPreview') {
             let result = JSON.parse(JSON.stringify(mockPreview));
             if (data.script.includes('ERR')) { result.patch_error = 'FlyPatch line 2: unknown name or node class \'ERR\'\n    > ERR'; result.error_line = 2; result.partial = true; }
+            result.missing_nodes = mockMissingNodes(data.script);
             cb(result);
         }
+        else if (url == 'FlyPatchMissingNodes') { cb({ available: true, missing: mockMissingNodes(data.script) }); }
+        else if (url == 'FlyPatchInstallNodes') { cb({ success: true }); }
         else if (url == 'FlyPatchDiffWorkflow') {
             if (`${data.workflow}`.includes('BAD')) { (err || console.error)("Couldn't read the workflow: the file isn't a ComfyUI workflow (expected a saved workflow or an API-format export)"); return; }
             cb({
