@@ -74,10 +74,6 @@
     min-width: 0;
     box-sizing: border-box;
 }
-/* Capped so the label and dropdown fit side by side in the narrowest sidebar (a long name is just cut off in the closed dropdown). */
-.auto-dropdown.flypatch-script-select {
-    max-width: min(9rem, calc(100% - 16px)) !important;
-}
 .flypatch-script-box {
     margin: 0.2rem 0 0.3rem;
 }
@@ -85,17 +81,19 @@
     font-size: 0.85rem;
     margin-bottom: 0.15rem;
 }
+/* Just a preview: tiny text, and long lines are cut off at the edge rather than scrolled. */
 .flypatch-script-code {
     margin: 0;
     padding: 0.3rem 0.45rem;
     max-height: 12rem;
-    overflow: auto;
+    overflow-x: hidden;
+    overflow-y: auto;
     border-radius: 0.5rem;
     background: var(--background);
     color: var(--text);
     font-family: var(--font-monospace), monospace;
-    font-size: 0.75rem;
-    line-height: 1.35;
+    font-size: 0.6rem;
+    line-height: 1.3;
     white-space: pre;
 }
 .flypatch-group-info {

@@ -1130,7 +1130,6 @@ class FlyPatchHelper {
         html += `<div class="flypatch-param-controls"></div>`;
         this.root.innerHTML = html;
         let select = document.getElementById(id);
-        select.classList.add('flypatch-script-select');
         select.value = entry.name;
         select.addEventListener('change', () => {
             let name = select.value;
