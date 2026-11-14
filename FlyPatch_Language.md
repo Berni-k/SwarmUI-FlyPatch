@@ -246,6 +246,7 @@ param tiled = false
 - Declares a setting, read as a plain name (`strength`). Top level only.
 - Default: a number, string or boolean literal. `between low and high` gives a range (numbers only); `in [...]` a list of choices. A trailing comment is its description.
 - Each `param` gets a control with its script in the FlyPatch group (slider, dropdown, checkbox or box). Changing it rewrites the default in the script, so the value is saved with presets and image metadata.
+- A prompt tag can set them for one run of a saved script: `<flypatch[strength=0.8, method=bilinear]:blend>` (see section 12). Values are checked against the range and choices.
 
 
 ## 6. Hooks
@@ -348,7 +349,30 @@ has_model("4x-UltraSharp", folder: "upscale_models")
   - no loops.
 - Without a local ComfyUI backend, names can't be checked: outputs need indexes (`.0`) and `model()` needs `folder:`.
 
-## 12. Recipes
+## 12. Prompt tags
+
+A saved script can also run from the prompt, with Swarm's tag syntax:
+
+- `<flypatch:upscale/supersample>` runs the saved script `upscale/supersample` on this generation. The tag itself is removed from the prompt.
+- `<flypatch[strength=0.8, method=bilinear]:blend>` also sets some of its `param`s (`name=value`, separated by commas). Unknown names give a warning.
+- Other tags work inside: `<flypatch:<wildcard:patches>>`.
+- Works without turning the FlyPatch group on. It needs the same permission as the FlyPatch Script parameter.
+
+How it runs:
+
+- Each tag's script runs on its own (its own names and settings), in prompt order, before the FlyPatch Script, which builds on them. The same script can be tagged twice.
+- Errors name the script: `FlyPatch 'blend' (from the prompt) line 3: ...`.
+- In the editor, prompt-tag scripts are part of Swarm's workflow: the preview's Original and Patched views both include them.
+
+Where the text comes from:
+
+- The scripts a prompt ran are kept, with their whole text, in the FlyPatch Prompt Scripts parameter, which goes into the image's metadata.
+- Tags use those kept texts before the saved scripts. Reusing an image's parameters therefore runs the same scripts, even on a server where they aren't saved or have changed since.
+- The FlyPatch group lists the kept scripts while it holds any; its **Use saved scripts** button clears them, so the tags use the saved scripts again.
+- The kept copies belong to the FlyPatch group, so they're only used while the group is on. Reusing parameters turns it on.
+- A tag whose script is neither kept nor saved is ignored, with a warning.
+
+## 13. Recipes
 
 ```
 # Zero the negative for CFG-distilled models

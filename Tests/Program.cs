@@ -391,6 +391,55 @@ log "done"
     Check("folder: absolute paths rejected", FolderFails("C:/") && FolderFails("/etc") && FolderFails("\\\\server\\share"));
 }
 
+// ---- Prompt tags: settings and labels ----
+{
+    Dictionary<string, string> settings = FlyPatch.FlyPatchPromptTags.ParseSettings(" amount = 0.8, method=lanczos,,oops ", out List<string> bad);
+    Check("tag settings: parsed", settings is not null && settings["amount"] == "0.8" && settings["method"] == "lanczos" && settings.Count == 2, string.Join(";", settings?.Select(p => $"{p.Key}={p.Value}") ?? []));
+    Check("tag settings: bad entries reported", bad.Count == 1 && bad[0] == "oops", string.Join(";", bad));
+    Check("tag settings: none", FlyPatch.FlyPatchPromptTags.ParseSettings("  ", out _) is null && FlyPatch.FlyPatchPromptTags.ParseSettings(null, out _) is null);
+    string paramScript = "param amount = 0.5 between 0 and 1\nparam steps = 2 between 1 and 10\nparam method = \"lanczos\" in [\"lanczos\", \"bilinear\"]\nparam tiled = false\nlog str(amount) + \"/\" + str(steps) + \"/\" + method + \"/\" + str(tiled)";
+    PatchRun SettingsRun(Dictionary<string, string> values, out string logged)
+    {
+        WorkflowGenerator gs = new() { Workflow = BaseWorkflow() };
+        PatchRun rs = new(gs, Parser.ParseSource(paramScript)) { Info = MockInfo(), IsPreview = true, Label = "'demo' (from the prompt)", Settings = values };
+        rs.Plan();
+        rs.RunHook(HookKind.Raw);
+        logged = rs.Messages.Where(m => $"{m["kind"]}" == "log").Select(m => $"{m["text"]}").FirstOrDefault();
+        return rs;
+    }
+    SettingsRun(null, out string defaults);
+    Check("tag settings: defaults without settings", defaults == "0.5/2/lanczos/false", defaults);
+    PatchRun applied = SettingsRun(new() { ["amount"] = "0.8", ["steps"] = "7", ["method"] = "\"bilinear\"", ["tiled"] = "True", ["nope"] = "1" }, out string changed);
+    Check("tag settings: applied with their types", changed == "0.8/7/bilinear/true", changed);
+    Check("tag settings: unknown name warned with the label", applied.Messages.Any(m => $"{m["kind"]}" == "warning" && $"{m["text"]}".Contains("'nope'")));
+    string SettingsError(Dictionary<string, string> values)
+    {
+        try
+        {
+            SettingsRun(values, out _);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return ex.Message;
+        }
+    }
+    string outOfRange = SettingsError(new() { ["amount"] = "2" });
+    Check("tag settings: out of range is an error naming the script and line", outOfRange is not null && outOfRange.StartsWith("FlyPatch 'demo' (from the prompt) line 1:") && outOfRange.Contains("between 0 and 1"), outOfRange);
+    Check("tag settings: bad choice is an error", SettingsError(new() { ["method"] = "nearest" })?.Contains("must be one of") == true);
+    Check("tag settings: non-number is an error", SettingsError(new() { ["steps"] = "many" })?.Contains("needs a number") == true);
+    string parseError = null;
+    try
+    {
+        ScriptCache.Get("on model\n", "'broken' (from the prompt)");
+    }
+    catch (Exception ex)
+    {
+        parseError = ex.Message;
+    }
+    Check("tag scripts: parse errors name the script", parseError is not null && parseError.StartsWith("FlyPatch 'broken' (from the prompt) line 1"), parseError);
+}
+
 {
     JObject wf = new() { ["5"] = new JObject { ["class_type"] = "SwarmLoadImageB64", ["inputs"] = new JObject { ["image_base64"] = new string('Q', 3_000_000), ["prompt"] = string.Join(" ", Enumerable.Repeat("word", 1000)) } } };
     JObject stripped = (JObject)FlyPatch.FlyPatchAPI.StripLargeStrings(wf);

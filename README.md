@@ -34,6 +34,8 @@ See [FlyPatch_Language.md](FlyPatch_Language.md) for the full language.
 2. Open the **FlyPatch** group and turn it on.
 3. Pick a saved script from the dropdown, or press **Edit Script** to write one.
 
+Saved scripts can also run straight from the prompt, with Swarm's tag syntax: `<flypatch:sharpen>`, or `<flypatch[amount=0.8]:sharpen>` to change a setting. The scripts a prompt ran are kept in the image's parameters, so reusing them runs the same scripts on any server. See section 12 of the language reference.
+
 <!-- TODO: walk through the editor (preview, wrench menu, Add node, Diff workflow, To ComfyUI). -->
 
 ## Saved scripts
