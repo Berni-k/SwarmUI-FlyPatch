@@ -1,3 +1,4 @@
+using System.Globalization;
 using FlyPatch.Lang;
 using Newtonsoft.Json.Linq;
 using SwarmUI.Builtin_ComfyUIBackend;
@@ -126,6 +127,12 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
 
     /// <summary>The script.</summary>
     public Script Script = script;
+
+    /// <summary>Which script this is, for messages (eg "'sharpen' (from the prompt)"), or null for the FlyPatch Script parameter.</summary>
+    public string Label;
+
+    /// <summary>Values for the script's 'param' settings that replace their defaults (from a prompt tag's brackets), by name, or null.</summary>
+    public Dictionary<string, string> Settings;
 
     /// <summary>Comfy node info.</summary>
     public ObjectInfo Info = ObjectInfo.Current();
@@ -420,7 +427,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     /// <summary>Logs a warning for the current line.</summary>
     public void Warn(string message)
     {
-        string full = $"FlyPatch line {CurrentLine}: {message}";
+        string full = $"FlyPatch{(Label is null ? "" : $" {Label}")} line {CurrentLine}: {message}";
         if (WarnedOnce.Add(full))
         {
             if (IsPreview)
@@ -448,14 +455,14 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
             {
                 fpe.Line = CurrentLine;
             }
-            return new SwarmUserErrorException(fpe.Format(Script.SourceLines));
+            return new SwarmUserErrorException(fpe.Format(Script.SourceLines, Label));
         }
         if (ex is SwarmReadableErrorException)
         {
-            return new SwarmUserErrorException(new FlyPatchException(ex.Message, CurrentLine, 0).Format(Script.SourceLines));
+            return new SwarmUserErrorException(new FlyPatchException(ex.Message, CurrentLine, 0).Format(Script.SourceLines, Label));
         }
         Logs.Error($"FlyPatch internal error at line {CurrentLine}: {ex.ReadableString()}");
-        return new SwarmUserErrorException(new FlyPatchException($"internal error: {ex.Message}", CurrentLine, 0).Format(Script.SourceLines));
+        return new SwarmUserErrorException(new FlyPatchException($"internal error: {ex.Message}", CurrentLine, 0).Format(Script.SourceLines, Label));
     }
 
     #region Planning
@@ -479,7 +486,63 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
         {
             Planning = false;
         }
+        if (Settings is not null)
+        {
+            CurrentLine = 0;
+            foreach (string name in Settings.Keys.Where(n => !UsedSettings.Contains(n)))
+            {
+                Warn($"setting '{name}' was given, but the script has no 'param {name}'");
+            }
+        }
         Schedule = [.. Schedule.OrderBy(b => (int)b.Hook).ThenBy(b => b.Sequence)];
+    }
+
+    /// <summary>Names of the <see cref="Settings"/> that matched a 'param' of the script.</summary>
+    public HashSet<string> UsedSettings = [];
+
+    /// <summary>The value of a 'param': its setting from <see cref="Settings"/> if given (checked against the param's type, range and choices), otherwise its default.</summary>
+    public FlyValue ParamValue(ParamStmt param)
+    {
+        if (Settings is null || !Settings.TryGetValue(param.Name, out string raw))
+        {
+            return param.Default;
+        }
+        UsedSettings.Add(param.Name);
+        raw = raw.Trim();
+        if (raw.Length >= 2 && (raw[0] == '"' || raw[0] == '\'') && raw[^1] == raw[0])
+        {
+            raw = raw[1..^1];
+        }
+        FlyValue value;
+        if (param.Default.IsNumber)
+        {
+            if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double number))
+            {
+                throw new FlyPatchException($"setting '{param.Name}' needs a number, not '{raw}'");
+            }
+            value = param.Default.Kind == ValueKind.Int && number == Math.Floor(number) && Math.Abs(number) < long.MaxValue ? FlyValue.FromInt((long)number) : FlyValue.FromFloat(number);
+            if (param.Min is not null && param.Max is not null && (number < param.Min.AsDouble || number > param.Max.AsDouble))
+            {
+                throw new FlyPatchException($"setting '{param.Name}' must be between {param.Min.ToDisplay()} and {param.Max.ToDisplay()}, not {raw}");
+            }
+        }
+        else if (param.Default.Kind == ValueKind.Bool)
+        {
+            if (!bool.TryParse(raw, out bool flag))
+            {
+                throw new FlyPatchException($"setting '{param.Name}' needs true or false, not '{raw}'");
+            }
+            value = FlyValue.FromBool(flag);
+        }
+        else
+        {
+            value = FlyValue.FromString(raw);
+        }
+        if (param.Choices is not null && !param.Choices.Any(c => ValuesEqual(c, value)))
+        {
+            throw new FlyPatchException($"setting '{param.Name}' must be one of {string.Join(", ", param.Choices.Select(c => c.ToDisplay()))}, not '{raw}'");
+        }
+        return value;
     }
 
     /// <summary>Adds statements to the schedule.</summary>
@@ -528,8 +591,9 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                 }
                 return;
             case ParamStmt param:
-                // The value is the default written in the script (the parameter controls rewrite it).
-                Globals.Vars[param.Name] = param.Default;
+                // The default written in the script (the editor's settings controls rewrite it), or a prompt tag's setting.
+                CurrentLine = param.Line;
+                Globals.Vars[param.Name] = ParamValue(param);
                 return;
             case AssignStmt:
             case RequireStmt:

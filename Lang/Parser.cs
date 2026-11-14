@@ -987,7 +987,9 @@ public static class ScriptCache
     public static ConcurrentDictionary<string, (Script, FlyPatchException)> Cache = new();
 
     /// <summary>Gets the parsed script for the given text, throwing a user error if it doesn't parse.</summary>
-    public static Script Get(string text)
+    /// <param name="text">The script text.</param>
+    /// <param name="label">Which script it is, for error messages (see <see cref="FlyPatchException.Format"/>), or null for the FlyPatch Script parameter.</param>
+    public static Script Get(string text, string label = null)
     {
         if (Cache.Count > 128)
         {
@@ -1006,7 +1008,7 @@ public static class ScriptCache
         });
         if (error is not null)
         {
-            throw new SwarmUI.Utils.SwarmUserErrorException(error.Format(text.Replace("\r\n", "\n").Split('\n')));
+            throw new SwarmUI.Utils.SwarmUserErrorException(error.Format(text.Replace("\r\n", "\n").Split('\n'), label));
         }
         return script;
     }

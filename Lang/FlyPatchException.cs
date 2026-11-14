@@ -15,14 +15,17 @@ public class FlyPatchException(string message, int line, int col) : Exception(me
     }
 
     /// <summary>Formats this error for the user, including the offending source line if available.</summary>
-    public string Format(string[] sourceLines)
+    /// <param name="sourceLines">The script's lines.</param>
+    /// <param name="label">Which script it is, for scripts other than the FlyPatch Script parameter (eg "'sharpen' (from the prompt)"), or null.</param>
+    public string Format(string[] sourceLines, string label = null)
     {
+        string name = label is null ? "FlyPatch" : $"FlyPatch {label}";
         if (Line <= 0)
         {
-            return $"FlyPatch: {Message}";
+            return $"{name}: {Message}";
         }
         string where = Col > 0 ? $"line {Line}, col {Col}" : $"line {Line}";
-        string result = $"FlyPatch {where}: {Message}";
+        string result = $"{name} {where}: {Message}";
         if (sourceLines is not null && Line - 1 < sourceLines.Length)
         {
             result += $"\n    > {sourceLines[Line - 1].Trim()}";
