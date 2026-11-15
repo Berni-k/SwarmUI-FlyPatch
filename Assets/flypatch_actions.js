@@ -162,7 +162,11 @@ class FlyPatchSnippets {
         let node = workflow[id];
         let sel = view.selectorFor(id);
         let target = `${sel}.${flyPatchSyntax.nameText(input)}`;
-        let value = (node.inputs || {})[input];
+        let inputs = node.inputs || {};
+        let isSet = input in inputs;
+        // An input the workflow leaves out (shown with its default) starts from that default.
+        let unset = isSet ? null : view.unsetWidgets(node.class_type, inputs).find(u => u.name == input);
+        let value = unset ? unset.value : inputs[input];
         let items = [];
         if (view.isLink(value, workflow)) {
             let src = `${value[0]}`;
@@ -180,7 +184,9 @@ class FlyPatchSnippets {
                 let others = def[3].filter(o => o != value).slice(0, 3).map(o => this.literal(o)).join(', ');
                 items.push({ label: `Set '${input}' to another choice`, code: `${target} = ${this.literal(def[3].find(o => o != value))}  # also: ${others}`, kind: 'change' });
             }
-            items.push({ label: `Remove '${input}' (use its default)`, code: `${target} = null`, kind: 'remove' });
+            if (isSet) {
+                items.push({ label: `Remove '${input}' (use its default)`, code: `${target} = null`, kind: 'remove' });
+            }
         }
         return { title: `${node.class_type} #${id} . ${input}`, items: items };
     }

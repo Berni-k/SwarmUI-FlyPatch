@@ -178,6 +178,32 @@ class FlyPatchWorkflowView {
         return `out${index}`;
     }
 
+    /**
+     * The widget inputs of a node class that the given inputs don't set (so ComfyUI uses their defaults), from node info: [{name, value}],
+     * value being the default (or a dropdown's first choice). Inputs without a known default, and dynamic sub-inputs ('mode.x'), are left out.
+     */
+    unsetWidgets(classType, inputs) {
+        let classes = this.getClasses() || {};
+        let info = classes[classType];
+        let result = [];
+        if (!info) {
+            return result;
+        }
+        for (let def of info.i) {
+            let name = def[0];
+            if (name in inputs || name.includes('.')) {
+                continue;
+            }
+            if (def.length > 4) {
+                result.push({ name: name, value: def[4] });
+            }
+            else if (def[3] && def[3].length > 0) {
+                result.push({ name: name, value: def[3][0] });
+            }
+        }
+        return result;
+    }
+
     /** Short display text for a widget value. */
     formatValue(value, max) {
         let text = JSON.stringify(value);
@@ -284,7 +310,8 @@ class FlyPatchWorkflowView {
         let base = this.nodeReference(id);
         let html = '<div class="flypatch-wf-body">';
         let names = Object.keys(inputs);
-        if (names.length > 0) {
+        let unset = this.unsetWidgets(node.class_type, inputs).filter(u => !changedInputs.has(u.name) && !rewiredInputs.has(u.name));
+        if (names.length > 0 || unset.length > 0) {
             html += '<div class="flypatch-wf-subtitle fp-subtitle-in">Inputs</div>';
         }
         for (let name of names) {
@@ -299,6 +326,10 @@ class FlyPatchWorkflowView {
             }
             let rowState = changedInputs.has(name) ? ' fp-input-changed' : (rewiredInputs.has(name) ? ' fp-input-rewired' : '');
             html += `<div class="flypatch-wf-row${rowState}" data-input="${escapeHtmlNoBr(name)}">${this.copyHtml(`${base}.${flyPatchSyntax.nameText(name)}`)}<span class="flypatch-wf-name">${escapeHtmlNoBr(name)}</span><span class="flypatch-wf-val">${valueHtml}</span>${this.wrenchHtml('input', `data-name="${escapeHtmlNoBr(name)}"`)}</div>`;
+        }
+        // Widgets the workflow leaves out: ComfyUI runs them with their defaults, and the script can still set them.
+        for (let u of unset) {
+            html += `<div class="flypatch-wf-row fp-input-unset" data-input="${escapeHtmlNoBr(u.name)}" title="Not set in the workflow, so ComfyUI uses this default">${this.copyHtml(`${base}.${flyPatchSyntax.nameText(u.name)}`)}<span class="flypatch-wf-name">${escapeHtmlNoBr(u.name)}</span><span class="flypatch-wf-val"><span class="flypatch-wf-value">${escapeHtmlNoBr(this.formatValue(u.value, 0))}</span> <i>(default)</i></span>${this.wrenchHtml('input', `data-name="${escapeHtmlNoBr(u.name)}"`)}</div>`;
         }
         for (let [set, rowClass, text] of [[changedInputs, 'fp-input-changed', 'removed'], [rewiredInputs, 'fp-input-rewired', 'disconnected']]) {
             for (let name of set) {

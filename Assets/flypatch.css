@@ -609,6 +609,11 @@
 .flypatch-wf-row.fp-input-rewired {
     background: color-mix(in srgb, var(--text-soft) 16%, transparent);
 }
+/* A widget the workflow leaves out, shown with its default. */
+.flypatch-wf-row.fp-input-unset .flypatch-wf-name,
+.flypatch-wf-row.fp-input-unset .flypatch-wf-val {
+    opacity: 0.6;
+}
 .flypatch-wf-name {
     min-width: 9rem;
     color: var(--text-soft);
