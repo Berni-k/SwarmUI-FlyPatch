@@ -1,20 +1,22 @@
 /**
  * Controls for one script's 'param' lines, built with Swarm's own parameter inputs (slider, number, checkbox, dropdown or text, with the usual
- * '?' help). Changing a control rewrites that param's default in the script text, so the values live in the script itself, and are saved with
- * presets and image metadata like the rest of it.
+ * '?' help). The script text keeps its defaults: the values set with the controls are settings ('name=value', see parseSettings), which the
+ * FlyPatch group keeps in the FlyPatch Settings parameter, so they show in image metadata and presets can set them.
  */
 class FlyPatchParamControls {
     /**
      * @param host Element to render the controls into.
      * @param idPrefix Prefix for the inputs' element IDs, unique per script in the list.
      * @param getText Returns the script's current text.
-     * @param setText Called with the new text after a control changed it.
+     * @param getSettings Returns the current settings ({name: text}, from parseSettings).
+     * @param setValue Called with (param, value) after a control changed.
      */
-    constructor(host, idPrefix, getText, setText) {
+    constructor(host, idPrefix, getText, getSettings, setValue) {
         this.host = host;
         this.idPrefix = idPrefix;
         this.getText = getText;
-        this.setText = setText;
+        this.getSettings = getSettings;
+        this.setValue = setValue;
         /** The parsed params, by line index. */
         this.params = {};
         this.render();
@@ -151,16 +153,118 @@ class FlyPatchParamControls {
         }).join('\n');
     }
 
-    /** Builds the controls for the script's current text. */
+    /**
+     * Parses settings text, eg 'amount=0.8, method=lanczos, label="a, b"', into {name: text} (later entries win; entries without 'name=' are
+     * skipped). Entries are separated by commas or new lines; an unquoted value also ends where the next 'name=' starts, so settings that a
+     * preset's '{value}' joined with a space still read apart. Mirrors FlyPatchPromptTags.ParseSettings on the server.
+     */
+    static parseSettings(text) {
+        let settings = {};
+        text = text || '';
+        let keyRegex = /([A-Za-z_][A-Za-z0-9_]*)[ \t]*=/y;
+        let endRegex = /[,\n]|\s(?=[A-Za-z_][A-Za-z0-9_]*[ \t]*=)/g;
+        let findEnd = (from) => {
+            endRegex.lastIndex = from;
+            let match = endRegex.exec(text);
+            return match ? match.index : text.length;
+        };
+        let i = 0;
+        while (i < text.length) {
+            if (text[i] == ',' || /\s/.test(text[i])) {
+                i++;
+                continue;
+            }
+            keyRegex.lastIndex = i;
+            let key = keyRegex.exec(text);
+            if (!key) {
+                i = Math.max(findEnd(i), i + 1);
+                continue;
+            }
+            i = keyRegex.lastIndex;
+            let value = null;
+            let start = i;
+            while (text[start] == ' ' || text[start] == '\t') {
+                start++;
+            }
+            if (text[start] == '"' || text[start] == "'") {
+                let quote = text[start];
+                let out = '';
+                for (let j = start + 1; j < text.length; j++) {
+                    if (text[j] == '\\' && j + 1 < text.length) {
+                        j++;
+                        out += text[j] == 'n' ? '\n' : (text[j] == 't' ? '\t' : text[j]);
+                    }
+                    else if (text[j] == quote) {
+                        value = out;
+                        i = j + 1;
+                        break;
+                    }
+                    else {
+                        out += text[j];
+                    }
+                }
+            }
+            if (value == null) {
+                let end = findEnd(i);
+                value = text.substring(i, end).trim();
+                i = end;
+            }
+            settings[key[1]] = value;
+        }
+        return settings;
+    }
+
+    /** Writes settings ({name: text}) as settings text, quoting values that wouldn't read back as they are. */
+    static formatSettings(settings) {
+        let parts = [];
+        for (let name of Object.keys(settings)) {
+            let value = `${settings[name]}`;
+            let needsQuotes = value.length == 0 || /[,\n"'\\]|^\s|\s$/.test(value) || /\s[A-Za-z_][A-Za-z0-9_]*[ \t]*=/.test(value);
+            if (needsQuotes) {
+                value = `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\t/g, '\\t')}"`;
+            }
+            parts.push(`${name}=${value}`);
+        }
+        return parts.join(', ');
+    }
+
+    /** A setting's text as a param value of the param's kind, or the param's default if it doesn't fit (the server reports that). */
+    static settingValue(param, text) {
+        if (text == null) {
+            return param.value;
+        }
+        if (param.choices) {
+            let number = parseFloat(text);
+            let choice = param.choices.find(c => typeof c == 'number' ? c == number : `${c}` == text);
+            return choice === undefined ? param.value : choice;
+        }
+        if (typeof param.value == 'boolean') {
+            let lower = text.toLowerCase();
+            return lower == 'true' ? true : (lower == 'false' ? false : param.value);
+        }
+        if (typeof param.value == 'number') {
+            let number = parseFloat(text);
+            return isNaN(number) ? param.value : number;
+        }
+        return text;
+    }
+
+    /** A control's value as setting text. */
+    static settingText(param, value) {
+        return typeof value == 'string' ? value : FlyPatchParamControls.format(value, param.isFloat);
+    }
+
+    /** Builds the controls for the script's current text, showing the current settings' values. */
     render() {
         let lines = this.getText().split('\n');
+        let settings = this.getSettings();
         let html = '';
         this.params = {};
         for (let i = 0; i < lines.length; i++) {
             let param = FlyPatchParamControls.parseParam(lines[i]);
             if (param) {
                 this.params[i] = param;
-                html += this.controlHtml(param, i);
+                html += this.controlHtml(param, i, FlyPatchParamControls.settingValue(param, settings[param.name]));
             }
         }
         this.host.innerHTML = html;
@@ -172,10 +276,9 @@ class FlyPatchParamControls {
         enableSlidersIn(this.host);
     }
 
-    /** HTML for one param's control: Swarm's input for its kind of value, with the description as its '?' help. */
-    controlHtml(param, lineIndex) {
+    /** HTML for one param's control, showing the value: Swarm's input for its kind of value, with the description as its '?' help. */
+    controlHtml(param, lineIndex, value) {
         let id = `${this.idPrefix}_${param.name}`;
-        let value = param.value;
         let label = FlyPatchParamControls.labelFor(param);
         let description = param.description || `Setting '${param.name}' of this script.`;
         let html;
@@ -204,7 +307,7 @@ class FlyPatchParamControls {
         return `<div class="flypatch-pc-row" data-line="${lineIndex}" data-name="${escapeHtmlNoBr(param.name)}">${makeGenericPopover(id, label, type, description, '')}${html}</div>`;
     }
 
-    /** Wires a row's input: any change rewrites the script. */
+    /** Wires a row's input: any change sets the param's value. */
     bindRow(row) {
         let param = this.params[row.dataset.line];
         let input = row.querySelector('.auto-slider-number, .auto-number, .auto-checkbox, .auto-dropdown, .auto-text');
@@ -228,27 +331,12 @@ class FlyPatchParamControls {
             if (value == null || (typeof value == 'number' && isNaN(value))) {
                 return;
             }
-            this.write(row, value);
+            // The controls already show it, so they aren't rebuilt (that would interrupt dragging a slider).
+            this.setValue(param, value);
         };
         input.addEventListener('change', commit);
         if (input.tagName == 'TEXTAREA' || input.type == 'number') {
             input.addEventListener('input', commit);
         }
-    }
-
-    /** Writes a control's value into its 'param' line. The controls already show it, so they aren't rebuilt (that would interrupt dragging a slider). */
-    write(row, value) {
-        let lines = this.getText().split('\n');
-        let index = parseInt(row.dataset.line);
-        let param = lines[index] == null ? null : FlyPatchParamControls.parseParam(lines[index]);
-        if (!param || param.name != row.dataset.name) {
-            return;
-        }
-        let line = lines[index].substring(0, param.valueStart) + FlyPatchParamControls.format(value, param.isFloat) + lines[index].substring(param.valueEnd);
-        if (line == lines[index]) {
-            return;
-        }
-        lines[index] = line;
-        this.setText(lines.join('\n'));
     }
 }

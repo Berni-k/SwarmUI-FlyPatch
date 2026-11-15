@@ -972,6 +972,7 @@ class FlyPatchHelper {
         // would leave the group showing a script the parameter no longer has. Swarm runs these callbacks after every reset and reuse.
         hideParamCallbacks.push(() => this.syncFromParams());
         this.patchMetadataDisplay();
+        this.patchPresetDialog();
         promptTabComplete.registerPrefix('flypatch', 'Run a saved FlyPatch script on this generation', prefix => {
             return promptTabComplete.getOrderedMatches(this.savedNames || [], prefix.toLowerCase());
         });
@@ -995,7 +996,8 @@ class FlyPatchHelper {
         // A class rather than an inline style: Swarm sets parameter boxes' display itself (eg for feature checks), which would show them again.
         scriptBox.classList.add('flypatch-hidden-param');
         this.promptScriptsInput = document.getElementById('input_flypatchpromptscripts');
-        for (let input of [this.nameInput, this.promptScriptsInput]) {
+        this.settingsInput = document.getElementById('input_flypatchsettings');
+        for (let input of [this.nameInput, this.promptScriptsInput, this.settingsInput]) {
             let box = input ? (input.closest('.auto-input') || input) : null;
             if (box) {
                 box.classList.add('flypatch-hidden-param');
@@ -1006,7 +1008,7 @@ class FlyPatchHelper {
                 this.promptScriptsInput.addEventListener(eventName, () => this.render());
             }
         }
-        for (let input of [scriptInput, this.nameInput]) {
+        for (let input of [scriptInput, this.nameInput, this.settingsInput]) {
             for (let eventName of ['input', 'change']) {
                 if (input) {
                     input.addEventListener(eventName, () => {
@@ -1021,9 +1023,65 @@ class FlyPatchHelper {
         this.refreshSaved();
     }
 
-    /** The two parameters' current values, as one comparable string. */
+    /** The script, name and settings parameters' current values, as one comparable string. */
     paramState() {
-        return `${this.nameInput ? this.nameInput.value : ''}\n${this.scriptInput.value}`;
+        return `${this.nameInput ? this.nameInput.value : ''}\n${this.settingsInput ? this.settingsInput.value : ''}\n${this.scriptInput.value}`;
+    }
+
+    /** The current settings, from the FlyPatch Settings parameter ({name: text}). */
+    currentSettings() {
+        return FlyPatchParamControls.parseSettings(this.settingsInput ? this.settingsInput.value : '');
+    }
+
+    /** Sets one setting from a control: a value equal to the script's default is left out, so the parameter holds only what was changed. */
+    setSetting(param, value) {
+        let settings = this.currentSettings();
+        if (value == param.value) {
+            delete settings[param.name];
+        }
+        else {
+            settings[param.name] = FlyPatchParamControls.settingText(param, value);
+        }
+        this.write(FlyPatchParamControls.formatSettings(settings));
+    }
+
+    /** The current settings text, keeping only the settings the script has a 'param' for (eg after switching to an edited script). */
+    settingsFor(text) {
+        let names = FlyPatchParamControls.paramsOf(text).map(p => p.name);
+        let settings = this.currentSettings();
+        for (let name of Object.keys(settings)) {
+            if (!names.includes(name)) {
+                delete settings[name];
+            }
+        }
+        return FlyPatchParamControls.formatSettings(settings);
+    }
+
+    /**
+     * Wraps Swarm's preset dialog setup, which starts every text parameter as '{value} <current text>' (adding to the current text when the
+     * preset applies). For the script, its name and the prompt scripts that would join two scripts, so a preset replaces those instead.
+     * FlyPatch Settings keeps '{value}': a preset with eg '{value} upscale=2' changes only that setting.
+     */
+    patchPresetDialog() {
+        if (typeof clearPresetView != 'function') {
+            return;
+        }
+        let original = clearPresetView;
+        clearPresetView = () => {
+            original();
+            for (let id of ['flypatchscript', 'flypatchscriptname', 'flypatchpromptscripts']) {
+                let elem = document.getElementById(`input_${id}`);
+                let presetElem = document.getElementById(`preset_input_${id}`);
+                let toggle = document.getElementById(`preset_input_${id}_toggle`);
+                if (!elem || !presetElem || !toggle) {
+                    continue;
+                }
+                presetElem.value = elem.value;
+                triggerChangeFor(presetElem);
+                toggle.checked = false;
+                doToggleEnable(presetElem.id);
+            }
+        };
     }
 
     /**
@@ -1106,15 +1164,38 @@ class FlyPatchHelper {
         }
     }
 
-    /** Reads the script back from the parameters (eg after loading a preset or reusing an image's parameters). */
+    /**
+     * Reads the script back from the parameters (eg after loading a preset or reusing an image's parameters). A name without the script's text,
+     * or a new name with the text unchanged (a preset that only holds the name), loads that saved script.
+     */
     readParam() {
+        let previous = this.entry;
         this.written = this.paramState();
         let text = this.scriptInput.value;
-        this.entry = { name: text.trim().length > 0 && this.nameInput ? this.nameInput.value.trim() : '', text: text };
-        if (this.entry.name) {
+        let name = this.nameInput ? this.nameInput.value.trim() : '';
+        let nameOnly = name && (text.trim().length == 0 || (text == previous.text && name != previous.name));
+        this.entry = { name: text.trim().length > 0 || nameOnly ? name : '', text: text };
+        if (nameOnly) {
+            this.useSavedByName(name);
+        }
+        else if (this.entry.name) {
             this.loadSaved(this.entry.name);
         }
         this.render();
+    }
+
+    /** Loads the saved script of that name into the parameters, unless they changed again meanwhile. */
+    useSavedByName(name) {
+        let state = this.written;
+        delete this.savedTexts[name];
+        this.loadSaved(name, text => {
+            if (text == null || this.paramState() != state) {
+                return;
+            }
+            this.entry = { name: name, text: text };
+            this.write(this.settingsFor(text));
+            this.render();
+        });
     }
 
     /** Lists the saved scripts again, then redraws. */
@@ -1156,18 +1237,28 @@ class FlyPatchHelper {
         this.refreshSaved();
     }
 
-    /** Writes the script and its name into the parameters, and turns the FlyPatch group on when there's a script. */
-    write() {
+    /**
+     * Writes the script and its name into the parameters, and the settings text if given (null keeps them), and turns the FlyPatch group on
+     * when there's a script.
+     */
+    write(settings = null) {
         let text = this.entry.text;
         let name = text.trim().length > 0 ? this.entry.name : '';
+        let writeSettings = settings != null && this.settingsInput;
         this.scriptInput.value = text;
         if (this.nameInput) {
             this.nameInput.value = name;
+        }
+        if (writeSettings) {
+            this.settingsInput.value = text.trim().length > 0 ? settings : '';
         }
         this.written = this.paramState();
         triggerChangeFor(this.scriptInput);
         if (this.nameInput) {
             triggerChangeFor(this.nameInput);
+        }
+        if (writeSettings) {
+            triggerChangeFor(this.settingsInput);
         }
         let groupToggle = document.getElementById('input_group_content_flypatch_toggle');
         if (groupToggle && !groupToggle.checked && text.trim().length > 0) {
@@ -1292,9 +1383,14 @@ class FlyPatchHelper {
         return FlyPatchCodeKeys.tabsForSpaces(FlyPatchParamControls.withoutParamValues(text)).trim();
     }
 
-    /** Notes about the script: not saved on this server, or changed from the saved script (settings aside). */
+    /** Notes about the script: settings it has no 'param' for, not saved on this server, or changed from the saved script (settings aside). */
     notes(entry) {
         let notes = [];
+        let names = FlyPatchParamControls.paramsOf(entry.text).map(p => p.name);
+        let unknown = Object.keys(this.currentSettings()).filter(n => !names.includes(n));
+        if (unknown.length > 0) {
+            notes.push({ text: `settings this script doesn't have (ignored): ${unknown.join(', ')}`, kind: 'warn' });
+        }
         if (entry.name) {
             let saved = this.savedTexts[entry.name];
             if (saved === false || (this.savedNames && !this.savedNames.includes(entry.name))) {
@@ -1317,7 +1413,7 @@ class FlyPatchHelper {
             savedText: typeof saved == 'string' ? saved : null,
             apply: (text, name) => {
                 this.entry = { name: text.trim().length > 0 ? (name || '') : '', text: text };
-                this.write();
+                this.write(this.settingsFor(text));
                 this.render();
             }
         });
@@ -1390,9 +1486,10 @@ class FlyPatchHelper {
             if (name == FlyPatchHelper.customValue) {
                 return;
             }
+            // Another script starts from its own defaults.
             if (!name) {
                 this.entry = { name: '', text: '' };
-                this.write();
+                this.write('');
                 this.render();
                 return;
             }
@@ -1403,7 +1500,7 @@ class FlyPatchHelper {
                     return;
                 }
                 this.entry = { name: name, text: text };
-                this.write();
+                this.write('');
                 this.render();
             });
         });
@@ -1419,10 +1516,7 @@ class FlyPatchHelper {
                 triggerChangeFor(this.promptScriptsInput);
             });
         }
-        new FlyPatchParamControls(this.root.querySelector('.flypatch-param-controls'), 'flypatch_param', () => this.entry.text, text => {
-            this.entry.text = text;
-            this.write();
-        });
+        new FlyPatchParamControls(this.root.querySelector('.flypatch-param-controls'), 'flypatch_param', () => this.entry.text, () => this.currentSettings(), (param, value) => this.setSetting(param, value));
     }
 }
 

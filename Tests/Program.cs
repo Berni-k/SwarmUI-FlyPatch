@@ -678,6 +678,15 @@ log "done"
     Check("tag settings: parsed", settings is not null && settings["amount"] == "0.8" && settings["method"] == "lanczos" && settings.Count == 2, string.Join(";", settings?.Select(p => $"{p.Key}={p.Value}") ?? []));
     Check("tag settings: bad entries reported", bad.Count == 1 && bad[0] == "oops", string.Join(";", bad));
     Check("tag settings: none", FlyPatch.FlyPatchPromptTags.ParseSettings("  ", out _) is null && FlyPatch.FlyPatchPromptTags.ParseSettings(null, out _) is null);
+    Dictionary<string, string> quoted = FlyPatch.FlyPatchPromptTags.ParseSettings("label=\"a, \\\"b\\\"\", other='x y ', last=plain text", out List<string> quotedBad);
+    Check("settings: quoted values keep commas, escapes and spaces", quoted["label"] == "a, \"b\"" && quoted["other"] == "x y " && quoted["last"] == "plain text" && quotedBad.Count == 0,
+        string.Join(";", quoted.Select(p => $"{p.Key}=[{p.Value}]")));
+    // A preset's '{value} upscale=2' joins the current settings with a space: the later one wins.
+    Dictionary<string, string> joined = FlyPatch.FlyPatchPromptTags.ParseSettings("upscale=1.5, mode=fast upscale=2\nextra = 3", out _);
+    Check("settings: joined with a space or new line, later wins", joined["upscale"] == "2" && joined["mode"] == "fast" && joined["extra"] == "3" && joined.Count == 3,
+        string.Join(";", joined.Select(p => $"{p.Key}=[{p.Value}]")));
+    Dictionary<string, string> empty = FlyPatch.FlyPatchPromptTags.ParseSettings("a= b=2, c=", out _);
+    Check("settings: empty values", empty["a"] == "" && empty["b"] == "2" && empty["c"] == "", string.Join(";", empty.Select(p => $"{p.Key}=[{p.Value}]")));
     string paramScript = "param amount = 0.5 between 0 and 1\nparam steps = 2 between 1 and 10\nparam method = \"lanczos\" in [\"lanczos\", \"bilinear\"]\nparam tiled = false\nlog str(amount) + \"/\" + str(steps) + \"/\" + method + \"/\" + str(tiled)";
     PatchRun SettingsRun(Dictionary<string, string> values, out string logged)
     {
@@ -690,7 +699,7 @@ log "done"
     }
     SettingsRun(null, out string defaults);
     Check("tag settings: defaults without settings", defaults == "0.5/2/lanczos/false", defaults);
-    PatchRun applied = SettingsRun(new() { ["amount"] = "0.8", ["steps"] = "7", ["method"] = "\"bilinear\"", ["tiled"] = "True", ["nope"] = "1" }, out string changed);
+    PatchRun applied = SettingsRun(new() { ["amount"] = "0.8", ["steps"] = "7", ["method"] = "bilinear", ["tiled"] = "True", ["nope"] = "1" }, out string changed);
     Check("tag settings: applied with their types", changed == "0.8/7/bilinear/true", changed);
     Check("tag settings: unknown name warned with the label", applied.Messages.Any(m => $"{m["kind"]}" == "warning" && $"{m["text"]}".Contains("'nope'")));
     string SettingsError(Dictionary<string, string> values)

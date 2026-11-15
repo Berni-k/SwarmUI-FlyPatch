@@ -131,8 +131,11 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     /// <summary>Which script this is, for messages (eg "'sharpen' (from the prompt)"), or null for the FlyPatch Script parameter.</summary>
     public string Label;
 
-    /// <summary>Values for the script's 'param' settings that replace their defaults (from a prompt tag's brackets), by name, or null.</summary>
+    /// <summary>Values for the script's 'param' settings that replace their defaults (from a prompt tag's brackets, or the FlyPatch Settings parameter), by name, or null.</summary>
     public Dictionary<string, string> Settings;
+
+    /// <summary>Setting entries that couldn't be read (no 'name='), warned about when planning.</summary>
+    public List<string> BadSettings = [];
 
     /// <summary>Comfy node info.</summary>
     public ObjectInfo Info = ObjectInfo.Current();
@@ -489,9 +492,13 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
         {
             Planning = false;
         }
+        CurrentLine = 0;
+        foreach (string bad in BadSettings)
+        {
+            Warn($"the setting '{bad}' was ignored (write settings as 'name=value', separated by commas)");
+        }
         if (Settings is not null)
         {
-            CurrentLine = 0;
             foreach (string name in Settings.Keys.Where(n => !UsedSettings.Contains(n)))
             {
                 Warn($"setting '{name}' was given, but the script has no 'param {name}'");
@@ -511,11 +518,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
             return param.Default;
         }
         UsedSettings.Add(param.Name);
-        raw = raw.Trim();
-        if (raw.Length >= 2 && (raw[0] == '"' || raw[0] == '\'') && raw[^1] == raw[0])
-        {
-            raw = raw[1..^1];
-        }
+        // Already trimmed, with any quotes taken off, by FlyPatchPromptTags.ParseSettings (so a quoted value keeps its spaces).
         FlyValue value;
         if (param.Default.IsNumber)
         {

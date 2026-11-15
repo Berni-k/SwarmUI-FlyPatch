@@ -1,4 +1,6 @@
 using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 using SwarmUI.Accounts;
 using SwarmUI.Text2Image;
@@ -116,7 +118,18 @@ public static class FlyPatchPromptTags
         }
     }
 
-    /// <summary>Parses a tag's settings, eg "amount=0.8, method=lanczos". Returns null for none; entries without a name and '=' go to <paramref name="bad"/>.</summary>
+    /// <summary>Start of a setting: its name and '='.</summary>
+    public static readonly Regex SettingKeyRegex = new(@"\G([A-Za-z_][A-Za-z0-9_]*)[ \t]*=", RegexOptions.Compiled);
+
+    /// <summary>Where an unquoted setting value (or a bad entry) ends: a comma, a new line, or the space before the next 'name='.</summary>
+    public static readonly Regex SettingEndRegex = new(@"[,\n]|\s(?=[A-Za-z_][A-Za-z0-9_]*[ \t]*=)", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Parses settings (a tag's, or the FlyPatch Settings parameter), eg "amount=0.8, method=lanczos, label=\"a, b\"". Entries are separated by
+    /// commas or new lines; an unquoted value also ends where the next 'name=' starts, so settings a preset's '{value}' joined with a space still
+    /// read apart. A value in quotes can hold anything (with \" and \\). Later entries win. Returns null for none; entries without a name and '='
+    /// go to <paramref name="bad"/>. Mirrored by FlyPatchParamControls.parseSettings in the browser.
+    /// </summary>
     public static Dictionary<string, string> ParseSettings(string text, out List<string> bad)
     {
         bad = [];
@@ -125,23 +138,69 @@ public static class FlyPatchPromptTags
             return null;
         }
         Dictionary<string, string> settings = [];
-        foreach (string part in text.Split(','))
+        int i = 0;
+        while (i < text.Length)
         {
-            string entry = part.Trim();
-            if (entry.Length == 0)
+            if (text[i] == ',' || char.IsWhiteSpace(text[i]))
             {
+                i++;
                 continue;
             }
-            int equals = entry.IndexOf('=');
-            string key = equals > 0 ? entry[..equals].Trim() : "";
-            if (key.Length == 0)
+            Match key = SettingKeyRegex.Match(text, i);
+            if (!key.Success)
             {
-                bad.Add(entry);
+                int badEnd = Math.Max(SettingEnd(text, i), i + 1);
+                bad.Add(text[i..badEnd].Trim());
+                i = badEnd;
                 continue;
             }
-            settings[key] = entry[(equals + 1)..].Trim();
+            i += key.Length;
+            string value = null;
+            int start = i;
+            while (start < text.Length && (text[start] == ' ' || text[start] == '\t'))
+            {
+                start++;
+            }
+            if (start < text.Length && (text[start] == '"' || text[start] == '\''))
+            {
+                char quote = text[start];
+                StringBuilder builder = new();
+                for (int j = start + 1; j < text.Length; j++)
+                {
+                    if (text[j] == '\\' && j + 1 < text.Length)
+                    {
+                        j++;
+                        builder.Append(text[j] == 'n' ? '\n' : (text[j] == 't' ? '\t' : text[j]));
+                    }
+                    else if (text[j] == quote)
+                    {
+                        value = builder.ToString();
+                        i = j + 1;
+                        break;
+                    }
+                    else
+                    {
+                        builder.Append(text[j]);
+                    }
+                }
+            }
+            // Unquoted (or an unclosed quote): up to the end of the entry. Measured from right after '=', so "a= b=2" leaves a empty.
+            if (value is null)
+            {
+                int end = SettingEnd(text, i);
+                value = text[i..end].Trim();
+                i = end;
+            }
+            settings[key.Groups[1].Value] = value;
         }
         return settings.Count > 0 ? settings : null;
+    }
+
+    /// <summary>Where the setting entry from <paramref name="start"/> ends (see <see cref="SettingEndRegex"/>).</summary>
+    public static int SettingEnd(string text, int start)
+    {
+        Match end = SettingEndRegex.Match(text, start);
+        return end.Success ? end.Index : text.Length;
     }
 
     /// <summary>The scripts this generation's prompt tags run, in prompt order.</summary>

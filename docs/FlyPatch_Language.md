@@ -276,7 +276,10 @@ param tiled = false
 
 - Declares a setting, read as a plain name (`strength`). Top level only.
 - Default: a number, string or boolean literal. `between low and high` gives a range (numbers only); `in [...]` a list of choices. A trailing comment is its description.
-- Each `param` gets a control with its script in the FlyPatch group (slider, dropdown, checkbox or box). Changing it rewrites the default in the script, so the value is saved with presets and image metadata.
+- Each `param` gets a control with its script in the FlyPatch group (slider, dropdown, checkbox or box). The script keeps its defaults: values you change go into the **FlyPatch Settings** parameter as `name=value`, separated by commas (eg `strength=0.8, method=bilinear`; quote a value that has commas). Only values that differ from the default are kept there, and it shows in image metadata.
+- Picking another script in the group clears the settings. Settings for names the script has no `param` for are ignored with a warning (the group shows them too).
+- Presets can hold FlyPatch Settings on its own. Swarm starts it as `{value} ...` in the preset dialog: `{value}` stands for the current settings, so `{value} strength=0.9` changes only `strength` and keeps the rest; without `{value}` the preset replaces all of them. The FlyPatch Script, its name and the prompt scripts start without `{value}`, so a preset replaces those. A preset that holds only FlyPatch Script Name uses the saved script of that name.
+- The editor's preview uses the current settings too, so it matches what generates.
 - The control's label is the name made readable (`upscale_factor` and `upscaleFactor` both show as "Upscale factor"), or the text after `as`. The label is only for the control: scripts and prompt tags still use the name.
 - A prompt tag can set them for one run of a saved script: `<flypatch[strength=0.8, method=bilinear]:blend>` (see section 12). Values are checked against the range and choices.
 
@@ -386,7 +389,7 @@ has_model("4x-UltraSharp", folder: "upscale_models")
 A saved script can also run from the prompt, with Swarm's tag syntax:
 
 - `<flypatch:upscale/supersample>` runs the saved script `upscale/supersample` on this generation. The tag itself is removed from the prompt.
-- `<flypatch[strength=0.8, method=bilinear]:blend>` also sets some of its `param`s (`name=value`, separated by commas). Unknown names give a warning.
+- `<flypatch[strength=0.8, method=bilinear]:blend>` also sets some of its `param`s (`name=value`, separated by commas; quote a value that has commas, eg `label="a, b"`). Unknown names give a warning.
 - Other tags work inside: `<flypatch:<wildcard:patches>>`.
 - Works without turning the FlyPatch group on. It needs the same permission as the FlyPatch Script parameter.
 
