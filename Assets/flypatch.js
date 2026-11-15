@@ -965,7 +965,12 @@ class FlyPatchHelper {
         this.savedTexts = {};
         /** The parameter values the group last wrote (to tell its own changes from presets and reused parameters). */
         this.written = null;
+        /** The FlyPatch Prompt Scripts value the group last drew. */
+        this.shownPromptScripts = null;
         postParamBuildSteps.push(() => this.attach());
+        // Resetting parameters (also done when reusing an image's parameters) sets values in toggled groups without change events, which
+        // would leave the group showing a script the parameter no longer has. Swarm runs these callbacks after every reset and reuse.
+        hideParamCallbacks.push(() => this.syncFromParams());
         promptTabComplete.registerPrefix('flypatch', 'Run a saved FlyPatch script on this generation', prefix => {
             return promptTabComplete.getOrderedMatches(this.savedNames || [], prefix.toLowerCase());
         });
@@ -1018,6 +1023,19 @@ class FlyPatchHelper {
     /** The two parameters' current values, as one comparable string. */
     paramState() {
         return `${this.nameInput ? this.nameInput.value : ''}\n${this.scriptInput.value}`;
+    }
+
+    /** Redraws from the parameters if they changed without the group noticing (no change events). */
+    syncFromParams() {
+        if (!this.scriptInput) {
+            return;
+        }
+        if (this.paramState() != this.written) {
+            this.readParam();
+        }
+        else if (this.promptScriptsInput && this.promptScriptsInput.value != this.shownPromptScripts) {
+            this.render();
+        }
     }
 
     /** Reads the script back from the parameters (eg after loading a preset or reusing an image's parameters). */
@@ -1287,6 +1305,7 @@ class FlyPatchHelper {
         if (missing && missing.length > 0) {
             html += `<div class="flypatch-group-info">${this.missingNodesHtml(missing)}</div>`;
         }
+        this.shownPromptScripts = this.promptScriptsInput ? this.promptScriptsInput.value : '';
         let carried = this.carriedPromptScripts();
         if (carried.length > 0) {
             let labels = carried.map(name => this.savedNames && !this.savedNames.includes(name) ? `${name} (not saved here)` : name);

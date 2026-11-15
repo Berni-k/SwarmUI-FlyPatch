@@ -46,6 +46,7 @@
 <script src="mock.js"></script>
 <script>
 let postParamBuildSteps = [];
+let hideParamCallbacks = [];
 let savedScripts = { 'upscale/supersample': 'on final_image:\n    up = UpscaleModelLoader { model_name: model("4x-UltraSharp") }\n    @image = ImageUpscaleWithModel { upscale_model: up, image: @image }\n', 'freeu': mockScript, 'sharpen': 'param amount = 0.5 between 0 and 1  # How strong\nparam method = "lanczos" in ["lanczos", "bilinear"]\nsplice VAEDecode:\n    ImageSharpen { image: $in, alpha: amount }\n' };
 let requestLog = [];
 function createDiv(id, classes, html = null) { let d = document.createElement('div'); if (id) { d.id = id; } if (classes) { d.className = classes; } if (html) { d.innerHTML = html; } return d; }
