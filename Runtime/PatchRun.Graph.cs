@@ -767,6 +767,14 @@ public partial class PatchRun
                         if (inputDef.Required && !inputs.ContainsKey(inputDef.Name) && inputDef.AppliesTo(inputs))
                         {
                             CurrentLine = touchLine;
+                            // A widget the workflow left out (eg one Swarm doesn't set): use its default, as 'new' nodes do, since ComfyUI requires it.
+                            if (inputDef.Default is not null && !inputDef.IsLinkType)
+                            {
+                                inputs[inputDef.Name] = inputDef.Default.DeepClone();
+                                MarkChanged(id, inputDef.Name, false);
+                                AddMessage("log", $"#{id} ({def.ClassName}) didn't set required input '{inputDef.Name}', so it gets its default {inputDef.Default.ToString(Newtonsoft.Json.Formatting.None)}");
+                                continue;
+                            }
                             throw new FlyPatchException($"#{id} ({def.ClassName}) is missing required input '{inputDef.Name}' ({inputDef.Type})");
                         }
                     }

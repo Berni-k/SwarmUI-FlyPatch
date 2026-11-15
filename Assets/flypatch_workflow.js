@@ -327,9 +327,9 @@ class FlyPatchWorkflowView {
             let rowState = changedInputs.has(name) ? ' fp-input-changed' : (rewiredInputs.has(name) ? ' fp-input-rewired' : '');
             html += `<div class="flypatch-wf-row${rowState}" data-input="${escapeHtmlNoBr(name)}">${this.copyHtml(`${base}.${flyPatchSyntax.nameText(name)}`)}<span class="flypatch-wf-name">${escapeHtmlNoBr(name)}</span><span class="flypatch-wf-val">${valueHtml}</span>${this.wrenchHtml('input', `data-name="${escapeHtmlNoBr(name)}"`)}</div>`;
         }
-        // Widgets the workflow leaves out: ComfyUI runs them with their defaults, and the script can still set them.
+        // Widgets the workflow leaves out, with their defaults (optional ones run with it; FlyPatch fills in required ones on nodes the script changes). The script can still set them.
         for (let u of unset) {
-            html += `<div class="flypatch-wf-row fp-input-unset" data-input="${escapeHtmlNoBr(u.name)}" title="Not set in the workflow, so ComfyUI uses this default">${this.copyHtml(`${base}.${flyPatchSyntax.nameText(u.name)}`)}<span class="flypatch-wf-name">${escapeHtmlNoBr(u.name)}</span><span class="flypatch-wf-val"><span class="flypatch-wf-value">${escapeHtmlNoBr(this.formatValue(u.value, 0))}</span> <i>(default)</i></span>${this.wrenchHtml('input', `data-name="${escapeHtmlNoBr(u.name)}"`)}</div>`;
+            html += `<div class="flypatch-wf-row fp-input-unset" data-input="${escapeHtmlNoBr(u.name)}" title="Not set in the workflow: this is its default">${this.copyHtml(`${base}.${flyPatchSyntax.nameText(u.name)}`)}<span class="flypatch-wf-name">${escapeHtmlNoBr(u.name)}</span><span class="flypatch-wf-val"><span class="flypatch-wf-value">${escapeHtmlNoBr(this.formatValue(u.value, 0))}</span> <i>(default)</i></span>${this.wrenchHtml('input', `data-name="${escapeHtmlNoBr(u.name)}"`)}</div>`;
         }
         for (let [set, rowClass, text] of [[changedInputs, 'fp-input-changed', 'removed'], [rewiredInputs, 'fp-input-rewired', 'disconnected']]) {
             for (let name of set) {

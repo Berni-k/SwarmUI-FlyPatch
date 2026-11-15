@@ -256,6 +256,12 @@ string Link(JToken t) => t is JArray a ? $"{a[0]}:{a[1]}" : $"(not link: {t})";
     Check("value set is changed, not rewired", run.ChangedInputs["10"].SetEquals(["cfg", "steps"]) && run.RewiredInputs.Count == 0);
 }
 {
+    // A touched node missing a required widget (eg one Swarm leaves out) gets the widget's default, with a note in the messages.
+    (WorkflowGenerator g, PatchRun run) = Run("SwarmKSampler.sigma_max = null\nSwarmKSampler.cfg = 5");
+    Check("missing required widget filled with its default", In(g, "10", "sigma_max")?.Value<double>() == -1, $"{In(g, "10", "sigma_max")}");
+    Check("filled default noted", run.Messages.Any(m => $"{m["text"]}".Contains("'sigma_max', so it gets its default -1")), string.Join(" | ", run.Messages.Select(m => m["text"])));
+}
+{
     (_, PatchRun run) = Run("""
 splice VAEDecode:
     new ImageSharpen { image: $in }
@@ -344,6 +350,8 @@ SwarmSaveImageWS.images = big
     Check("bad hook name", e6 is not null && e6.Contains("unknown hook"), e6);
     string e7 = Err("ImageScaleBy?.scale_by = 2\nVAEDecode.samples = null");
     Check("missing required after unset-by-null", e7 is not null && e7.Contains("missing required input 'samples'"), e7);
+    string noDefault = Err("SwarmKSampler.steps = null");
+    Check("missing required widget without a default is an error", noDefault is not null && noDefault.Contains("missing required input 'steps'"), noDefault);
     string e8 = Err("ImageScaleBy.scale_by = 2");
     Check("non-optional empty selector", e8 is not null && e8.Contains("matched no nodes") || (e8 ?? "").Contains("no 'ImageScaleBy'"), e8);
     string e9 = Err("x = new ImageScaleBy { image: id(8), upscale_method: \"lanczoz\" }");
@@ -555,8 +563,9 @@ log "done"
     Check("dynamic combo: another choice gets its own sub-inputs only", $"{dims["mode.width"]}" == "1920" && $"{dims["mode.height"]}" == "704" && dims["mode.scale"] is null, dims.ToString(Formatting.None));
     string badChoice = Err("x = new MinimaxH3LatentUpscaler3D { latent: VAEDecode.samples, mode: \"twice as big\" }");
     Check("dynamic combo: unknown choice is an error listing the choices", badChoice is not null && badChoice.Contains("not a valid choice for input 'mode'"), badChoice);
-    string switched = Err("x = new MinimaxH3LatentUpscaler3D { latent: VAEDecode.samples }\nx.mode = \"megapixels\"");
-    Check("dynamic combo: switching the choice later needs its sub-inputs", switched is not null && switched.Contains("missing required input 'mode.megapixels'"), switched);
+    (WorkflowGenerator switchedG, PatchRun switchedRun) = Run("x = new MinimaxH3LatentUpscaler3D { latent: VAEDecode.samples }\nx.mode = \"megapixels\"");
+    JObject switched = (JObject)switchedG.Workflow[switchedRun.Created.Single()]["inputs"];
+    Check("dynamic combo: switching the choice later fills in its sub-inputs' defaults", switched["mode.megapixels"] is not null, switched.ToString(Formatting.None));
     // A saved (UI-format) workflow lists only the chosen option's sub-widgets, by position.
     JObject ui = JObject.Parse("""
     {"nodes": [{"id": 5, "type": "MinimaxH3LatentUpscaler3D", "mode": 0, "inputs": [],
