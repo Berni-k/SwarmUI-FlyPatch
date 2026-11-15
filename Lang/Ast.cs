@@ -383,6 +383,9 @@ public class ParamStmt : Stmt
 
     /// <summary>The allowed values, or null for any value of the default's type.</summary>
     public List<FlyValue> Choices;
+
+    /// <summary>The label its control shows ('as "Label"'), or null to show a readable form of the name.</summary>
+    public string Label;
 }
 
 /// <summary>'log expr'.</summary>

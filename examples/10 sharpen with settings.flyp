@@ -1,12 +1,13 @@
 # Sharpen (and optionally upscale) the final image, with settings in the FlyPatch group.
 # Each 'param' line becomes a control there: a range gives a slider, 'in [...]' a dropdown,
 # true/false a checkbox. Changing a control rewrites the value on its line.
+# The control shows the name made readable, or the label after 'as'; the comment is its help text.
 
-param strength = 0.4 between 0 and 1          # How strong the sharpening is
-param radius = 2 between 1 and 8              # Sharpening radius in pixels
-param upscale = false                         # Also upscale the image after sharpening
-param scale = 1.5 between 1 and 4             # Upscale factor (when upscaling)
-param method = "lanczos" in ["lanczos", "bicubic", "bilinear", "area", "nearest-exact"]  # Upscale method
+param strength = 0.4 between 0 and 1                          # How strong the sharpening is
+param radius = 2 between 1 and 8 as "Radius (px)"             # Sharpening radius in pixels
+param upscale = false as "Also upscale"                       # Also upscale the image after sharpening
+param scale = 1.5 between 1 and 4 as "Upscale factor"         # Upscale factor (when upscaling)
+param method = "lanczos" in ["lanczos", "bicubic", "bilinear", "area", "nearest-exact"] as "Upscale method"
 
 on final_image:
 	@image = new ImageSharpen { image: @image, sharpen_radius: radius, sigma: 1.0, alpha: strength }

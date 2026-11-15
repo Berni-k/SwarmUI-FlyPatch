@@ -692,6 +692,24 @@ log "done"
     Check("tag settings: out of range is an error naming the script and line", outOfRange is not null && outOfRange.StartsWith("FlyPatch 'demo' (from the prompt) line 1:") && outOfRange.Contains("between 0 and 1"), outOfRange);
     Check("tag settings: bad choice is an error", SettingsError(new() { ["method"] = "nearest" })?.Contains("must be one of") == true);
     Check("tag settings: non-number is an error", SettingsError(new() { ["steps"] = "many" })?.Contains("needs a number") == true);
+    ParamStmt labelled = (ParamStmt)Parser.ParseSource("param strength = 0.4 between 0 and 1 as \"Sharpen strength\"   # How strong\nparam method = \"a\" in [\"a\", \"b\"] as 'Method'").Statements[0];
+    Check("param label: parsed after the range", labelled.Label == "Sharpen strength" && labelled.Min.AsDouble == 0 && labelled.Max.AsDouble == 1, labelled.Label);
+    WorkflowGenerator gLabel = new() { Workflow = BaseWorkflow() };
+    PatchRun runLabel = new(gLabel, Parser.ParseSource("param strength = 0.4 between 0 and 1 as \"Sharpen strength\"\nlog str(strength)")) { Info = MockInfo(), IsPreview = true, Settings = new() { ["strength"] = "0.9" } };
+    runLabel.Plan();
+    runLabel.RunHook(HookKind.Raw);
+    Check("param label: settings still use the name", runLabel.Messages.Any(m => $"{m["text"]}" == "0.9"));
+    bool labelFails;
+    try
+    {
+        Parser.ParseSource("param strength = 0.4 as strength_label");
+        labelFails = false;
+    }
+    catch (FlyPatchException)
+    {
+        labelFails = true;
+    }
+    Check("param label: must be a quoted string", labelFails);
     string parseError = null;
     try
     {

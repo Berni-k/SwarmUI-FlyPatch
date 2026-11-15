@@ -114,10 +114,28 @@ class FlyPatchParamControls {
             }
             i++;
         }
+        if (tokens[i] && tokens[i].text == 'as' && tokens[i + 1]) {
+            let label = FlyPatchParamControls.literal(tokens[i + 1]);
+            if (label && typeof label.value == 'string' && label.value.trim().length > 0) {
+                param.label = label.value;
+            }
+            i += 2;
+        }
         if (tokens[i] && tokens[i].text.startsWith('#')) {
             param.description = tokens[i].text.substring(1).trim();
         }
         return param;
+    }
+
+    /** The label a param's control shows: its 'as "Label"', or else its name made readable (eg upscale_factor or upscaleFactor becomes "Upscale factor"). */
+    static labelFor(param) {
+        if (param.label) {
+            return param.label;
+        }
+        let words = param.name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[_\s]+/).filter(w => w.length > 0);
+        // All-caps words (eg VAE, CFG) keep their case; the rest are lowercased.
+        let text = words.map(w => w.length > 1 && w == w.toUpperCase() && /[A-Z]/.test(w) ? w : w.toLowerCase()).join(' ');
+        return text.length > 0 ? text[0].toUpperCase() + text.substring(1) : param.name;
     }
 
     /** All the params a script declares, in order. */
@@ -158,31 +176,32 @@ class FlyPatchParamControls {
     controlHtml(param, lineIndex) {
         let id = `${this.idPrefix}_${param.name}`;
         let value = param.value;
+        let label = FlyPatchParamControls.labelFor(param);
         let description = param.description || `Setting '${param.name}' of this script.`;
         let html;
         let type;
         if (param.choices) {
             type = 'dropdown';
-            html = makeDropdownInput(null, id, '', param.name, description, param.choices.map(c => `${c}`), `${value}`, false, true, null, false);
+            html = makeDropdownInput(null, id, '', label, description, param.choices.map(c => `${c}`), `${value}`, false, true, null, false);
         }
         else if (typeof value == 'boolean') {
             type = 'boolean';
-            html = makeCheckboxInput(null, id, '', param.name, description, value, false, false, true);
+            html = makeCheckboxInput(null, id, '', label, description, value, false, false, true);
         }
         else if (typeof value == 'number' && param.min != null) {
             type = param.isFloat ? 'decimal' : 'integer';
             let step = param.isFloat ? FlyPatchParamControls.niceStep(param.min, param.max) : 1;
-            html = makeSliderInput(null, id, '', param.name, description, value, param.min, param.max, param.min, param.max, step, false, false, true);
+            html = makeSliderInput(null, id, '', label, description, value, param.min, param.max, param.min, param.max, step, false, false, true);
         }
         else if (typeof value == 'number') {
             type = param.isFloat ? 'decimal' : 'integer';
-            html = makeNumberInput(null, id, '', param.name, description, value, -1e15, 1e15, param.isFloat ? 'any' : 1, 'small', false, true);
+            html = makeNumberInput(null, id, '', label, description, value, -1e15, 1e15, param.isFloat ? 'any' : 1, 'small', false, true);
         }
         else {
             type = 'text';
-            html = makeTextInput(null, id, '', param.name, description, value, 'normal', '', false, false, true);
+            html = makeTextInput(null, id, '', label, description, value, 'normal', '', false, false, true);
         }
-        return `<div class="flypatch-pc-row" data-line="${lineIndex}" data-name="${escapeHtmlNoBr(param.name)}">${makeGenericPopover(id, param.name, type, description, '')}${html}</div>`;
+        return `<div class="flypatch-pc-row" data-line="${lineIndex}" data-name="${escapeHtmlNoBr(param.name)}">${makeGenericPopover(id, label, type, description, '')}${html}</div>`;
     }
 
     /** Wires a row's input: any change rewrites the script. */

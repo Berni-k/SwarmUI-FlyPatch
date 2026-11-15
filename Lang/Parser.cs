@@ -239,6 +239,16 @@ public class Parser
                 throw Error(inTok, $"the default {param.Default.ToDisplay()} must be one of the choices");
             }
         }
+        if (Peek.IsIdent("as"))
+        {
+            Next();
+            Token labelTok = Next();
+            if (labelTok.Type != TokenType.String || string.IsNullOrWhiteSpace(labelTok.Text))
+            {
+                throw Error(labelTok, $"expected the label its control shows after 'as', in quotes, eg as \"Sharpen strength\", got {labelTok.Describe()}");
+            }
+            param.Label = labelTok.Text;
+        }
         ExpectStatementEnd();
         return param;
     }

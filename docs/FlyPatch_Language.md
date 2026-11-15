@@ -270,13 +270,14 @@ require node "Image Blend (WAS)", "Image Film Grain" from "https://github.com/WA
 
 ```
 param strength = 0.6 between 0 and 1          # Blend strength
-param method = "lanczos" in ["lanczos", "bilinear"]
+param method = "lanczos" in ["lanczos", "bilinear"] as "Upscale method"
 param tiled = false
 ```
 
 - Declares a setting, read as a plain name (`strength`). Top level only.
 - Default: a number, string or boolean literal. `between low and high` gives a range (numbers only); `in [...]` a list of choices. A trailing comment is its description.
 - Each `param` gets a control with its script in the FlyPatch group (slider, dropdown, checkbox or box). Changing it rewrites the default in the script, so the value is saved with presets and image metadata.
+- The control's label is the name made readable (`upscale_factor` and `upscaleFactor` both show as "Upscale factor"), or the text after `as`. The label is only for the control: scripts and prompt tags still use the name.
 - A prompt tag can set them for one run of a saved script: `<flypatch[strength=0.8, method=bilinear]:blend>` (see section 12). Values are checked against the range and choices.
 
 
