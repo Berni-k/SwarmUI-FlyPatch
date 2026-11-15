@@ -256,10 +256,9 @@ string Link(JToken t) => t is JArray a ? $"{a[0]}:{a[1]}" : $"(not link: {t})";
     Check("value set is changed, not rewired", run.ChangedInputs["10"].SetEquals(["cfg", "steps"]) && run.RewiredInputs.Count == 0);
 }
 {
-    // A touched node missing a required widget (eg one Swarm leaves out) gets the widget's default, with a note in the messages.
-    (WorkflowGenerator g, PatchRun run) = Run("SwarmKSampler.sigma_max = null\nSwarmKSampler.cfg = 5");
+    // A touched node missing a required widget (eg one Swarm leaves out) gets the widget's default.
+    (WorkflowGenerator g, _) = Run("SwarmKSampler.sigma_max = null\nSwarmKSampler.cfg = 5");
     Check("missing required widget filled with its default", In(g, "10", "sigma_max")?.Value<double>() == -1, $"{In(g, "10", "sigma_max")}");
-    Check("filled default noted", run.Messages.Any(m => $"{m["text"]}".Contains("'sigma_max', so it gets its default -1")), string.Join(" | ", run.Messages.Select(m => m["text"])));
 }
 {
     (_, PatchRun run) = Run("""

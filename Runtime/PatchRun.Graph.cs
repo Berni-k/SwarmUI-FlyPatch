@@ -772,7 +772,6 @@ public partial class PatchRun
                             {
                                 inputs[inputDef.Name] = inputDef.Default.DeepClone();
                                 MarkChanged(id, inputDef.Name, false);
-                                AddMessage("log", $"#{id} ({def.ClassName}) didn't set required input '{inputDef.Name}', so it gets its default {inputDef.Default.ToString(Newtonsoft.Json.Formatting.None)}");
                                 continue;
                             }
                             throw new FlyPatchException($"#{id} ({def.ClassName}) is missing required input '{inputDef.Name}' ({inputDef.Type})");
