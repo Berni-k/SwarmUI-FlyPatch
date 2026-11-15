@@ -42,7 +42,10 @@
     color: var(--text-soft);
     -webkit-text-fill-color: var(--text-soft);
 }
+/* The typed text is transparent (the highlighted copy under it shows), so the selection is only its background. The plain color comes
+   first for browsers without color-mix (eg Firefox before 113), which would otherwise drop the rule and show no selection at all. */
 .flypatch-hl-input::selection {
+    background: rgba(120, 160, 255, 0.35);
     background: color-mix(in srgb, var(--emphasis) 35%, transparent);
 }
 .fp-comment { color: var(--text-soft); font-style: italic; }
