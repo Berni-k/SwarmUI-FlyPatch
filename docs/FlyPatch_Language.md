@@ -377,7 +377,7 @@ has_model("4x-UltraSharp", folder: "upscale_models")
 - After `raw`, if anything changed, the graph is checked; errors name the patch line:
   - links on created or changed nodes point at real outputs,
   - nothing links to removed nodes,
-  - required inputs present on created or changed nodes (a missing setting that has a default gets it, eg one Swarm leaves out),
+  - required inputs present on created or changed nodes: a missing setting that has a default gets it (eg one Swarm leaves out); one without a default is an error if the patch created the node or removed the input, and otherwise stays left out as the workflow had it,
   - no loops.
 - Without a local ComfyUI backend, names can't be checked: outputs need indexes (`.0`) and `model()` needs `folder:`.
 

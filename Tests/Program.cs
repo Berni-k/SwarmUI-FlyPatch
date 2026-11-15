@@ -213,9 +213,13 @@ JObject BaseWorkflow() => JObject.Parse("""
 }
 """);
 
+// Changes to the base workflow for the next Run (eg to leave an input out the way Swarm sometimes does), or null.
+Action<JObject> adjustWorkflow = null;
+
 (WorkflowGenerator, PatchRun) Run(string source, params HookKind[] hooks)
 {
     WorkflowGenerator g = new() { Workflow = BaseWorkflow() };
+    adjustWorkflow?.Invoke(g.Workflow);
     g.CurrentModel = new WGNodeData(["4", 0], g, WGNodeData.DT_MODEL, null);
     g.CurrentTextEnc = new WGNodeData(["4", 1], g, WGNodeData.DT_TEXTENC, null);
     g.CurrentVae = new WGNodeData(["4", 2], g, WGNodeData.DT_VAE, null);
@@ -259,6 +263,11 @@ string Link(JToken t) => t is JArray a ? $"{a[0]}:{a[1]}" : $"(not link: {t})";
     // A touched node missing a required widget (eg one Swarm leaves out) gets the widget's default.
     (WorkflowGenerator g, _) = Run("SwarmKSampler.sigma_max = null\nSwarmKSampler.cfg = 5");
     Check("missing required widget filled with its default", In(g, "10", "sigma_max")?.Value<double>() == -1, $"{In(g, "10", "sigma_max")}");
+    // One without a default that the workflow never had stays left out, as it was built.
+    adjustWorkflow = wf => ((JObject)wf["10"]["inputs"]).Remove("steps");
+    string untouchedMissing = Err("SwarmKSampler.cfg = 5");
+    adjustWorkflow = null;
+    Check("required input the workflow never had stays left out", untouchedMissing is null, untouchedMissing);
 }
 {
     (_, PatchRun run) = Run("""

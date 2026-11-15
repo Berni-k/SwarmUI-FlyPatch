@@ -155,6 +155,9 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     /// <summary>Nodes created or modified by this patch, mapped to the source line that last touched them.</summary>
     public Dictionary<string, int> Touched = [];
 
+    /// <summary>Inputs this patch removed (set to null) from existing nodes, as "id/name". A required one the workflow never had is left out as it was; one the patch removed is an error.</summary>
+    public HashSet<string> RemovedInputs = [];
+
     /// <summary>Nodes removed by this patch, mapped to the source line that removed them.</summary>
     public Dictionary<string, int> Removed = [];
 

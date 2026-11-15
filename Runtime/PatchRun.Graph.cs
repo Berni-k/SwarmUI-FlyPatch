@@ -191,10 +191,12 @@ public partial class PatchRun
         if (json is null)
         {
             inputs.Remove(inputName);
+            RemovedInputs.Add($"{id}/{inputName}");
         }
         else
         {
             inputs[inputName] = json;
+            RemovedInputs.Remove($"{id}/{inputName}");
         }
         MarkChanged(id, inputName, rewire);
     }
@@ -772,6 +774,11 @@ public partial class PatchRun
                             {
                                 inputs[inputDef.Name] = inputDef.Default.DeepClone();
                                 MarkChanged(id, inputDef.Name, false);
+                                continue;
+                            }
+                            // Without a default: an existing node that never had it stays as the workflow built it; only what the patch caused is an error.
+                            if (!Created.Contains(id) && !RemovedInputs.Contains($"{id}/{inputDef.Name}"))
+                            {
                                 continue;
                             }
                             throw new FlyPatchException($"#{id} ({def.ClassName}) is missing required input '{inputDef.Name}' ({inputDef.Type})");
