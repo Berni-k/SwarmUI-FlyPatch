@@ -154,6 +154,20 @@ public class WorkflowDiff
                     }
                     return $"[{string.Join(", ", items)}]";
                 }
+            case JTokenType.Object:
+                {
+                    List<string> entries = [];
+                    foreach (JProperty prop in ((JObject)value).Properties())
+                    {
+                        string literal = Literal(prop.Value);
+                        if (literal is null)
+                        {
+                            return null;
+                        }
+                        entries.Add($"{MemberText(prop.Name)}: {literal}");
+                    }
+                    return entries.Count == 0 ? "{}" : $"{{ {string.Join(", ", entries)} }}";
+                }
             default:
                 return null;
         }

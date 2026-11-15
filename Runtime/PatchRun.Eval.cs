@@ -53,6 +53,8 @@ public partial class PatchRun
                 return lit.Value;
             case ListExpr list:
                 return FlyValue.FromList([.. list.Items.Select(i => Eval(i, env))]);
+            case ObjectExpr obj:
+                return FlyValue.FromObject([.. obj.Fields.Select(f => (f.Name, Eval(f.Value, env)))]);
             case NameExpr name:
                 return EvalName(name, env, false);
             case BuiltinExpr builtin:
@@ -469,6 +471,16 @@ public partial class PatchRun
             }
             return result;
         }
+        if (target.Kind == ValueKind.Object)
+        {
+            FlyValue entry = target.ObjectLookup(member.Member);
+            if (entry is null)
+            {
+                string keys = target.ObjectEntries.Count == 0 ? "none" : string.Join(", ", target.ObjectEntries.Select(e => e.Key));
+                throw new FlyPatchException($"the object has no key '{member.Member}'{Fuzzy.DidYouMean(Fuzzy.Closest(member.Member, target.ObjectEntries.Select(e => e.Key), 3))}. Keys: {keys}");
+            }
+            return entry;
+        }
         if (target.Kind == ValueKind.Null)
         {
             throw new FlyPatchException($"can't access '.{member.Member}' on null");
@@ -719,6 +731,7 @@ public partial class PatchRun
             ValueKind.Node => a.NodeId == b.NodeId,
             ValueKind.NodeSet => a.NodeIds.SequenceEqual(b.NodeIds),
             ValueKind.List => a.ListValue.Count == b.ListValue.Count && a.ListValue.Zip(b.ListValue).All(p => ValuesEqual(p.First, p.Second)),
+            ValueKind.Object => a.ObjectEntries.Count == b.ObjectEntries.Count && a.ObjectEntries.All(e => b.ObjectLookup(e.Key) is FlyValue other && ValuesEqual(e.Value, other)),
             _ => ReferenceEquals(a, b)
         };
     }

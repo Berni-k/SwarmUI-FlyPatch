@@ -7,7 +7,7 @@ namespace FlyPatch.Runtime;
 /// <summary>Kinds of runtime values.</summary>
 public enum ValueKind
 {
-    Null, Bool, Int, Float, String, List, Output, Node, NodeSet, Map
+    Null, Bool, Int, Float, String, List, Object, Output, Node, NodeSet, Map
 }
 
 /// <summary>A FlyPatch runtime value.</summary>
@@ -30,6 +30,9 @@ public class FlyValue
 
     /// <summary>Items for <see cref="ValueKind.List"/>.</summary>
     public List<FlyValue> ListValue;
+
+    /// <summary>Entries for <see cref="ValueKind.Object"/> (a JSON object), in order. Keys are unique.</summary>
+    public List<(string Key, FlyValue Value)> ObjectEntries;
 
     /// <summary>Node ID for <see cref="ValueKind.Output"/> and <see cref="ValueKind.Node"/>.</summary>
     public string NodeId;
@@ -76,6 +79,22 @@ public class FlyValue
     /// <summary>Creates a list value.</summary>
     public static FlyValue FromList(List<FlyValue> items) => new() { Kind = ValueKind.List, ListValue = items };
 
+    /// <summary>Creates an object value from its entries (keys unique, in order).</summary>
+    public static FlyValue FromObject(List<(string Key, FlyValue Value)> entries) => new() { Kind = ValueKind.Object, ObjectEntries = entries };
+
+    /// <summary>For an object: the value of a key, or null (not <see cref="Null"/>) if it has no such key.</summary>
+    public FlyValue ObjectLookup(string key)
+    {
+        foreach ((string entryKey, FlyValue value) in ObjectEntries)
+        {
+            if (entryKey == key)
+            {
+                return value;
+            }
+        }
+        return null;
+    }
+
     /// <summary>Creates an output reference.</summary>
     public static FlyValue FromOutput(string nodeId, int index) => new() { Kind = ValueKind.Output, NodeId = nodeId, OutputIndex = index };
 
@@ -112,6 +131,7 @@ public class FlyValue
         ValueKind.Float => "number",
         ValueKind.String => "string",
         ValueKind.List => "list",
+        ValueKind.Object => "JSON object",
         ValueKind.Output => "node output",
         ValueKind.Node => "node",
         ValueKind.NodeSet => "selector result",
@@ -130,6 +150,7 @@ public class FlyValue
             ValueKind.Float => FloatValue != 0,
             ValueKind.String => StringValue.Length > 0,
             ValueKind.List => ListValue.Count > 0,
+            ValueKind.Object => ObjectEntries.Count > 0,
             ValueKind.NodeSet => NodeIds.Count > 0,
             _ => true
         };
@@ -146,6 +167,7 @@ public class FlyValue
             ValueKind.Float => FloatValue.ToString("R", CultureInfo.InvariantCulture),
             ValueKind.String => StringValue,
             ValueKind.List => "[" + string.Join(", ", ListValue.Select(v => v.Kind == ValueKind.String ? $"\"{v.StringValue}\"" : v.ToDisplay())) + "]",
+            ValueKind.Object => ObjectEntries.Count == 0 ? "{}" : "{ " + string.Join(", ", ObjectEntries.Select(e => $"{e.Key}: {(e.Value.Kind == ValueKind.String ? $"\"{e.Value.StringValue}\"" : e.Value.ToDisplay())}")) + " }",
             ValueKind.Output => $"#{NodeId}.{OutputIndex}",
             ValueKind.Node => $"#{NodeId}",
             ValueKind.NodeSet => "{" + string.Join(", ", NodeIds.Select(i => $"#{i}")) + "}",
@@ -177,6 +199,15 @@ public class FlyValue
                         arr.Add(item.ToJson());
                     }
                     return arr;
+                }
+            case ValueKind.Object:
+                {
+                    JObject obj = [];
+                    foreach ((string key, FlyValue value) in ObjectEntries)
+                    {
+                        obj[key] = value.ToJson() ?? JValue.CreateNull();
+                    }
+                    return obj;
                 }
             case ValueKind.Output:
                 return ToPath();
@@ -221,6 +252,8 @@ public class FlyValue
                     }
                     return FromList([.. arr.Select(t => FromJson(t, workflow))]);
                 }
+            case JTokenType.Object:
+                return FromObject([.. ((JObject)token).Properties().Select(p => (p.Name, FromJson(p.Value, workflow)))]);
         }
         return FromString(token.ToString());
     }

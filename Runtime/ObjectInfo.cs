@@ -10,6 +10,16 @@ public class InputDef
     /// <summary>Widget (non-link) input types.</summary>
     public static readonly HashSet<string> WidgetTypes = ["INT", "FLOAT", "STRING", "BOOLEAN", "COMBO"];
 
+    /// <summary>
+    /// ComfyUI's newer widget types, whose values are typed in (a color string, a bounding box object, a curve, ...). They can usually also be connected.
+    /// Widgets of other types are recognized by their 'socketless' or 'widgetType' flag, or a default value (see <see cref="AcceptsValue"/>).
+    /// </summary>
+    public static readonly HashSet<string> ValueTypes = ["COLOR", "COLORS", "BOUNDING_BOX", "BOUNDING_BOXES", "CURVE", "RANGE", "VIDEO_EDIT", "WEBCAM", "IMAGECOMPARE",
+        "RESOLUTION_PREVIEW", "COMPOSITOR", "CAMERA_INFO_STATE"];
+
+    /// <summary>True if the input takes a typed-in value (beyond the basic widget types): set when reading the node's description.</summary>
+    public bool AcceptsValue;
+
     /// <summary>Input name.</summary>
     public string Name;
 
@@ -28,8 +38,8 @@ public class InputDef
     /// <summary>True if the node declares the default itself (false when <see cref="Default"/> is only a dropdown's first option, which depends on what's installed).</summary>
     public bool DefaultDeclared;
 
-    /// <summary>True if this input takes a link (rather than a widget value).</summary>
-    public bool IsLinkType => !WidgetTypes.Contains(Type);
+    /// <summary>True if this input only takes a link (rather than a widget value).</summary>
+    public bool IsLinkType => !AcceptsValue && !WidgetTypes.Contains(Type);
 
     /// <summary>True if the node declares the input with 'forceInput', so ComfyUI's frontend shows a socket instead of a widget.</summary>
     public bool ForceInput;
@@ -188,7 +198,15 @@ public class NodeDef
                 }
             }
             input.Default = opts?["default"];
+            if (input.Default?.Type == JTokenType.Null)
+            {
+                input.Default = null;
+            }
             input.DefaultDeclared = input.Default is not null;
+            // Takes a typed-in value: a widget type (also as part of a union like "FLOAT,INT"), a widget flag, or a default value to start from.
+            input.AcceptsValue = input.Type.SplitFast(',').Any(t => InputDef.WidgetTypes.Contains(t) || InputDef.ValueTypes.Contains(t))
+                || opts?["socketless"]?.Type == JTokenType.Boolean && opts["socketless"].Value<bool>()
+                || opts?["widgetType"] is not null || input.DefaultDeclared;
             input.ForceInput = opts?["forceInput"]?.Type == JTokenType.Boolean && opts["forceInput"].Value<bool>();
             input.ControlAfterGenerate = opts?["control_after_generate"]?.Type == JTokenType.Boolean && opts["control_after_generate"].Value<bool>();
             input.HasUpload = opts is not null && opts.Properties().Any(p => p.Name.EndsWith("_upload") && p.Value.Type == JTokenType.Boolean && p.Value.Value<bool>());

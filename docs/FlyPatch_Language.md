@@ -43,6 +43,7 @@ if $model.compat ~ "flux":
 | String | `"a\n"`, `'a'` (escapes `\n \t \" \' \\`). `"""raw"""`: no escapes, multi-line, leading newline dropped. |
 | Boolean, null | `true`, `false`, `null` |
 | List | `[1, 2, 3]`, sent as a JSON array. A 2-item `["id", n]` is a Comfy link, so it warns. |
+| Object | `{ x: 0, y: 0, width: 512, height: 512 }`, sent as a JSON object (keys may be quoted, so JSON works as is). Read a key with `box.x`. |
 | New node | `new ImageSharpen { image: @image, alpha: 0.3 }` |
 | Existing node(s) | `VAEDecode[last]`, `CLIPTextEncode(text ~ "cat")` (section 4) |
 | Output / input | `loader.VAE`, `loader.2`, `dec.samples` |
@@ -161,6 +162,13 @@ set SwarmKSampler { sigma_max: 14.6, rho: 7 }
 - No match is an error unless optional.
 - Floats into integer inputs round, with a warning.
 - Dropdown values must be valid choices; links must have a compatible type.
+- Newer ComfyUI widgets take values too: colors (`color: "#ff0000"`) and objects, eg a crop region or a video trim:
+
+```
+crop = new ImageCropV2 { image: @image, crop_region: { x: 64, y: 0, width: 768, height: 1024 } }
+box = crop.crop_region
+crop.crop_region = { x: box.x + 32, y: box.y, width: box.width, height: box.height }
+```
 
 Some newer ComfyUI nodes have inputs that expand into several, named with dots. Quote those names:
 

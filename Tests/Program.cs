@@ -169,6 +169,29 @@ ObjectInfo MockInfo()
         "enabled": ["BOOLEAN", {"default": true}]}}, "min": 1, "max": 20, "group_name": "LoRA"}]}},
      "output": ["MODEL"], "output_name": ["MODEL"]}
     """);
+    // Newer widget types (object and color values), as a real ComfyUI reports them (tooltips trimmed).
+    info.Raw["ImageCropV2"] = JObject.Parse("""
+    {"input": {"required": {"image": ["IMAGE", {}], "crop_region": ["BOUNDING_BOX", {"default": {"x": 0, "y": 0, "width": 512, "height": 512}, "socketless": true, "component": "ImageCrop"}]}},
+     "output": ["IMAGE"], "output_name": ["IMAGE"]}
+    """);
+    info.Raw["PadImageNode"] = JObject.Parse("""
+    {"input": {"required": {"image": ["IMAGE", {}],
+        "padding_style": ["COMFY_DYNAMICCOMBO_V3", {"options": [
+            {"key": "color", "inputs": {"required": {"color": ["COLOR", {"default": "#000000", "socketless": true}], "feathering": ["INT", {"default": 0, "min": 0, "max": 16384, "step": 1}]}}},
+            {"key": "mirror image", "inputs": {"required": {}}}]}]}},
+     "output": ["IMAGE"], "output_name": ["image"]}
+    """);
+    info.Raw["VideoTrim"] = JObject.Parse("""
+    {"input": {"required": {"video": ["VIDEO", {}], "trim": ["VIDEO_EDIT", {"default": {"trim": {"start_time": 0.0, "duration": 0.0}}, "socketless": true, "features": ["trim"]}],
+        "strict_duration": ["BOOLEAN", {"advanced": true, "default": false}]}, "hidden": {"prompt": ["PROMPT"], "extra_pnginfo": ["EXTRA_PNGINFO"]}},
+     "output": ["VIDEO"], "output_name": ["VIDEO"]}
+    """);
+    info.Raw["LTXVEmptyLatentAudio"] = JObject.Parse("""
+    {"input": {"required": {"frames_number": ["INT", {"default": 97, "min": 1, "max": 1000, "step": 1}],
+        "frame_rate": ["FLOAT,INT", {"default": 25.0, "widgetType": "FLOAT", "min": 1.0, "max": 1000.0, "step": 0.01}],
+        "batch_size": ["INT", {"default": 1, "min": 1, "max": 4096}], "audio_vae": ["VAE", {}]}},
+     "output": ["LATENT"], "output_name": ["Latent"]}
+    """);
     info.Raw["ComfySwitchNode"] = JObject.Parse("""
     {"input": {"required": {"switch": ["BOOLEAN", {"default": false}],
         "on_false": ["COMFY_MATCHTYPE_V3", {"template": {"template_id": "switch_type", "allowed_types": "IMAGE,MASK"}}],
@@ -569,6 +592,67 @@ log "done"
     Check("match type: connects, and its output feeds an IMAGE input", rs.Created.Count == 1 && $"{gs.Workflow["9"]["inputs"]["images"][0]}" == rs.Created.Single(), gs.Workflow["9"].ToString(Formatting.None));
     string switchWrong = Err("x = new ComfySwitchNode { on_false: SwarmKSampler, on_true: VAEDecode }");
     Check("match type: other types still refused", switchWrong is not null && switchWrong.Contains("takes IMAGE,MASK"), switchWrong);
+}
+
+// ---- Newer widget types and object values ----
+{
+    ObjectInfo winfo = MockInfo();
+    InputDef crop = winfo.Get("ImageCropV2").Inputs["crop_region"];
+    InputDef color = winfo.Get("PadImageNode").Inputs["padding_style.color"];
+    InputDef rate = winfo.Get("LTXVEmptyLatentAudio").Inputs["frame_rate"];
+    Check("widget types: take values and count as widgets", !crop.IsLinkType && crop.IsWidget && !color.IsLinkType && !rate.IsLinkType && winfo.Get("ImageCropV2").Inputs["image"].IsLinkType);
+    JObject Made(string source)
+    {
+        (WorkflowGenerator g, PatchRun run) = Run(source);
+        return (JObject)g.Workflow[run.Created.Single()]["inputs"];
+    }
+    JObject cropDefault = Made("x = new ImageCropV2 { image: VAEDecode }");
+    Check("widget types: object default filled in", cropDefault["crop_region"] is JObject region && $"{region["width"]}" == "512", cropDefault.ToString(Formatting.None));
+    JObject cropSet = Made("x = new ImageCropV2 { image: VAEDecode, crop_region: { x: 16, y: 32, width: 256, height: 128 } }");
+    Check("object values: written as a JSON object", JToken.DeepEquals(cropSet["crop_region"], JObject.Parse("""{"x": 16, "y": 32, "width": 256, "height": 128}""")), cropSet.ToString(Formatting.None));
+    JObject cropEdited = Made("x = new ImageCropV2 { image: VAEDecode }\nb = x.crop_region\nx.crop_region = { x: b.x + 8, y: b.y, width: b.width // 2, height: b.height }");
+    Check("object values: read, keys used, written back", JToken.DeepEquals(cropEdited["crop_region"], JObject.Parse("""{"x": 8, "y": 0, "width": 256, "height": 512}""")), cropEdited.ToString(Formatting.None));
+    Check("widget types: VIDEO_EDIT takes a value", !winfo.Get("VideoTrim").Inputs["trim"].IsLinkType && winfo.Get("VideoTrim").Inputs["trim"].Default is JObject);
+    JObject nested = Made("x = new ImageCropV2 { image: VAEDecode, crop_region: { trim: { start_time: 1.5, duration: 2.0 }, list: [{ a: 1 }] } }");
+    Check("object values: nested", JToken.DeepEquals(nested["crop_region"], JObject.Parse("""{"trim": {"start_time": 1.5, "duration": 2.0}, "list": [{"a": 1}]}""")), nested.ToString(Formatting.None));
+    JObject padded = Made("x = new PadImageNode { image: VAEDecode, padding_style: \"color\", \"padding_style.color\": \"#ff0000\" }");
+    Check("widget types: color value, inside a dynamic dropdown", $"{padded["padding_style.color"]}" == "#ff0000" && $"{padded["padding_style.feathering"]}" == "0", padded.ToString(Formatting.None));
+    JObject audio = Made("x = new LTXVEmptyLatentAudio { audio_vae: CheckpointLoaderSimple.VAE, frame_rate: 24 }");
+    Check("widget types: union widget takes a number", $"{audio["frame_rate"]}" == "24", audio.ToString(Formatting.None));
+    JObject json = Made("x = new ImageCropV2 { image: VAEDecode, crop_region: {\"x\": 1, \"y\": 2, \"width\": 3, \"height\": 4} }");
+    Check("object values: JSON syntax works too", $"{json["crop_region"]["height"]}" == "4", json.ToString(Formatting.None));
+    string badKey = Err("x = new ImageCropV2 { image: VAEDecode }\nlog x.crop_region.depth");
+    Check("object values: unknown key lists the keys", badKey is not null && badKey.Contains("no key 'depth'") && badKey.Contains("Keys: x, y, width, height"), badKey);
+    string objectToLink = Err("x = new ImageCropV2 { image: { a: 1 } }");
+    Check("object values: not accepted for a connection", objectToLink is not null && objectToLink.Contains("not a JSON object"), objectToLink);
+    bool duplicateFails;
+    try
+    {
+        Parser.ParseSource("x = { a: 1, a: 2 }");
+        duplicateFails = false;
+    }
+    catch (FlyPatchException)
+    {
+        duplicateFails = true;
+    }
+    Check("object values: duplicate keys are a parse error", duplicateFails);
+    (WorkflowGenerator ge, PatchRun re) = Run("e = {}\nlog e\nlog { a: 1, b: [1, 2], c: { d: \"x\" }, e: null } == { a: 1, b: [1, 2], c: { d: \"x\" }, e: null }");
+    string logged = string.Join(" | ", re.Messages.Where(m => $"{m["kind"]}" == "log").Select(m => $"{m["text"]}"));
+    Check("object values: empty object, display and equality", logged == "{} | true", logged);
+    // The Diff dialog writes object values as literals that read back the same.
+    JToken original = JObject.Parse("""{"trim": {"start_time": 1.5, "duration": 2}, "list": [{"x": 1}], "mode.scale": 2, "flag": true, "none": null}""");
+    string literal = FlyPatch.Diff.WorkflowDiff.Literal(original);
+    (WorkflowGenerator gl, PatchRun rl) = Run($"x = new ImageCropV2 {{ image: VAEDecode, crop_region: {literal} }}");
+    JToken readBack = gl.Workflow[rl.Created.Single()]["inputs"]["crop_region"];
+    Check("diff: object literal round trip", literal is not null && JToken.DeepEquals(readBack, original), $"{literal} -> {readBack?.ToString(Formatting.None)}");
+    // Saved (UI-format) workflows: socketless widgets have a widgets_values slot.
+    JObject ui = JObject.Parse("""
+    {"nodes": [{"id": 3, "type": "PadImageNode", "mode": 0, "inputs": [], "widgets_values": ["color", "#00ff00", 4]},
+               {"id": 4, "type": "ImageCropV2", "mode": 0, "inputs": [], "widgets_values": [{"x": 1, "y": 2, "width": 30, "height": 40}]}], "links": []}
+    """);
+    JObject api = FlyPatch.Diff.WorkflowFormat.ToApi(ui, MockInfo(), [], out _);
+    Check("widget types: saved workflow widgets line up", $"{api["3"]["inputs"]["padding_style.color"]}" == "#00ff00" && $"{api["3"]["inputs"]["padding_style.feathering"]}" == "4"
+        && $"{api["4"]["inputs"]["crop_region"]["width"]}" == "30", api.ToString(Formatting.None));
 }
 
 // ---- Prompt tags: settings and labels ----

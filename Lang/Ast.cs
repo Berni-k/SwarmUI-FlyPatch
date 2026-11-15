@@ -47,6 +47,13 @@ public class ListExpr : Expr
     public List<Expr> Items = [];
 }
 
+/// <summary>An object literal, '{ key: value, ... }' (a JSON object, eg a bounding box for a widget input).</summary>
+public class ObjectExpr : Expr
+{
+    /// <summary>The entries, in order.</summary>
+    public List<FieldAssign> Fields = [];
+}
+
 /// <summary>A bare identifier: a patch variable if one exists, otherwise a node class selector.</summary>
 public class NameExpr : Expr
 {

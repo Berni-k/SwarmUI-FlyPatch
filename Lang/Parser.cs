@@ -726,6 +726,11 @@ public class Parser
                     ExpectOp(")", "to close '('");
                     return inner;
                 }
+                if (tok.Text == "{")
+                {
+                    // An object value, eg box: { x: 0, y: 0, width: 512, height: 512 }. (Node inputs use 'new Class { ... }' and 'set Node { ... }'.)
+                    return new ObjectExpr() { Fields = ParseFieldList(), Line = tok.Line, Col = tok.Col };
+                }
                 if (tok.Text == "[")
                 {
                     Next();
