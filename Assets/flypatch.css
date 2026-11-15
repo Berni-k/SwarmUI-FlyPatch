@@ -97,6 +97,41 @@
     white-space: pre;
     tab-size: 4;
 }
+/* FlyPatch scripts in an image's info: a clickable one-line summary, opening to the code (scrolling inside, so it can't stretch the info). */
+.flypatch-meta-script {
+    display: inline-block;
+    vertical-align: top;
+    max-width: 100%;
+}
+.flypatch-meta-script > summary {
+    cursor: pointer;
+}
+/* Open, the entry takes the info's full width, and the code (which doesn't size it: contain) scrolls within that. */
+.flypatch-meta-script[open],
+.param_view_block:has(> .flypatch-meta-script[open]) {
+    display: block;
+}
+.flypatch-meta-code {
+    contain: inline-size;
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0.2rem 0;
+    padding: 0.3rem 0.45rem;
+    max-height: 20rem;
+    overflow: auto;
+    border-radius: 0.5rem;
+    background: var(--background);
+    color: var(--text);
+    font-family: var(--font-monospace), monospace;
+    font-size: 0.7rem;
+    line-height: 1.3;
+    white-space: pre;
+    tab-size: 4;
+    text-align: left;
+}
+.flypatch-meta-name {
+    color: var(--text-soft);
+}
 .flypatch-group-info {
     font-size: 0.8rem;
     color: var(--text-soft);

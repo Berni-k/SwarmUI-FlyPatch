@@ -971,6 +971,7 @@ class FlyPatchHelper {
         // Resetting parameters (also done when reusing an image's parameters) sets values in toggled groups without change events, which
         // would leave the group showing a script the parameter no longer has. Swarm runs these callbacks after every reset and reuse.
         hideParamCallbacks.push(() => this.syncFromParams());
+        this.patchMetadataDisplay();
         promptTabComplete.registerPrefix('flypatch', 'Run a saved FlyPatch script on this generation', prefix => {
             return promptTabComplete.getOrderedMatches(this.savedNames || [], prefix.toLowerCase());
         });
@@ -1023,6 +1024,73 @@ class FlyPatchHelper {
     /** The two parameters' current values, as one comparable string. */
     paramState() {
         return `${this.nameInput ? this.nameInput.value : ''}\n${this.scriptInput.value}`;
+    }
+
+    /**
+     * Wraps Swarm's metadata formatting so an image's info shows the FlyPatch scripts collapsed (a one-line summary that opens to the
+     * highlighted code) rather than as their whole text, which can push the image out of view. The metadata itself is unchanged.
+     */
+    patchMetadataDisplay() {
+        if (typeof getFormattedMetadataEntries != 'function') {
+            return;
+        }
+        let original = getFormattedMetadataEntries;
+        getFormattedMetadataEntries = (metadata) => {
+            let result = original(metadata);
+            if (result && result.entries) {
+                for (let entry of result.entries) {
+                    if (entry.id == 'flypatchscript') {
+                        entry.valueHtml = this.collapsedScriptsHtml(entry, [{ name: null, text: `${entry.compareValue}` }]);
+                    }
+                    else if (entry.id == 'flypatchpromptscripts') {
+                        let scripts = this.parseScriptMap(`${entry.compareValue}`);
+                        if (scripts) {
+                            entry.valueHtml = this.collapsedScriptsHtml(entry, scripts);
+                        }
+                    }
+                }
+            }
+            return result;
+        };
+    }
+
+    /** The scripts in a FlyPatch Prompt Scripts value ([{name, text}]), or null if it isn't a name-to-text JSON object. */
+    parseScriptMap(json) {
+        try {
+            let map = JSON.parse(json);
+            if (!map || typeof map != 'object' || Array.isArray(map)) {
+                return null;
+            }
+            let scripts = [];
+            for (let name of Object.keys(map)) {
+                scripts.push({ name: name, text: `${map[name]}` });
+            }
+            return scripts;
+        }
+        catch (e) {
+            return null;
+        }
+    }
+
+    /** A metadata value showing scripts ([{name, text}]) as a summary (names, or a single script's first comment line, and line counts) that opens to their code. */
+    collapsedScriptsHtml(entry, scripts) {
+        let parts = [];
+        let code = '';
+        for (let script of scripts) {
+            let lines = script.text.split('\n').filter(l => l.trim().length > 0).length;
+            let label = script.name;
+            if (!label) {
+                let first = script.text.split('\n').find(l => l.trim().length > 0) || '';
+                label = first.trim().startsWith('#') ? first.trim().replace(/^#+\s*/, '') : 'script';
+            }
+            parts.push(`${label} (${lines} line${lines == 1 ? '' : 's'})`);
+            if (script.name) {
+                code += `<span class="flypatch-meta-name"># ${escapeHtmlNoBr(script.name)}</span>\n`;
+            }
+            code += flyPatchSyntax.toHtml(script.text.replace(/\s+$/, '')) + '\n';
+        }
+        return `<details class="flypatch-meta-script"><summary class="param_view tag-text-soft tag-type-${entry.hash}" title="Click to show the script">${escapeHtmlNoBr(parts.join(', '))}</summary>`
+            + `<pre class="flypatch-meta-code">${code.replace(/\n$/, '')}</pre></details>`;
     }
 
     /** Redraws from the parameters if they changed without the group noticing (no change events). */
