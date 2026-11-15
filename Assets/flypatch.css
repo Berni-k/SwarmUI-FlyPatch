@@ -106,10 +106,16 @@
 .flypatch-meta-script > summary {
     cursor: pointer;
 }
-/* Open, the entry takes the info's full width, and the code (which doesn't size it: contain) scrolls within that. */
-.flypatch-meta-script[open],
+/* Open, the entry takes the info's full width with the summary staying beside the name, and the code (which doesn't size it: contain)
+   scrolls within the rest of that. */
 .param_view_block:has(> .flypatch-meta-script[open]) {
-    display: block;
+    display: flex;
+    align-items: flex-start;
+    column-gap: 0.25em;
+}
+.flypatch-meta-script[open] {
+    flex: 1;
+    min-width: 0;
 }
 .flypatch-meta-code {
     contain: inline-size;
