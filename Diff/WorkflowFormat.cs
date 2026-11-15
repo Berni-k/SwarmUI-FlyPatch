@@ -152,12 +152,13 @@ public static class WorkflowFormat
                 continue;
             }
             JToken widgetValues = node["widgets_values"];
-            List<InputDef> widgets = [.. def.InputList.Where(i => i.IsWidget)];
+            // Fields of repeated rows are left out: how the frontend saves them isn't known here.
+            List<InputDef> widgets = [.. def.InputList.Where(i => i.IsWidget && !i.GroupRow)];
             if (widgetValues is JObject byName)
             {
                 foreach (InputDef widget in widgets)
                 {
-                    if (byName.TryGetValue(widget.Name, out JToken value))
+                    if (widget.AppliesTo(inputs) && byName.TryGetValue(widget.Name, out JToken value))
                     {
                         inputs[widget.Name] = value.DeepClone();
                     }
@@ -165,13 +166,23 @@ public static class WorkflowFormat
             }
             else if (widgetValues is JArray values)
             {
-                int extra = values.Count - widgets.Count;
+                // Values beyond one per widget (eg "control after generate"). A dynamic dropdown's sub-widgets are only there for its chosen option,
+                // so they're counted once that's known.
+                int extra = values.Count - widgets.Count(w => w.ParentInput is null);
                 int index = 0;
                 foreach (InputDef widget in widgets)
                 {
                     if (index >= values.Count)
                     {
                         break;
+                    }
+                    if (!widget.AppliesTo(inputs))
+                    {
+                        continue;
+                    }
+                    if (widget.ParentInput is not null)
+                    {
+                        extra--;
                     }
                     inputs[widget.Name] = values[index++].DeepClone();
                     bool nextIsControl = index < values.Count && values[index].Type == JTokenType.String && ControlValues.Contains($"{values[index]}");

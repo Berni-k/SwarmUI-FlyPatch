@@ -48,6 +48,31 @@ if (scriptsArg >= 0 && scriptsArg + 1 < args.Length)
     }
 }
 
+// ---- 0a. Optional: read every node definition of a saved object_info (eg from a live ComfyUI) ----
+int objectInfoArg = Array.IndexOf(args, "--object-info");
+if (objectInfoArg >= 0 && objectInfoArg + 1 < args.Length)
+{
+    JObject allNodes = JObject.Parse(File.ReadAllText(args[objectInfoArg + 1]));
+    int parsed = 0, failed = 0;
+    HashSet<string> unhandledTypes = [];
+    foreach (JProperty node in allNodes.Properties())
+    {
+        try
+        {
+            NodeDef def = NodeDef.Parse(node.Name, (JObject)node.Value);
+            unhandledTypes.UnionWith(def.InputList.Select(i => i.Type).Concat(def.OutputTypes).Where(t => t.StartsWith("COMFY_") && t.EndsWith("_V3")));
+            parsed++;
+        }
+        catch (Exception ex)
+        {
+            failed++;
+            Console.WriteLine($"FAIL object_info: {node.Name}: {ex.Message}");
+        }
+    }
+    Check($"object_info: all {parsed + failed} node definitions read", failed == 0);
+    Console.WriteLine($"object_info: {parsed} read; ComfyUI types left as they are: {(unhandledTypes.Count == 0 ? "none" : string.Join(", ", unhandledTypes))}");
+}
+
 // ---- 0b. Every example script that comes with FlyPatch parses ----
 foreach (string file in Directory.EnumerateFiles("examples", "*.flyp", SearchOption.AllDirectories))
 {
@@ -119,6 +144,37 @@ ObjectInfo MockInfo()
     info.Raw["ImageUpscaleWithModel"] = Def(new JObject { ["upscale_model"] = T("UPSCALE_MODEL"), ["image"] = T("IMAGE") }, ["IMAGE"]);
     info.Raw["LoraLoader"] = Def(new JObject { ["model"] = T("MODEL"), ["clip"] = T("CLIP"), ["lora_name"] = C("detail\\add-detail-xl.safetensors", "style.safetensors"), ["strength_model"] = T("FLOAT"), ["strength_clip"] = T("FLOAT") }, ["MODEL", "CLIP"]);
     info.Raw["Image Blend (WAS)"] = Def(new JObject { ["image_a"] = T("IMAGE"), ["image_b"] = T("IMAGE"), ["blend_percentage"] = T("FLOAT") }, ["IMAGE"]);
+    // A node with a dynamic dropdown (ComfyUI's DynamicCombo), as a real ComfyUI reports it (trimmed).
+    info.Raw["MinimaxH3LatentUpscaler3D"] = JObject.Parse("""
+    {"input": {"required": {
+        "latent": ["*", {}],
+        "model_name": ["COMBO", {"multiselect": false, "options": ["minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors"]}],
+        "mode": ["COMFY_DYNAMICCOMBO_V3", {"options": [
+            {"key": "scale by multiplier", "inputs": {"required": {"scale": ["FLOAT", {"default": 2, "min": 1, "max": 4, "step": 0.05}]}}},
+            {"key": "target dimensions", "inputs": {"required": {"width": ["INT", {"default": 1280}], "height": ["INT", {"default": 704}]}}},
+            {"key": "megapixels", "inputs": {"required": {"megapixels": ["FLOAT", {"default": 1}]}}}]}],
+        "align": ["INT", {"default": 32, "min": 1, "max": 512, "step": 1}],
+        "device": ["COMBO", {"default": "cuda", "multiselect": false, "options": ["cuda", "rocm", "cpu"]}]}},
+     "output": ["*"], "output_name": ["latent"]}
+    """);
+    // The other expanding input types, as a real ComfyUI reports them (trimmed).
+    info.Raw["BatchImagesNode"] = JObject.Parse("""
+    {"input": {"required": {"images": ["COMFY_AUTOGROW_V3", {"template": {"input": {"required": {"image": ["IMAGE", {}]}}, "prefix": "image", "min": 1, "max": 50}}]}},
+     "output": ["IMAGE"], "output_name": ["IMAGE"]}
+    """);
+    info.Raw["LoadLoraModel"] = JObject.Parse("""
+    {"input": {"required": {"model": ["MODEL", {}], "loras": ["COMFY_DYNAMICGROUP_V3", {"template": {"required": {
+        "lora_name": ["COMBO", {"multiselect": false, "options": ["style.safetensors", "detail.safetensors"]}],
+        "strength": ["FLOAT", {"default": 1, "min": -100, "max": 100, "step": 0.01}],
+        "enabled": ["BOOLEAN", {"default": true}]}}, "min": 1, "max": 20, "group_name": "LoRA"}]}},
+     "output": ["MODEL"], "output_name": ["MODEL"]}
+    """);
+    info.Raw["ComfySwitchNode"] = JObject.Parse("""
+    {"input": {"required": {"switch": ["BOOLEAN", {"default": false}],
+        "on_false": ["COMFY_MATCHTYPE_V3", {"template": {"template_id": "switch_type", "allowed_types": "IMAGE,MASK"}}],
+        "on_true": ["COMFY_MATCHTYPE_V3", {"template": {"template_id": "switch_type", "allowed_types": "IMAGE,MASK"}}]}},
+     "output": ["COMFY_MATCHTYPE_V3"], "output_name": ["output"]}
+    """);
     return info;
 }
 
@@ -451,6 +507,68 @@ log "done"
     Check("missing node error names the source", withSource is not null && withSource.Contains("It comes from https://github.com/WASasquatch/was-node-suite-comfyui"), withSource);
     string withoutSource = Err("x = new NotInstalledAnywhere { }");
     Check("missing node error explains manual install", withoutSource is not null && withoutSource.Contains("ComfyUI-Manager") && withoutSource.Contains("from \\\"<repository URL>\\\"") == false && withoutSource.Contains("from \"<repository URL>\""), withoutSource);
+}
+
+// ---- Dynamic dropdowns (ComfyUI's DynamicCombo) ----
+{
+    NodeDef dyn = MockInfo().Get("MinimaxH3LatentUpscaler3D");
+    InputDef modeDef = dyn.Inputs["mode"];
+    Check("dynamic combo: read as a dropdown of its choices", modeDef.Type == "COMBO" && !modeDef.IsLinkType && modeDef.Options.SequenceEqual(["scale by multiplier", "target dimensions", "megapixels"]) && $"{modeDef.Default}" == "scale by multiplier");
+    Check("dynamic combo: sub-inputs named 'mode.x', tied to their choice, right after it",
+        dyn.InputList.Select(i => i.Name).SequenceEqual(["latent", "model_name", "mode", "mode.scale", "mode.width", "mode.height", "mode.megapixels", "align", "device"])
+        && dyn.Inputs["mode.width"].ParentInput == "mode" && dyn.Inputs["mode.width"].ParentChoice == "target dimensions" && dyn.Inputs["mode.width"].Type == "INT",
+        string.Join(", ", dyn.InputList.Select(i => i.Name)));
+    JObject Created(string source)
+    {
+        (WorkflowGenerator g, PatchRun run) = Run(source);
+        return (JObject)g.Workflow[run.Created.Single()]["inputs"];
+    }
+    // The line the Diff dialog wrote in the reported case.
+    JObject given = Created("x = new MinimaxH3LatentUpscaler3D {\n\tmodel_name: \"minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors\",\n\tmode: \"scale by multiplier\",\n\t\"mode.scale\": 2,\n\tlatent: VAEDecode.samples,\n}");
+    Check("dynamic combo: the diff's line works", $"{given["mode"]}" == "scale by multiplier" && $"{given["mode.scale"]}" == "2", given.ToString(Formatting.None));
+    JObject defaults = Created("x = new MinimaxH3LatentUpscaler3D { latent: VAEDecode.samples }");
+    Check("dynamic combo: default choice and its sub-input filled in", $"{defaults["mode"]}" == "scale by multiplier" && $"{defaults["mode.scale"]}" == "2" && defaults["mode.width"] is null, defaults.ToString(Formatting.None));
+    JObject dims = Created("x = new MinimaxH3LatentUpscaler3D { latent: VAEDecode.samples, mode: \"target dimensions\", \"mode.width\": 1920 }");
+    Check("dynamic combo: another choice gets its own sub-inputs only", $"{dims["mode.width"]}" == "1920" && $"{dims["mode.height"]}" == "704" && dims["mode.scale"] is null, dims.ToString(Formatting.None));
+    string badChoice = Err("x = new MinimaxH3LatentUpscaler3D { latent: VAEDecode.samples, mode: \"twice as big\" }");
+    Check("dynamic combo: unknown choice is an error listing the choices", badChoice is not null && badChoice.Contains("not a valid choice for input 'mode'"), badChoice);
+    string switched = Err("x = new MinimaxH3LatentUpscaler3D { latent: VAEDecode.samples }\nx.mode = \"megapixels\"");
+    Check("dynamic combo: switching the choice later needs its sub-inputs", switched is not null && switched.Contains("missing required input 'mode.megapixels'"), switched);
+    // A saved (UI-format) workflow lists only the chosen option's sub-widgets, by position.
+    JObject ui = JObject.Parse("""
+    {"nodes": [{"id": 5, "type": "MinimaxH3LatentUpscaler3D", "mode": 0, "inputs": [],
+        "widgets_values": ["minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors", "target dimensions", 1920, 1080, 64, "cpu"]}], "links": []}
+    """);
+    JObject api = FlyPatch.Diff.WorkflowFormat.ToApi(ui, MockInfo(), [], out string uiFormat);
+    JObject uiInputs = (JObject)api["5"]["inputs"];
+    Check("dynamic combo: saved workflow widgets line up", uiFormat == "ui" && $"{uiInputs["mode"]}" == "target dimensions" && $"{uiInputs["mode.width"]}" == "1920" && $"{uiInputs["mode.height"]}" == "1080"
+        && $"{uiInputs["align"]}" == "64" && $"{uiInputs["device"]}" == "cpu" && uiInputs["mode.scale"] is null, uiInputs.ToString(Formatting.None));
+
+    // Growing lists (AUTOGROW): "images.image0", "images.image1", ...; the first is required.
+    NodeDef batch = MockInfo().Get("BatchImagesNode");
+    Check("autogrow: numbered inputs, first required", batch.Inputs.Count == 50 && !batch.Inputs.ContainsKey("images") && batch.Inputs["images.image0"].Required && !batch.Inputs["images.image1"].Required
+        && batch.Inputs["images.image49"].Type == "IMAGE", string.Join(", ", batch.InputList.Take(3).Select(i => $"{i.Name}:{i.Type}:{i.Required}")));
+    JObject batched = Created("x = new BatchImagesNode { \"images.image0\": VAEDecode, \"images.image1\": VAEDecode }");
+    Check("autogrow: inputs connect", batched["images.image0"] is JArray && batched["images.image1"] is JArray, batched.ToString(Formatting.None));
+    string batchMissing = Err("x = new BatchImagesNode { }");
+    Check("autogrow: first input required", batchMissing is not null && batchMissing.Contains("missing required input 'images.image0'"), batchMissing);
+    string batchWrongType = Err("x = new BatchImagesNode { \"images.image0\": SwarmKSampler }");
+    Check("autogrow: inputs keep their type", batchWrongType is not null && batchWrongType.Contains("takes IMAGE"), batchWrongType);
+
+    // Groups of rows (DYNAMICGROUP): "loras.0.lora_name", ...; the first row is required.
+    NodeDef group = MockInfo().Get("LoadLoraModel");
+    Check("dynamic group: rows of fields", group.Inputs.ContainsKey("loras.0.lora_name") && group.Inputs.ContainsKey("loras.19.enabled") && !group.Inputs.ContainsKey("loras.20.enabled")
+        && group.Inputs["loras.0.strength"].Required && !group.Inputs["loras.1.strength"].Required && group.Inputs["loras.3.lora_name"].GroupRow);
+    JObject lora = Created("x = new LoadLoraModel { model: CheckpointLoaderSimple, \"loras.0.lora_name\": \"detail.safetensors\", \"loras.0.strength\": 0.6 }");
+    Check("dynamic group: row filled in", $"{lora["loras.0.lora_name"]}" == "detail.safetensors" && lora["loras.0.strength"]?.Value<double>() == 0.6 && lora["loras.0.enabled"]?.Type == JTokenType.Boolean && lora["loras.0.enabled"].Value<bool>() && lora["loras.1.lora_name"] is null, lora.ToString(Formatting.None));
+
+    // Match types: inputs take the allowed types, the output is whatever came in.
+    NodeDef sw = MockInfo().Get("ComfySwitchNode");
+    Check("match type: allowed types and an any-type output", sw.Inputs["on_true"].Type == "IMAGE,MASK" && sw.Inputs["on_true"].IsLinkType && sw.OutputTypes[0] == "*");
+    (WorkflowGenerator gs, PatchRun rs) = Run("x = new ComfySwitchNode { switch: true, on_false: VAEDecode, on_true: VAEDecode }\nSwarmSaveImageWS.images = x");
+    Check("match type: connects, and its output feeds an IMAGE input", rs.Created.Count == 1 && $"{gs.Workflow["9"]["inputs"]["images"][0]}" == rs.Created.Single(), gs.Workflow["9"].ToString(Formatting.None));
+    string switchWrong = Err("x = new ComfySwitchNode { on_false: SwarmKSampler, on_true: VAEDecode }");
+    Check("match type: other types still refused", switchWrong is not null && switchWrong.Contains("takes IMAGE,MASK"), switchWrong);
 }
 
 // ---- Prompt tags: settings and labels ----

@@ -108,7 +108,7 @@ public partial class PatchRun
         {
             foreach (InputDef inputDef in def.InputList)
             {
-                if (!inputDef.Required || inputs.ContainsKey(inputDef.Name))
+                if (!inputDef.Required || inputs.ContainsKey(inputDef.Name) || !inputDef.AppliesTo(inputs))
                 {
                     continue;
                 }
@@ -764,7 +764,7 @@ public partial class PatchRun
                 {
                     foreach (InputDef inputDef in def.InputList)
                     {
-                        if (inputDef.Required && !inputs.ContainsKey(inputDef.Name))
+                        if (inputDef.Required && !inputs.ContainsKey(inputDef.Name) && inputDef.AppliesTo(inputs))
                         {
                             CurrentLine = touchLine;
                             throw new FlyPatchException($"#{id} ({def.ClassName}) is missing required input '{inputDef.Name}' ({inputDef.Type})");

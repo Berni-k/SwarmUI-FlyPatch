@@ -42,6 +42,21 @@ public class InputDef
 
     /// <summary>True if ComfyUI's frontend shows this input as a widget, so saved (UI-format) workflows store its value in 'widgets_values'.</summary>
     public bool IsWidget => !IsLinkType && !ForceInput;
+
+    /// <summary>
+    /// For a sub-input of a dynamic dropdown (ComfyUI's DynamicCombo, eg 'mode.scale' under 'mode'): the dropdown's input name, and the choice that brings
+    /// this input in. Both null for ordinary inputs.
+    /// </summary>
+    public string ParentInput, ParentChoice;
+
+    /// <summary>True for a field of a row of a group of repeated rows (eg 'loras.0.lora_name'). Saved (UI-format) workflows aren't read for these.</summary>
+    public bool GroupRow;
+
+    /// <summary>True if the input applies to a node with these inputs: always, except that a dynamic dropdown's sub-input only applies while the dropdown has its choice.</summary>
+    public bool AppliesTo(JObject inputs)
+    {
+        return ParentInput is null || $"{inputs[ParentInput]}" == ParentChoice;
+    }
 }
 
 /// <summary>Definition of one node class, from Comfy's object_info.</summary>
@@ -75,7 +90,8 @@ public class NodeDef
         {
             foreach (JToken output in outputs)
             {
-                def.OutputTypes.Add(output is JArray ? "COMBO" : $"{output}");
+                // A "match type" output has whatever type came into its input: any type, as far as FlyPatch can tell.
+                def.OutputTypes.Add(output is JArray ? "COMBO" : ($"{output}" == MatchType ? "*" : $"{output}"));
             }
         }
         if (raw["output_name"] is JArray names)
@@ -92,8 +108,26 @@ public class NodeDef
         return def;
     }
 
-    /// <summary>Adds one section (required/optional) of inputs.</summary>
-    public static void AddInputs(NodeDef def, JObject section, bool required)
+    // Input types of ComfyUI's newer node API that stand for more than one plain input. In API-format workflows their parts are named with dots.
+
+    /// <summary>A dynamic dropdown: its value is the chosen key, and each choice can bring its own extra inputs, named "dropdown.input".</summary>
+    public const string DynamicComboType = "COMFY_DYNAMICCOMBO_V3";
+
+    /// <summary>A growing list of one kind of input, named "list.prefix0", "list.prefix1", ... (or "list.name" from a list of names).</summary>
+    public const string AutogrowType = "COMFY_AUTOGROW_V3";
+
+    /// <summary>Repeated rows of a few widgets, named "group.0.field", "group.1.field", ...</summary>
+    public const string DynamicGroupType = "COMFY_DYNAMICGROUP_V3";
+
+    /// <summary>An input that takes any of its template's allowed types (and an output with the type that came in).</summary>
+    public const string MatchType = "COMFY_MATCHTYPE_V3";
+
+    /// <summary>
+    /// Adds one section (required/optional) of inputs, with names after "<paramref name="namePrefix"/>." if given.
+    /// A dynamic dropdown's choices add their inputs after it, tied to their choice (<paramref name="parentInput"/>, <paramref name="parentChoice"/>);
+    /// a growing list and a group of rows are replaced by their numbered parts.
+    /// </summary>
+    public static void AddInputs(NodeDef def, JObject section, bool required, string namePrefix = null, string parentInput = null, string parentChoice = null)
     {
         if (section is null)
         {
@@ -101,10 +135,12 @@ public class NodeDef
         }
         foreach (JProperty prop in section.Properties())
         {
-            InputDef input = new() { Name = prop.Name, Required = required, Type = "*" };
+            string name = namePrefix is null ? prop.Name : $"{namePrefix}.{prop.Name}";
+            InputDef input = new() { Name = name, Required = required, Type = "*", ParentInput = parentInput, ParentChoice = parentChoice };
             JArray spec = prop.Value as JArray;
             JToken first = spec is not null && spec.Count > 0 ? spec[0] : prop.Value;
             JObject opts = spec is not null && spec.Count > 1 ? spec[1] as JObject : null;
+            List<JObject> dynamicChoices = null;
             if (first is JArray optionList)
             {
                 input.Type = "COMBO";
@@ -116,6 +152,39 @@ public class NodeDef
                 if (input.Type == "COMBO" && opts?["options"] is JArray v3Options)
                 {
                     input.Options = [.. v3Options.Select(o => $"{o}")];
+                }
+                else if (input.Type == DynamicComboType && opts?["options"] is JArray dynamicOptions)
+                {
+                    // In a workflow the dropdown's value is just the chosen key, so it behaves like any other dropdown.
+                    dynamicChoices = [.. dynamicOptions.OfType<JObject>().Where(o => o["key"] is not null)];
+                    input.Type = "COMBO";
+                    input.Options = [.. dynamicChoices.Select(o => $"{o["key"]}")];
+                }
+                else if (input.Type == AutogrowType && opts?["template"] is JObject growTemplate)
+                {
+                    AddAutogrowInputs(def, name, growTemplate, required, parentInput, parentChoice);
+                    continue;
+                }
+                else if (input.Type == DynamicGroupType && opts?["template"] is JObject groupTemplate)
+                {
+                    int rows = Math.Clamp(opts["max"]?.Type == JTokenType.Integer ? opts["max"].Value<int>() : 20, 0, 20);
+                    int minRows = opts["min"]?.Type == JTokenType.Integer ? opts["min"].Value<int>() : 0;
+                    int firstRowInput = def.InputList.Count;
+                    for (int row = 0; row < rows; row++)
+                    {
+                        AddInputs(def, groupTemplate["required"] as JObject, required && row < minRows, $"{name}.{row}", parentInput, parentChoice);
+                        AddInputs(def, groupTemplate["optional"] as JObject, false, $"{name}.{row}", parentInput, parentChoice);
+                    }
+                    foreach (InputDef rowInput in def.InputList.Skip(firstRowInput))
+                    {
+                        rowInput.GroupRow = true;
+                    }
+                    continue;
+                }
+                else if (input.Type == MatchType)
+                {
+                    string allowed = $"{opts?["template"]?["allowed_types"]}";
+                    input.Type = string.IsNullOrWhiteSpace(allowed) ? "*" : allowed;
                 }
             }
             input.Default = opts?["default"];
@@ -129,6 +198,39 @@ public class NodeDef
             }
             def.InputList.Add(input);
             def.Inputs[input.Name] = input;
+            foreach (JObject choice in dynamicChoices ?? [])
+            {
+                AddInputs(def, choice["inputs"]?["required"] as JObject, required, name, name, $"{choice["key"]}");
+                AddInputs(def, choice["inputs"]?["optional"] as JObject, false, name, name, $"{choice["key"]}");
+            }
+        }
+    }
+
+    /// <summary>Adds a growing list's numbered inputs ("list.prefix0", ...), each like its template input. The first 'min' are required (if the template input is).</summary>
+    public static void AddAutogrowInputs(NodeDef def, string name, JObject template, bool required, string parentInput, string parentChoice)
+    {
+        JObject inputs = template["input"] as JObject;
+        JObject requiredSection = inputs?["required"] as JObject;
+        bool templateRequired = requiredSection is not null && requiredSection.Count > 0;
+        JProperty itemSpec = (templateRequired ? requiredSection : inputs?["optional"] as JObject)?.Properties().FirstOrDefault();
+        if (itemSpec is null)
+        {
+            return;
+        }
+        List<string> names;
+        if (template["names"] is JArray fixedNames)
+        {
+            names = [.. fixedNames.Select(n => $"{n}")];
+        }
+        else
+        {
+            int max = Math.Clamp(template["max"]?.Type == JTokenType.Integer ? template["max"].Value<int>() : 10, 0, 100);
+            names = [.. Enumerable.Range(0, max).Select(i => $"{template["prefix"]}{i}")];
+        }
+        int min = template["min"]?.Type == JTokenType.Integer ? template["min"].Value<int>() : 1;
+        for (int i = 0; i < names.Count; i++)
+        {
+            AddInputs(def, new JObject() { [names[i]] = itemSpec.Value.DeepClone() }, required && templateRequired && i < min, name, parentInput, parentChoice);
         }
     }
 }

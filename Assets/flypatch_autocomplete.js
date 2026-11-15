@@ -373,7 +373,7 @@ class FlyPatchAutocomplete extends FlyPatchPopup {
             let items = [];
             for (let input of info.i) {
                 if (!used.has(input[0])) {
-                    items.push({ label: input[0], detail: `${input[1]}${input[2] ? '' : ' (optional)'}`, insert: `${input[0]}: `, doc: () => this.inputDoc(input) });
+                    items.push({ label: input[0], detail: `${input[1]}${input[2] ? '' : ' (optional)'}`, insert: `${flyPatchSyntax.nameText(input[0])}: `, doc: () => this.inputDoc(input) });
                 }
             }
             return { start: pos - word.length, items: this.rank(items, word) };

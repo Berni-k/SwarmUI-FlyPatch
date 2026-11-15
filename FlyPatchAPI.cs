@@ -636,7 +636,8 @@ public static class FlyPatchAPI
             JArray inputs = [];
             foreach (InputDef input in def.InputList)
             {
-                JArray entry = [input.Name, input.Type, input.Required ? 1 : 0];
+                // A dynamic dropdown's sub-inputs count as optional here: which ones are needed depends on the choice (FlyPatch fills them in).
+                JArray entry = [input.Name, input.Type, input.Required && input.ParentInput is null ? 1 : 0];
                 entry.Add(input.Options is not null && input.Options.Count > 0 ? new JArray(input.Options.Take(MaxOptions).ToArray()) : null);
                 if (input.Default is not null && !input.IsLinkType)
                 {

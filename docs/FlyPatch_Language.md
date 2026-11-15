@@ -162,6 +162,18 @@ set SwarmKSampler { sigma_max: 14.6, rho: 7 }
 - Floats into integer inputs round, with a warning.
 - Dropdown values must be valid choices; links must have a compatible type.
 
+Some newer ComfyUI nodes have inputs that expand into several, named with dots. Quote those names:
+
+```
+up = new MinimaxH3LatentUpscaler3D { latent: $in, mode: "target dimensions", "mode.width": 1920, "mode.height": 1088 }
+batch = new BatchImagesNode { "images.image0": first, "images.image1": second }
+loras = new LoadLoraModel { model: @model, "loras.0.lora_name": model("detail"), "loras.0.strength": 0.6 }
+```
+
+- A dropdown whose choice brings its own inputs (`mode` above): only the chosen option's inputs (`mode.width`, ...) apply, and their defaults are filled in.
+- A growing list of inputs (`images.image0`, `images.image1`, ...): connect as many as needed; the first ones are usually required.
+- Repeated rows (`loras.0.lora_name`, `loras.1.lora_name`, ...): fill in rows from `0`.
+
 ### 5.2 `reroute old -> new`
 
 Relinks every input using output `old` to `new`, except on `new` and nodes upstream of it (no loops). So "build `new` from `old`, then reroute" works. Swarm's trackers follow. Warns if nothing used `old`.
