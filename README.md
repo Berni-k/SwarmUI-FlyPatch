@@ -30,10 +30,6 @@ bypass LoraLoader
 
 See the [full language reference](docs/FlyPatch_Language.md) for everything a script can do.
 
-**Demo:** setting sampler values from the wrench menu, adding a node with **+ Add node**, then splicing in an upscale and using the script from the Generate tab.
-
-https://github.com/user-attachments/assets/779bf612-ff92-4ce2-bf94-720b890a042e
-
 ## Installation
 
 1. Clone this repository into `SwarmUI/src/Extensions/`.
@@ -58,6 +54,10 @@ Saved scripts also run straight from the prompt, with Swarm's tag syntax:
 The scripts a prompt ran are kept in the image's parameters too, so reusing them runs the same scripts on any server.
 
 ## Screenshots
+
+**Scripting demo:** setting sampler values from the wrench menu, adding a node with **+ Add node**, then splicing in an upscale and using the script from the Generate tab.
+
+https://github.com/user-attachments/assets/779bf612-ff92-4ce2-bf94-720b890a042e
 
 **The FlyPatch group** on the Generate tab: the chosen script, its description and code, and its settings as normal Swarm controls.
 
