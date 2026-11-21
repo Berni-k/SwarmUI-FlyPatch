@@ -30,6 +30,10 @@ bypass LoraLoader
 
 See the [full language reference](docs/FlyPatch_Language.md) for everything a script can do.
 
+**Demo:** setting sampler values from the wrench menu, adding a node with **+ Add node**, then splicing in an upscale and using the script from the Generate tab.
+
+https://github.com/user-attachments/assets/779bf612-ff92-4ce2-bf94-720b890a042e
+
 ## Installation
 
 1. Clone this repository into `SwarmUI/src/Extensions/`.
@@ -66,6 +70,10 @@ The scripts a prompt ran are kept in the image's parameters too, so reusing them
 **Diff workflow:** send Swarm's workflow to ComfyUI, change it there, then import it back. FlyPatch compares the two and writes the patch, which you can use as the whole script or insert at the cursor.
 
 <img src="docs/image/Screenshot_Diff.png" alt="The Diff workflow dialog, with its three steps: send to ComfyUI, change it there, import it back" width="736">
+
+**Diff workflow demo:** adding a Scale Image to Total Pixels node in ComfyUI, then turning that change into a patch.
+
+https://github.com/user-attachments/assets/a69b0a86-36dc-47d4-998b-000d26128586
 
 ## Saved scripts
 
