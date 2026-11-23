@@ -1008,7 +1008,10 @@ class FlyPatchHelper {
         }
         if (this.promptScriptsInput) {
             for (let eventName of ['input', 'change']) {
-                this.promptScriptsInput.addEventListener(eventName, () => this.render());
+                this.promptScriptsInput.addEventListener(eventName, () => {
+                    this.remember();
+                    this.render();
+                });
             }
         }
         for (let input of [scriptInput, this.nameInput, this.settingsInput]) {
@@ -1018,7 +1021,7 @@ class FlyPatchHelper {
                 }
             }
         }
-        this.restoreLongScript();
+        this.restoreRemembered();
         this.readParam();
         this.refreshSaved();
     }
@@ -1193,6 +1196,7 @@ class FlyPatchHelper {
             this.readParam();
         }
         else if (this.promptScriptsInput && this.promptScriptsInput.value != this.shownPromptScripts) {
+            this.remember();
             this.render();
         }
     }
@@ -1320,47 +1324,78 @@ class FlyPatchHelper {
         }
     }
 
-    /** Key for the browser's copy of the FlyPatch parameters (see remember). */
-    static storageKey = 'flypatch_last_params';
+    /** Key for the browser's record of the FlyPatch parameters (see remember). */
+    static storageKey = 'flypatch_params';
+
+    /** The FlyPatch parameters the browser remembers over page reloads, by their keys in the record. Swarm doesn't remember them (DoNotSave). */
+    rememberedInputs() {
+        return { name: this.nameInput, text: this.scriptInput, settings: this.settingsInput, promptScripts: this.promptScriptsInput };
+    }
 
     /**
-     * Keeps a copy of the script, its name and settings in the browser. Swarm remembers parameters in cookies, which can't hold a script
-     * longer than about 4 KB: after a page reload only its name would be left. See restoreLongScript.
+     * Remembers the FlyPatch parameters over page reloads: all of them in one record in the browser's local storage, so they always come back
+     * together. (Swarm remembers other parameters in one cookie each, which can't hold a script over about 4 KB and then silently keeps an
+     * older value, so the parameters could come back from different moments.) Called after every change the group reads or makes.
      */
     remember() {
+        let record = { savedAt: Date.now() };
+        let inputs = this.rememberedInputs();
+        let any = false;
+        for (let key of Object.keys(inputs)) {
+            record[key] = inputs[key] ? inputs[key].value : '';
+            if (record[key]) {
+                any = true;
+            }
+        }
         try {
-            localStorage.setItem(FlyPatchHelper.storageKey, JSON.stringify({ name: this.nameInput ? this.nameInput.value : '', text: this.scriptInput.value, settings: this.settingsInput ? this.settingsInput.value : '' }));
+            if (any) {
+                localStorage.setItem(FlyPatchHelper.storageKey, JSON.stringify(record));
+            }
+            else {
+                localStorage.removeItem(FlyPatchHelper.storageKey);
+            }
         }
         catch (e) {
-            // Storage may be full or blocked: then a long script just isn't kept over reloads.
+            // Storage full or blocked (eg a private window): the parameters just aren't remembered over reloads.
         }
     }
 
     /**
-     * On page load: if Swarm brought back the script's name and settings but not its text (too long for its cookie), puts back the text kept
-     * by remember, when that copy is for the same name and settings. Returns whether it did.
+     * On page load, before the group reads the parameters: puts back the remembered FlyPatch parameters, like Swarm does with its cookies for the
+     * others. A record older than Swarm's parameter memory setting ('Parameter Memory Duration') is dropped, as those cookies would have expired.
+     * Also clears the cookies Swarm kept for these parameters before they were DoNotSave: once, with no record yet, their values are taken over.
      */
-    restoreLongScript() {
-        if (this.scriptInput.value.length > 0) {
-            return false;
-        }
-        let kept = null;
+    restoreRemembered() {
+        let inputs = this.rememberedInputs();
+        let record = null;
         try {
-            kept = JSON.parse(localStorage.getItem(FlyPatchHelper.storageKey) || 'null');
+            record = JSON.parse(localStorage.getItem(FlyPatchHelper.storageKey) || 'null');
         }
         catch (e) {
-            return false;
+            record = null;
         }
-        let name = this.nameInput ? this.nameInput.value : '';
-        let settings = this.settingsInput ? this.settingsInput.value : '';
-        // A custom script (no name) only comes back with the group on: with it off and no name, nothing says a script was there.
-        let groupToggle = document.getElementById('input_group_content_flypatch_toggle');
-        let fits = name.length > 0 || (groupToggle && groupToggle.checked);
-        if (!kept || !kept.text || kept.name != name || kept.settings != settings || !fits) {
-            return false;
+        let hours = getUserSetting('parametermemorydurationhours', 'none');
+        let maxAge = hours == 'none' ? null : parseFloat(hours) * 60 * 60 * 1000;
+        if (record && maxAge != null && !(Date.now() - (record.savedAt || 0) <= maxAge)) {
+            record = null;
+            for (let key of Object.keys(inputs)) {
+                if (inputs[key]) {
+                    inputs[key].value = '';
+                }
+            }
         }
-        this.scriptInput.value = kept.text;
-        return true;
+        if (record) {
+            for (let key of Object.keys(inputs)) {
+                if (inputs[key]) {
+                    inputs[key].value = typeof record[key] == 'string' ? record[key] : '';
+                }
+            }
+        }
+        for (let id of ['flypatchscript', 'flypatchscriptname', 'flypatchsettings', 'flypatchpromptscripts']) {
+            deleteCookie(`lastparam_input_${id}`);
+        }
+        // Starts the record (from the old cookies), and restarts its memory time, as Swarm does for its cookies on each page load.
+        this.remember();
     }
 
     /** Names of the prompt-tag scripts whose copies the FlyPatch Prompt Scripts parameter holds (eg from reused image parameters), or none. */

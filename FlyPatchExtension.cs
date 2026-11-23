@@ -63,18 +63,21 @@ public class FlyPatchExtension : Extension
         FlyPatchAPI.Register();
         FlyPatchGroup = new("FlyPatch", Toggles: true, Open: false, IsAdvanced: true, OrderPriority: 50,
             Description: "Patch the generated ComfyUI workflow with a FlyPatch script.\nOnly applies to workflows built by Swarm's workflow generator, not to custom workflows run from the Comfy Workflow tab.");
+        // DoNotSave on the four parameters the browser holds: Swarm remembers parameters over page reloads in one cookie each, which can't hold
+        // a script over about 4 KB and then silently keeps an older value. The FlyPatch group remembers them itself, together, in the browser's
+        // local storage (flypatch.js). Metadata, presets and reuse don't use this flag.
         ScriptParam = T2IParamTypes.Register<string>(new("FlyPatch Script",
             "The FlyPatch script that modifies the generated ComfyUI workflow (the whole text, so it works on any server).\nSee the FlyPatch extension's docs/FlyPatch_Language.md for the language.",
-            "", Group: FlyPatchGroup, ViewType: ParamViewType.BIG, FeatureFlag: "comfyui", Permission: ComfyUIBackendExtension.PermDynamicCustomWorkflows, OrderPriority: 1, ChangeWeight: 0));
+            "", Group: FlyPatchGroup, ViewType: ParamViewType.BIG, FeatureFlag: "comfyui", Permission: ComfyUIBackendExtension.PermDynamicCustomWorkflows, OrderPriority: 1, ChangeWeight: 0, DoNotSave: true));
         SettingsParam = T2IParamTypes.Register<string>(new("FlyPatch Settings",
             "Values for the FlyPatch Script's settings (its 'param' lines), as 'name=value' separated by commas, eg 'upscale=1.5, method=lanczos' (quote a value that has commas). Settings left out keep the script's defaults.\nThe setting controls in the FlyPatch group fill this in. In a preset, '{value}' keeps the current settings, so a preset can change just some of them.",
-            "", Group: FlyPatchGroup, FeatureFlag: "comfyui", Permission: ComfyUIBackendExtension.PermDynamicCustomWorkflows, OrderPriority: 1.5, ChangeWeight: 0));
+            "", Group: FlyPatchGroup, FeatureFlag: "comfyui", Permission: ComfyUIBackendExtension.PermDynamicCustomWorkflows, OrderPriority: 1.5, ChangeWeight: 0, DoNotSave: true));
         ScriptNameParam = T2IParamTypes.Register<string>(new("FlyPatch Script Name",
             "Name of the saved FlyPatch script the FlyPatch Script came from. Only informational while FlyPatch Script has the text, which is what runs.\nWith FlyPatch Script empty (eg a preset that only holds the name), the saved script of this name runs.",
-            "", Group: FlyPatchGroup, FeatureFlag: "comfyui", Permission: ComfyUIBackendExtension.PermDynamicCustomWorkflows, OrderPriority: 2, ChangeWeight: 0, IntentionalUnused: true));
+            "", Group: FlyPatchGroup, FeatureFlag: "comfyui", Permission: ComfyUIBackendExtension.PermDynamicCustomWorkflows, OrderPriority: 2, ChangeWeight: 0, IntentionalUnused: true, DoNotSave: true));
         PromptScriptsParam = T2IParamTypes.Register<string>(new("FlyPatch Prompt Scripts",
             "The saved FlyPatch scripts that '<flypatch:name>' prompt tags ran, with their whole text, so reusing an image's parameters runs the same scripts on any server.\nFilled in automatically. Tags use these texts before the saved scripts; clear it to use the saved scripts instead.",
-            "", Group: FlyPatchGroup, FeatureFlag: "comfyui", Permission: ComfyUIBackendExtension.PermDynamicCustomWorkflows, OrderPriority: 3, ChangeWeight: 0, IntentionalUnused: true));
+            "", Group: FlyPatchGroup, FeatureFlag: "comfyui", Permission: ComfyUIBackendExtension.PermDynamicCustomWorkflows, OrderPriority: 3, ChangeWeight: 0, IntentionalUnused: true, DoNotSave: true));
         PromptRunsParam = T2IParamTypes.Register<string>(new("FlyPatch Prompt Runs",
             "Internal: the scripts this generation's '<flypatch:name>' prompt tags run. Filled in while the prompt is parsed.",
             "", Group: FlyPatchGroup, FeatureFlag: "comfyui", Permission: ComfyUIBackendExtension.PermDynamicCustomWorkflows, OrderPriority: 4, ChangeWeight: 0, IntentionalUnused: true,
