@@ -50,7 +50,7 @@ class FlyPatchSyntax {
             elif: 'elif condition:  another branch of the "if" above',
             else: 'else:  runs when no "if"/"elif" branch matched',
             for: 'for name in Node:\nRuns the block once per matching node (collected before the first pass).',
-            require: 'require node "Class", ...   or   require expression\nStops early with a clear message if something is missing.',
+            require: 'require node "Class", ... from "https://github.com/owner/repo"\nrequire model_class "minimax-h3", ...   (the model families the script is for)\nrequire expression\nStops early with a clear message if something is missing or the selected model is the wrong kind.',
             log: 'log value\nWrites to the server log and the editor messages. Nodes are written as their JSON: log VAEDecode, or log * for the whole workflow.',
             fail: 'fail "message"\nStops the generation with that error.',
             param: 'param name = default   (optionally: between low and high, or in [choice, ...])\nA setting for this script, shown as a control with the script in the FlyPatch group. A comment at the end of the line becomes its description. Top level only.',

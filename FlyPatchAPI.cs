@@ -188,12 +188,31 @@ public static class FlyPatchAPI
         return new JObject() { ["url"] = url, ["type"] = type, ["name"] = subfolder + file.BeforeLast('.') };
     }
 
-    [API.APIDescription("Lists the node classes a FlyPatch script uses that the running ComfyUI backends don't have, with the repository its 'require node ... from' lines name for each, and the models its model(...) calls ask for that aren't installed.",
-        "\"available\": true, \"missing\": [{\"node\": \"Class\", \"source\": \"https://github.com/owner/repo or null\"}], \"missing_models\": [{\"names\": [\"name\"], \"folder\": \"loras or null\", \"from\": \"https://... or null\", \"download\": {\"url\", \"type\", \"name\"} or null}]")]
-    public static async Task<JObject> FlyPatchMissingNodes(Session session,
-        [API.APIParameter("The script text.")] string script)
+    /// <summary>What's wrong with running a script on the given model (by name, as the Generate tab's Model parameter holds it), per its 'require model_class' lines, or null when it fits or can't be told.</summary>
+    public static string ModelClassMismatch(string script, string modelName)
     {
-        return new JObject() { ["available"] = ObjectInfo.Current().Available, ["missing"] = MissingNodes(script), ["missing_models"] = MissingModels(script), ["node_folder"] = NodeFolder() };
+        List<string> wanted = Lang.NodeSources.FindModelClasses(script);
+        if (wanted.Count == 0 || string.IsNullOrWhiteSpace(modelName))
+        {
+            return null;
+        }
+        return ModelClassCheck.Mismatch(wanted, Program.MainSDModels.GetModel(modelName.Trim()));
+    }
+
+    [API.APIDescription("Lists what a FlyPatch script needs that isn't there: node classes the running ComfyUI backends don't have (with the repository its 'require node ... from' lines name for each), models its model(...) calls ask for that aren't installed, and whether the selected model fits its 'require model_class' lines.",
+        "\"available\": true, \"missing\": [{\"node\": \"Class\", \"source\": \"https://github.com/owner/repo or null\"}], \"missing_models\": [{\"names\": [\"name\"], \"folder\": \"loras or null\", \"from\": \"https://... or null\", \"download\": {\"url\", \"type\", \"name\"} or null}], \"model_class\": \"what's wrong, or null\", \"node_folder\": \"... or null\"")]
+    public static async Task<JObject> FlyPatchMissingNodes(Session session,
+        [API.APIParameter("The script text.")] string script,
+        [API.APIParameter("The selected model (the Generate tab's Model parameter), to check against the script's 'require model_class' lines. Optional.")] string model = "")
+    {
+        return new JObject()
+        {
+            ["available"] = ObjectInfo.Current().Available,
+            ["missing"] = MissingNodes(script),
+            ["missing_models"] = MissingModels(script),
+            ["model_class"] = ModelClassMismatch(script, model),
+            ["node_folder"] = NodeFolder()
+        };
     }
 
     [API.APIDescription("Installs the ComfyUI node pack at the given repository (as named by a script's 'require node ... from' line) with Swarm's node installer, which clones it, installs its requirements and restarts the ComfyUI backends. Needs a ComfyUI Self-Start backend.",

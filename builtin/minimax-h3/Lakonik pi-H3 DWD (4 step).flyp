@@ -1,6 +1,7 @@
 # MiniMax H3 in 4 steps with Lakonik's pi-H3 DWD adapter, decoded by DWD Decode instead of the VAE
 # From Lakonik's pi-H3: https://huggingface.co/spaces/Lakonik/pi-H3
 # Samples with the pi-Flow Scheduler's 4 step settings from Lakonik's workflows (max_raw_t 0.96, final_step_size_scale 0.6) through ComfyUI's SamplerCustom.
+require model_class "minimax-h3"
 require node "Load LakonLab Adapter", "pi-Flow Scheduler", "DWD Decode" from "https://github.com/Lakonik/ComfyUI-piFlow"
 
 # The DWD adapter LoRA: the int8 version piFlow recommends, else any other version

@@ -144,7 +144,7 @@ A bare input name in a filter is its value; a linked input compared to a value i
 | `if` / `elif` / `else` | conditionals |
 | `for name in Sel:` | loop over matches |
 | `on hook:` | run at a hook (section 6) |
-| `require node "A", "B" [from "url"]` / `require expr` | fail early if missing / falsy |
+| `require node "A", "B" [from "url"]` / `require model_class "a"` / `require expr` | fail early if missing / the wrong kind of model / falsy |
 | `log value` | log a value; nodes as JSON, `log *` the whole workflow |
 | `fail "msg"` | stop the generation |
 | `param name = default ...` | a script setting, shown as a control (top level) |
@@ -268,6 +268,18 @@ require node "Image Blend (WAS)", "Image Film Grain" from "https://github.com/WA
 - After installing, the button waits for ComfyUI to come back and checks the nodes are there. If the download failed, or ComfyUI restarted without loading the pack (often a missing Python package), it says so and points to the server log.
 - Nodes without a source are still listed, with a hint to install their pack by hand (eg with ComfyUI-Manager).
 - For models a script needs, give `model(...)` a list of names and a `from:` link (section 10): missing ones are listed the same way, with a Download button.
+
+`require model_class` says which kinds of model a script is for:
+
+```
+require model_class "minimax-h3"
+require model_class "flux-1", "flux-2"
+```
+
+- Each name is a model family (`$model.compat`, eg `minimax-h3`, `flux-1`) or an exact architecture (`$model.class`, eg `flux-1-dev`). Any one of them will do. Case doesn't matter, and `*` matches anything (`"stable-diffusion-xl*"`).
+- It's checked before anything else in the script, wherever the line is. With another kind of model selected, the generation stops: `this script is for 'minimax-h3' models, but the selected model 'x' is Flux.1 Dev ('flux-1')`.
+- The FlyPatch group shows the same message as soon as the selected model doesn't fit, next to missing nodes and models. The editor's preview shows it as its error.
+- Write the names as plain quoted text, so the check works without running the script.
 
 ### 5.8 `param`
 

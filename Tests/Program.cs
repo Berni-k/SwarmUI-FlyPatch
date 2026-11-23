@@ -597,6 +597,34 @@ log "done"
     Check("missing node error explains manual install", withoutSource is not null && withoutSource.Contains("ComfyUI-Manager") && withoutSource.Contains("from \"<repository URL>\""), withoutSource);
 }
 
+// ---- require model_class ----
+{
+    RequireStmt rc = (RequireStmt)Parser.ParseSource("require model_class \"minimax-h3\", \"flux-1*\"\nlog 1").Statements[0];
+    Check("model_class: parsed", rc.ModelClasses is not null && rc.ModelClasses.SequenceEqual(["minimax-h3", "flux-1*"]) && !rc.Nodes, string.Join(",", rc.ModelClasses ?? []));
+    Check("model_class: other requires aren't it", ((RequireStmt)Parser.ParseSource("require node \"X\"").Statements[0]).ModelClasses is null);
+    Check("model_class: found without running", NodeSources.FindModelClasses("# x\nrequire model_class \"a\", \"b\"\nrequire node \"X\"\nrequire model_class \"c\"").SequenceEqual(["a", "b", "c"]));
+    Check("model_class: none found", NodeSources.FindModelClasses("require node \"X\"\nx = 1").Count == 0);
+    SwarmUI.Text2Image.T2IModel Fake(string name, string cls, string compat, string clsName)
+    {
+        SwarmUI.Text2Image.T2IModel m = (SwarmUI.Text2Image.T2IModel)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(SwarmUI.Text2Image.T2IModel));
+        m.Name = name;
+        m.ModelClass = cls is null ? null : new SwarmUI.Text2Image.T2IModelClass() { ID = cls, Name = clsName, CompatClass = new SwarmUI.Text2Image.T2IModelCompatClass() { ID = compat } };
+        return m;
+    }
+    SwarmUI.Text2Image.T2IModel h3 = Fake("MiniMaxH3/h3", "minimax-h3", "minimax-h3", "MiniMax H3");
+    SwarmUI.Text2Image.T2IModel h3Image = Fake("MiniMaxH3/h3img", "minimax-h3-image", "minimax-h3-image", "MiniMax H3 Image");
+    SwarmUI.Text2Image.T2IModel flux = Fake("flux/dev", "flux-1-dev", "flux-1", "Flux.1 Dev");
+    Check("model_class: family matches", ModelClassCheck.Matches("minimax-h3", h3) && ModelClassCheck.Matches("MiniMax-H3", h3));
+    Check("model_class: another family doesn't (H3 image isn't H3)", !ModelClassCheck.Matches("minimax-h3", h3Image) && !ModelClassCheck.Matches("minimax-h3", flux));
+    Check("model_class: exact architecture and globs", ModelClassCheck.Matches("flux-1-dev", flux) && ModelClassCheck.Matches("flux-*", flux) && !ModelClassCheck.Matches("flux-2*", flux));
+    string mismatch = ModelClassCheck.Mismatch(["minimax-h3"], flux);
+    Check("model_class: mismatch names what the script is for and what the model is", mismatch is not null && mismatch.Contains("'minimax-h3'") && mismatch.Contains("'flux/dev'") && mismatch.Contains("Flux.1 Dev ('flux-1')"), mismatch);
+    Check("model_class: any of several will do", ModelClassCheck.Mismatch(["flux-1", "minimax-h3"], h3) is null);
+    Check("model_class: an unknown model isn't refused", ModelClassCheck.Mismatch(["minimax-h3"], Fake("x", null, null, null)) is null && ModelClassCheck.Mismatch(["minimax-h3"], null) is null);
+    (_, PatchRun noModel) = Run("require model_class \"minimax-h3\"\nSwarmKSampler.cfg = 2");
+    Check("model_class: without a known model it warns instead of stopping", noModel.Messages.Any(m => $"{m["kind"]}" == "warning" && $"{m["text"]}".Contains("require model_class")));
+}
+
 // ---- Dynamic dropdowns (ComfyUI's DynamicCombo) ----
 {
     NodeDef dyn = MockInfo().Get("MinimaxH3LatentUpscaler3D");

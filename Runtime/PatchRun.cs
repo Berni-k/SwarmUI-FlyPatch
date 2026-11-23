@@ -2,6 +2,7 @@ using System.Globalization;
 using FlyPatch.Lang;
 using Newtonsoft.Json.Linq;
 using SwarmUI.Builtin_ComfyUIBackend;
+using SwarmUI.Text2Image;
 using SwarmUI.Utils;
 
 namespace FlyPatch.Runtime;
@@ -479,6 +480,12 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
         Planning = true;
         try
         {
+            // 'require model_class' first: running a script on the wrong model is the error to report, not whatever else breaks there.
+            foreach (RequireStmt modelClass in Script.Statements.OfType<RequireStmt>().Where(r => r.ModelClasses is not null))
+            {
+                CurrentLine = modelClass.Line;
+                ExecRequire(modelClass, Globals);
+            }
             foreach (Stmt stmt in Script.Statements)
             {
                 PlanStmt(stmt);
@@ -600,6 +607,9 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                 // The default written in the script (the editor's settings controls rewrite it), or a prompt tag's setting.
                 CurrentLine = param.Line;
                 Globals.Vars[param.Name] = ParamValue(param);
+                return;
+            case RequireStmt { ModelClasses: not null }:
+                // Already checked at the start of Plan.
                 return;
             case AssignStmt:
             case RequireStmt:
@@ -964,6 +974,21 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     /// <summary>Executes a 'require' statement.</summary>
     public void ExecRequire(RequireStmt require, Env env)
     {
+        if (require.ModelClasses is not null)
+        {
+            T2IModel model = G.UserInput?.Get(T2IParamTypes.Model, null);
+            if (model?.ModelClass is null)
+            {
+                Warn($"can't check 'require model_class': the selected model's class isn't known");
+                return;
+            }
+            string mismatch = ModelClassCheck.Mismatch(require.ModelClasses, model);
+            if (mismatch is not null)
+            {
+                throw new FlyPatchException(mismatch);
+            }
+            return;
+        }
         foreach (Expr item in require.Items)
         {
             if (require.Nodes)

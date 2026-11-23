@@ -85,4 +85,37 @@ public static class NodeSources
         }
         return [.. order.Select(n => (n, sources[n]))];
     }
+
+    /// <summary>The model classes a script's 'require model_class "a", "b"' lines name (any one will do), read from its tokens. Empty when there are none, or for text that doesn't even lex.</summary>
+    public static List<string> FindModelClasses(string text)
+    {
+        List<Token> tokens;
+        try
+        {
+            tokens = new Lexer(text ?? "").Lex();
+        }
+        catch (FlyPatchException)
+        {
+            return [];
+        }
+        List<string> classes = [];
+        for (int i = 0; i + 2 < tokens.Count; i++)
+        {
+            if (!tokens[i].IsIdent("require") || !tokens[i + 1].IsIdent("model_class"))
+            {
+                continue;
+            }
+            int j = i + 2;
+            while (j < tokens.Count && tokens[j].Type == TokenType.String)
+            {
+                classes.Add(tokens[j].Text.Trim());
+                j++;
+                if (j < tokens.Count && tokens[j].IsOp(","))
+                {
+                    j++;
+                }
+            }
+        }
+        return classes;
+    }
 }

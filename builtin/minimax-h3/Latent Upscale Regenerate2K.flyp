@@ -4,6 +4,7 @@ param upscale = 2.0 between 1 and 8		# Multiply the output resolution by this fa
 param loraStrength = 1.0 between 0 and 1.5	# Regenerate 2K LoRA strength
 param creativity = "Full (0.91 / 3 steps)" in ["Full (0.91 / 3 steps)", "Reduced (0.7 / 3 steps)", "Reduced fast (0.7 / 2 steps)"]	# Refine sigma schedule. Full adds the most detail but can change the scene; Reduced stays closer to the original
 param maxRefSize = true as "Max reference size"   # Use the 2048px short edge for references
+require model_class "minimax-h3"
 require node "MinimaxH3LatentUpscaler3D" from "https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler"
 
 # Models

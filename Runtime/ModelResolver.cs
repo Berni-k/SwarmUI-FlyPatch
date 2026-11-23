@@ -7,6 +7,37 @@ using SwarmUI.Text2Image;
 
 namespace FlyPatch.Runtime;
 
+/// <summary>The 'require model_class' check: whether a model is of one of the classes a script is for.</summary>
+public static class ModelClassCheck
+{
+    /// <summary>Whether a model's family (compat class, eg "minimax-h3") or exact architecture (eg "minimax-h3/lora") is the wanted one. Ignores case; '*' matches anything.</summary>
+    public static bool Matches(string wanted, T2IModel model)
+    {
+        string want = wanted.Trim().ToLowerFast();
+        bool matches(string id)
+        {
+            if (id is null)
+            {
+                return false;
+            }
+            id = id.ToLowerFast();
+            return want.Contains('*') ? Regex.IsMatch(id, "^" + Regex.Escape(want).Replace("\\*", ".*") + "$", RegexOptions.None, TimeSpan.FromSeconds(1)) : id == want;
+        }
+        return matches(model?.ModelClass?.CompatClass?.ID) || matches(model?.ModelClass?.ID);
+    }
+
+    /// <summary>Null when the model is of one of the wanted classes (or there's nothing to check, or the model's class isn't known); otherwise what's wrong, for an error or a warning.</summary>
+    public static string Mismatch(List<string> wanted, T2IModel model)
+    {
+        if (wanted is null || wanted.Count == 0 || model?.ModelClass is null || wanted.Any(w => Matches(w, model)))
+        {
+            return null;
+        }
+        string family = model.ModelClass.CompatClass?.ID ?? model.ModelClass.ID;
+        return $"this script is for {string.Join(" or ", wanted.Select(w => $"'{w}'"))} models, but the selected model '{model.Name}' is {model.ModelClass.Name} ('{family}')";
+    }
+}
+
 /// <summary>Turns loose model names into the exact model list entries that Comfy expects.</summary>
 public static class ModelResolver
 {

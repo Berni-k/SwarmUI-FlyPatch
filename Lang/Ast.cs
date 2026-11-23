@@ -356,11 +356,14 @@ public class ForStmt : Stmt
     public List<Stmt> Body = [];
 }
 
-/// <summary>'require node "A", "B"' or 'require expr, expr'.</summary>
+/// <summary>'require node "A", "B"', 'require model_class "a", "b"' or 'require expr, expr'.</summary>
 public class RequireStmt : Stmt
 {
     /// <summary>True for the 'require node' form.</summary>
     public bool Nodes;
+
+    /// <summary>For 'require model_class "a", "b"': the model families or architectures the script is for (any one will do), or null for other forms.</summary>
+    public List<string> ModelClasses;
 
     /// <summary>The required items.</summary>
     public List<Expr> Items = [];

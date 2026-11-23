@@ -4,6 +4,7 @@ param upscale = 2.0 between 1 and 8		# Multiply the output resolution by this fa
 param refineSteps = 8 between 1 and 16	# Steps to take for the post refine process
 param creativity = 0.2 between 0 and 1	# Amount of creativity offered to the refiner
 param maxRefSize = false as "Max reference size"   # Use the 2048px short edge for reference
+require model_class "minimax-h3"
 require node "MinimaxH3LatentUpscaler3D" from "https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler"
 
 # Models

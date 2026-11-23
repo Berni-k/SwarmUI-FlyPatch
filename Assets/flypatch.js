@@ -1025,6 +1025,15 @@ class FlyPatchHelper {
                 }
             }
         }
+        // Another model may not be one the script is for ('require model_class'): check again.
+        let modelInput = document.getElementById('input_model');
+        if (modelInput) {
+            modelInput.addEventListener('change', () => {
+                if (this.entry.text.trim().length > 0) {
+                    this.render();
+                }
+            });
+        }
         this.restoreRemembered();
         this.readParam();
         this.refreshSaved();
@@ -1423,37 +1432,47 @@ class FlyPatchHelper {
         }
     }
 
+    /** The Generate tab's selected model (its Model parameter), as the requirements check takes it. */
+    selectedModel() {
+        let elem = document.getElementById('input_model');
+        return elem ? elem.value : '';
+    }
+
     /**
-     * The nodes a script uses that ComfyUI doesn't have ([{node, source}]), or null while that's being checked. Checked once per script text,
-     * and only for users who may see ComfyUI's node info (the check needs it).
+     * The nodes a script uses that ComfyUI doesn't have ([{node, source}]), or null while that's being checked. Checked once per script text
+     * and selected model, and only for users who may see ComfyUI's node info (the check needs it). The same check finds missing models
+     * (missingModelsFor) and whether the selected model fits the script's 'require model_class' lines (modelClassFor).
      */
     missingNodesFor(text) {
         let known = this.missingNodes;
+        let model = this.selectedModel();
         // Checked while ComfyUI's node info wasn't loaded yet (eg still starting): check again on a later redraw.
         let stale = known && known.unknownAt && Date.now() - known.unknownAt > 15000;
-        if (known && known.text == text && !stale) {
+        if (known && known.text == text && known.model == model && !stale) {
             return known.missing;
         }
-        this.missingNodes = { text: text, missing: null, models: null };
+        this.missingNodes = { text: text, model: model, missing: null, models: null, modelClass: null };
         if (!permissions.hasPermission('comfy_direct_calls')) {
             this.missingNodes.missing = [];
             this.missingNodes.models = [];
             return [];
         }
-        genericRequest('FlyPatchMissingNodes', { script: text }, data => {
-            if (this.missingNodes && this.missingNodes.text == text) {
-                this.missingNodes.missing = data.missing || [];
-                this.missingNodes.models = data.missing_models || [];
-                this.missingNodes.nodeFolder = data.node_folder || null;
+        let current = this.missingNodes;
+        genericRequest('FlyPatchMissingNodes', { script: text, model: model }, data => {
+            if (this.missingNodes == current) {
+                current.missing = data.missing || [];
+                current.models = data.missing_models || [];
+                current.modelClass = data.model_class || null;
+                current.nodeFolder = data.node_folder || null;
                 if (!data.available) {
-                    this.missingNodes.unknownAt = Date.now();
+                    current.unknownAt = Date.now();
                 }
                 this.render();
             }
         }, 0, () => {
-            if (this.missingNodes && this.missingNodes.text == text) {
-                this.missingNodes.missing = [];
-                this.missingNodes.models = [];
+            if (this.missingNodes == current) {
+                current.missing = [];
+                current.models = [];
             }
         });
         return null;
@@ -1463,6 +1482,12 @@ class FlyPatchHelper {
     missingModelsFor(text) {
         let known = this.missingNodes;
         return known && known.text == text ? known.models : null;
+    }
+
+    /** What's wrong with running the script on the selected model (its 'require model_class' lines), from the same check as missingNodesFor (call that first), or null. */
+    modelClassFor(text) {
+        let known = this.missingNodes;
+        return known && known.text == text ? known.modelClass : null;
     }
 
     /**
@@ -1497,9 +1522,13 @@ class FlyPatchHelper {
         return html;
     }
 
-    /** HTML for everything a script needs that isn't installed: nodes (missingNodesHtml), then models (missingModelsHtml). */
-    missingHtml(nodes, models, nodeFolder = null) {
-        return (nodes && nodes.length > 0 ? this.missingNodesHtml(nodes, nodeFolder) : '') + (models && models.length > 0 ? this.missingModelsHtml(models) : '');
+    /** HTML for everything a script needs that isn't there: the right kind of model (modelClass: what's wrong, or null), then nodes (missingNodesHtml), then models (missingModelsHtml). */
+    missingHtml(nodes, models, nodeFolder = null, modelClass = null) {
+        let html = '';
+        if (modelClass) {
+            html += `<div class="flypatch-missing-line">${escapeHtmlNoBr(modelClass.charAt(0).toUpperCase() + modelClass.substring(1))}.</div>`;
+        }
+        return html + (nodes && nodes.length > 0 ? this.missingNodesHtml(nodes, nodeFolder) : '') + (models && models.length > 0 ? this.missingModelsHtml(models) : '');
     }
 
     /**
@@ -1757,7 +1786,7 @@ class FlyPatchHelper {
         }
         let missing = hasScript ? this.missingNodesFor(entry.text) : null;
         let missingModels = hasScript ? this.missingModelsFor(entry.text) : null;
-        let missingHtml = this.missingHtml(missing, missingModels, this.missingNodes ? this.missingNodes.nodeFolder : null);
+        let missingHtml = this.missingHtml(missing, missingModels, this.missingNodes ? this.missingNodes.nodeFolder : null, hasScript ? this.modelClassFor(entry.text) : null);
         if (missingHtml) {
             html += `<div class="flypatch-group-info">${missingHtml}</div>`;
         }

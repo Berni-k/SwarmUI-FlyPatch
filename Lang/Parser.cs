@@ -381,6 +381,28 @@ public class Parser
                     {
                         Next();
                         RequireStmt req = new() { Line = line };
+                        if (Peek.IsIdent("model_class") && PeekNext.Type == TokenType.String)
+                        {
+                            // Plain strings only, so the class can be read without running the script (see NodeSources.FindModelClasses).
+                            Next();
+                            req.ModelClasses = [];
+                            while (true)
+                            {
+                                Token classTok = Next();
+                                if (classTok.Type != TokenType.String || string.IsNullOrWhiteSpace(classTok.Text))
+                                {
+                                    throw Error(classTok, "expected a model class in quotes, eg require model_class \"minimax-h3\"");
+                                }
+                                req.ModelClasses.Add(classTok.Text.Trim());
+                                if (!Peek.IsOp(","))
+                                {
+                                    break;
+                                }
+                                Next();
+                            }
+                            ExpectStatementEnd();
+                            return req;
+                        }
                         if (Peek.IsIdent("node") && PeekNext.Type == TokenType.String)
                         {
                             Next();
