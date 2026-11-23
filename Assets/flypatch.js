@@ -1363,7 +1363,6 @@ class FlyPatchHelper {
     /**
      * On page load, before the group reads the parameters: puts back the remembered FlyPatch parameters, like Swarm does with its cookies for the
      * others. A record older than Swarm's parameter memory setting ('Parameter Memory Duration') is dropped, as those cookies would have expired.
-     * Also clears the cookies Swarm kept for these parameters before they were DoNotSave: once, with no record yet, their values are taken over.
      */
     restoreRemembered() {
         let inputs = this.rememberedInputs();
@@ -1378,23 +1377,18 @@ class FlyPatchHelper {
         let maxAge = hours == 'none' ? null : parseFloat(hours) * 60 * 60 * 1000;
         if (record && maxAge != null && !(Date.now() - (record.savedAt || 0) <= maxAge)) {
             record = null;
-            for (let key of Object.keys(inputs)) {
-                if (inputs[key]) {
-                    inputs[key].value = '';
-                }
-            }
         }
-        if (record) {
-            for (let key of Object.keys(inputs)) {
-                if (inputs[key]) {
-                    inputs[key].value = typeof record[key] == 'string' ? record[key] : '';
-                }
+        // The record is the only memory of these parameters: Swarm still applies any cookie left from before they were DoNotSave on each
+        // load (and keeps renewing it), so those are deleted and their values ignored.
+        for (let key of Object.keys(inputs)) {
+            if (inputs[key]) {
+                inputs[key].value = record && typeof record[key] == 'string' ? record[key] : '';
             }
         }
         for (let id of ['flypatchscript', 'flypatchscriptname', 'flypatchsettings', 'flypatchpromptscripts']) {
             deleteCookie(`lastparam_input_${id}`);
         }
-        // Starts the record (from the old cookies), and restarts its memory time, as Swarm does for its cookies on each page load.
+        // Restarts the record's memory time, as Swarm does for its cookies on each page load.
         this.remember();
     }
 
