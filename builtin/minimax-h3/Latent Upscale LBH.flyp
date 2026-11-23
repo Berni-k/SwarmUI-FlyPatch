@@ -8,10 +8,12 @@ require model_class "minimax-h3"
 require node "MinimaxH3LatentUpscaler3D" from "https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler"
 
 # Models
-# The 3D latent upscaler: bf16, else its fp16 or fp32 version
+# The 3D latent upscaler. Any of these versions works; the first one installed is used. (Not the 2D one, which doesn't fit this node.)
 upscaler_model = model([
-	"minimax_h3_latent_upscaler_3d_conv_v1_bf16",
-	"minimax_h3_latent_upscaler_3d_conv_v1",
+	"minimax_h3_latent_upscaler_3d_conv_v1_bf16",	# bf16 (690 MB)
+	"minimax_h3_latent_upscaler_3d_conv_v1_fp16",	# fp16 (690 MB), the upscaler's own recommendation
+	"minimax_h3_latent_upscaler_3d_conv_v1_fp32",	# fp32 (1.4 GB, a .pth file)
+	"minimax_h3_latent_upscaler_3d_conv_v1*",	# any other copy of it
 ], folder: "latent_upscale_models", from: "https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler/resolve/main/minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors")
 
 # Get existing nodes

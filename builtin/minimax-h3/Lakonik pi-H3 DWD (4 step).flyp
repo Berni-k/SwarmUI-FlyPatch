@@ -4,10 +4,12 @@
 require model_class "minimax-h3"
 require node "Load LakonLab Adapter", "pi-Flow Scheduler", "DWD Decode" from "https://github.com/Lakonik/ComfyUI-piFlow"
 
-# The DWD adapter LoRA: the int8 version piFlow recommends, else any other version
+# The DWD adapter LoRA. Any of these versions works; the first one installed is used.
 adapter = model([
-	"pi_h3_4step_dwd_adapter_int8_convrot",
-	"pi_h3_4step_dwd_adapter*",
+	"pi_h3_4step_dwd_adapter_int8_convrot",	# int8 (2.2 GB), what piFlow recommends
+	"pi_h3_4step_dwd_adapter/diffusion_pytorch_model",	# full precision (3.8 GB), in its folder as downloaded
+	"pi_h3_4step_dwd_adapter",	# full precision, renamed to the folder's name
+	"pi_h3_4step_dwd_adapter*",	# any other copy of it
 ], folder: "loras", from: "https://huggingface.co/Lakonik/pi-H3/resolve/main/pi_h3_4step_dwd_adapter_int8_convrot.safetensors")
 
 # Load DWD Adapter
