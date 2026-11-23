@@ -1,0 +1,60 @@
+# Nodes that come with ComfyUI itself, so built-in scripts may use them without a 'require node ... from' line.
+# One class name per line. Only add a node here if a plain ComfyUI install has it (no custom node packs);
+# a custom node wrongly listed here would hide a missing install link. Swarm's own nodes (Swarm...) always count.
+
+# Loading
+CheckpointLoaderSimple
+UNETLoader
+CLIPLoader
+DualCLIPLoader
+VAELoader
+LoraLoader
+LoraLoaderModelOnly
+UpscaleModelLoader
+ControlNetLoader
+
+# Conditioning
+CLIPTextEncode
+ConditioningCombine
+ConditioningZeroOut
+ControlNetApplyAdvanced
+
+# Sampling
+KSampler
+KSamplerAdvanced
+SamplerCustom
+SamplerCustomAdvanced
+KSamplerSelect
+BasicScheduler
+BasicGuider
+CFGGuider
+RandomNoise
+SplitSigmas
+
+# Model patches
+FreeU
+FreeU_V2
+PerturbedAttentionGuidance
+ModelSamplingDiscrete
+
+# Latents
+EmptyLatentImage
+LatentUpscale
+LatentUpscaleBy
+SetLatentNoiseMask
+VAEEncode
+VAEDecode
+VAEDecodeTiled
+LTXVConcatAVLatent
+LTXVSeparateAVLatent
+
+# Images and masks
+ImageScale
+ImageScaleBy
+ImageSharpen
+ImageBlend
+ImageInvert
+ImageUpscaleWithModel
+SolidMask
+SaveImage
+PreviewImage

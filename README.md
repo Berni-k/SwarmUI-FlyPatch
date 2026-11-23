@@ -38,7 +38,7 @@ See the [full language reference](docs/FlyPatch_Language.md) for everything a sc
 ## Usage
 
 1. On the Generate tab, enable **Display Advanced Options**, then open the **FlyPatch** group and switch it on.
-2. Pick a script from the dropdown, or press **Edit Script** to open the editor. FlyPatch comes with ready-to-use examples under `examples/`: sampler tweaks, FreeU and PAG, model upscaling, sharpening, tiled VAE decode, a hires pass, and more.
+2. Pick a script from the dropdown, or press **Edit Script** to open the editor. FlyPatch comes with ready-to-use scripts under `builtin/`, and small examples of the language under `examples/`: sampler tweaks, FreeU and PAG, model upscaling, sharpening, tiled VAE decode, a hires pass, and more.
 3. In the editor, write or click together your patch and check the preview. **Save** it to reuse it later, then press **Apply & Close**.
 4. Generate as usual.
 
@@ -79,7 +79,8 @@ https://github.com/user-attachments/assets/a69b0a86-36dc-47d4-998b-000d26128586
 
 - Your scripts are saved in `Data/FlyPatch/Users/<your user>/`.
 - Scripts placed directly in `Data/FlyPatch/` (outside the `Users` folder) are shared: every user can load them. Saving one under the same name makes your own copy.
-- The examples that come with FlyPatch live in its `examples/` folder and can't be changed from the editor. Saving one makes your own copy, which is used instead from then on.
+- The scripts that come with FlyPatch live in its `builtin/` (ready to use) and `examples/` (teaching the language) folders and can't be changed from the editor. Saving one makes your own copy, which is used instead from then on.
+- Have a useful script? Pull requests into `builtin/` are welcome; [builtin/README.md](builtin/README.md) says how.
 
 ## Good to know
 

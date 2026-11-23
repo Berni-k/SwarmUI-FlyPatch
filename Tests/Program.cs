@@ -73,30 +73,103 @@ if (objectInfoArg >= 0 && objectInfoArg + 1 < args.Length)
     Console.WriteLine($"object_info: {parsed} read; ComfyUI types left as they are: {(unhandledTypes.Count == 0 ? "none" : string.Join(", ", unhandledTypes))}");
 }
 
-// ---- 0b. Every example script that comes with FlyPatch parses ----
-foreach (string file in Directory.EnumerateFiles("examples", "*.flyp", SearchOption.AllDirectories))
+// ---- 0b. Every script that comes with FlyPatch (builtin/ and examples/) parses, and its name can be looked up ----
+FlyPatch.FlyPatchAPI.ExtensionDir = Path.GetFullPath(".");
+HashSet<string> bundledNames = [];
+FlyPatch.FlyPatchAPI.AddBundledNames(bundledNames);
+foreach (string name in bundledNames)
 {
-    string src = File.ReadAllText(file);
+    string file = FlyPatch.FlyPatchAPI.BundledPathFor(name);
+    string src = file is null ? "" : File.ReadAllText(file);
     try
     {
         Parser.ParseSource(src);
-        Check($"example parses: {Path.GetFileName(file)}", true);
+        Check($"bundled script parses: {name}", file is not null);
     }
     catch (FlyPatchException ex)
     {
-        Check($"example parses: {Path.GetFileName(file)}", false, ex.Format(src.Split('\n')));
+        Check($"bundled script parses: {name}", false, ex.Format(src.Split('\n')));
     }
+    Check($"bundled script name survives cleaning: {name}", FlyPatch.FlyPatchAPI.CleanName(name) == name, FlyPatch.FlyPatchAPI.CleanName(name));
 }
-FlyPatch.FlyPatchAPI.ExamplesDir = Path.GetFullPath("examples");
-Check("examples: names map into the examples folder", FlyPatch.FlyPatchAPI.ExamplePathFor("examples/01 sampler tweaks") == Path.Combine(Path.GetFullPath("examples"), "01 sampler tweaks.flyp")
-    && File.Exists(FlyPatch.FlyPatchAPI.ExamplePathFor("examples/01 sampler tweaks")));
-Check("examples: other names aren't examples", FlyPatch.FlyPatchAPI.ExamplePathFor("sharpen") is null && FlyPatch.FlyPatchAPI.ExamplePathFor("my/examples/x") is null);
-HashSet<string> exampleNames = [];
-FlyPatch.FlyPatchAPI.AddScriptNames(FlyPatch.FlyPatchAPI.ExamplesDir, exampleNames, false, FlyPatch.FlyPatchAPI.ExamplesPrefix);
-Check("examples: listed with the examples/ prefix", exampleNames.Count >= 10 && exampleNames.All(n => n.StartsWith("examples/")) && exampleNames.Contains("examples/10 sharpen with settings"), string.Join(", ", exampleNames));
-foreach (string name in exampleNames)
+Check("bundled: examples listed with their prefix", bundledNames.Count(n => n.StartsWith("examples/")) >= 10 && bundledNames.Contains("examples/10 sharpen with settings"), string.Join(", ", bundledNames));
+Check("bundled: names map into their folder", FlyPatch.FlyPatchAPI.BundledPathFor("examples/01 sampler tweaks") == Path.Combine(Path.GetFullPath("examples"), "01 sampler tweaks.flyp")
+    && FlyPatch.FlyPatchAPI.BundledPathFor("builtin/upscale/x") == Path.Combine(Path.GetFullPath("builtin"), "upscale/x.flyp"));
+Check("bundled: other names aren't bundled", FlyPatch.FlyPatchAPI.BundledPathFor("sharpen") is null && FlyPatch.FlyPatchAPI.BundledPathFor("my/examples/x") is null && FlyPatch.FlyPatchAPI.BundledPathFor("builtinx/y") is null);
+
+// ---- 0c. Built-in scripts say what they are and where their nodes and models come from (see builtin/README.md) ----
+// ComfyUI's own nodes need no source. ComfyUI isn't always next to Swarm (eg a separate install), so they're listed by hand in
+// Tests/core_nodes.txt; Swarm's own nodes (named Swarm...) always count.
+HashSet<string> coreNodes = [.. File.ReadAllLines("Tests/core_nodes.txt").Select(l => l.Split('#')[0].Trim()).Where(l => l.Length > 0)];
+bool IsCoreNode(string node) => coreNodes.Contains(node) || node.StartsWith("Swarm");
+// The rules of builtin/README.md, as a list of what a script breaks (empty when it's fine).
+List<string> BuiltinProblems(string src)
 {
-    Check($"examples: name survives cleaning: {name}", FlyPatch.FlyPatchAPI.CleanName(name) == name, FlyPatch.FlyPatchAPI.CleanName(name));
+    List<string> problems = [];
+    List<Token> tokens;
+    try
+    {
+        Parser.ParseSource(src);
+        tokens = new Lexer(src).Lex();
+    }
+    catch (FlyPatchException ex)
+    {
+        return [$"doesn't parse: {ex.Format(src.Split('\n'))}"];
+    }
+    string first = src.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? "";
+    if (!first.StartsWith('#') || first.TrimStart('#').Trim().Length == 0)
+    {
+        problems.Add("start with a '#' comment line saying what the script does");
+    }
+    List<string> noSource = [.. NodeSources.Find(src).Where(n => n.Source is null && !IsCoreNode(n.Node)).Select(n => n.Node)];
+    if (noSource.Count > 0)
+    {
+        problems.Add($"add 'require node \"{string.Join("\", \"", noSource)}\" from \"https://github.com/owner/repo\"' (for nodes that come with ComfyUI, add them to Tests/core_nodes.txt)");
+    }
+    List<ModelUse> models = ModelSources.Find(src);
+    int modelCalls = Enumerable.Range(0, tokens.Count - 1).Count(i => tokens[i].IsIdent("model") && tokens[i + 1].IsOp("(") && !(i > 0 && tokens[i - 1].IsOp(".")));
+    if (modelCalls != models.Count)
+    {
+        problems.Add("write model() names as strings, not variables, so missing models can be listed before running");
+    }
+    List<string> noFrom = [.. models.Where(m => m.From is null || !(m.From.StartsWith("https://") || m.From.StartsWith("http://"))).Select(m => m.Names[0])];
+    if (noFrom.Count > 0)
+    {
+        problems.Add($"add from: \"https://...\" (where to download it) to model(...) for: {string.Join(", ", noFrom)}");
+    }
+    List<string> uncheckable = [.. models.Where(m => m.Folder is null && m.Class is null).Select(m => m.Names[0])];
+    if (uncheckable.Count > 0)
+    {
+        problems.Add($"add folder: \"...\" to model(...) for: {string.Join(", ", uncheckable)}");
+    }
+    return problems;
+}
+foreach (string name in bundledNames.Where(n => n.StartsWith("builtin/")))
+{
+    List<string> problems = BuiltinProblems(File.ReadAllText(FlyPatch.FlyPatchAPI.BundledPathFor(name)));
+    Check($"{name}: follows builtin/README.md", problems.Count == 0, "\n  - " + string.Join("\n  - ", problems));
+}
+{
+    string good = """
+# DWD adapter for MiniMax H3
+require node "Load LakonLab Adapter", "DWD Decode" from "https://github.com/Lakonik/ComfyUI-piFlow"
+adapter = model(["pi_h3_2step_dwd_adapter_int8_convrot", "pi_h3_2step_dwd_adapter*"], folder: "loras", from: "https://huggingface.co/Lakonik/pi-H3/resolve/main/pi_h3_2step_dwd_adapter_int8_convrot.safetensors")
+splice after UNETLoader[first]:
+    new "Load LakonLab Adapter" { model: $in, adapter_name: adapter, adapter_strength: 1 }
+SwarmKSampler[first].sampler_name = "euler"
+dwd = new "DWD Decode" { samples: VAEDecodeTiled.samples }
+""";
+    List<string> goodProblems = BuiltinProblems(good);
+    Check("builtin rules: a script that follows them passes", goodProblems.Count == 0, string.Join(" | ", goodProblems));
+    string bad = """
+adapter_name = "pi_h3"
+x = model(adapter_name, folder: "loras")
+y = model("other")
+z = new "DWD Decode" { samples: VAEDecode.samples }
+""";
+    List<string> badProblems = BuiltinProblems(bad);
+    bool Has(string text) => badProblems.Any(p => p.Contains(text));
+    Check("builtin rules: each broken rule is named", badProblems.Count == 5 && Has("comment line") && Has("\"DWD Decode\"") && Has("as strings") && Has("from: \"https://...\"") && Has("add folder:"), string.Join(" | ", badProblems));
 }
 
 // ---- 1. Parse every code block in the language doc ----
