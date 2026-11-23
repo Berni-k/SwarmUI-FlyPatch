@@ -90,7 +90,7 @@ https://github.com/user-attachments/assets/a69b0a86-36dc-47d4-998b-000d26128586
 - A script can also say which models it needs and where to get them (`model(["name_bf16", "name*"], folder: "loras", from: "https://...")`). Missing ones are listed before you generate, with the link and a **Download** button.
 - Choosing **None** in the script dropdown switches the FlyPatch group off.
 - Over page reloads, the browser remembers the FlyPatch values together in its local storage, for as long as Swarm's *Parameter Memory Duration* setting says. Swarm's usual per-value cookies can't hold long scripts. Generation, image metadata, presets and reuse work as for any other parameter.
-- The script that runs is the copy kept in the parameters. The dropdown shows where it stands: just the name when it matches the saved script, **(edited)** when it differs, **(not saved here)** when it came with a preset or image whose script this server doesn't have, and **Custom script (not saved)** for one without a name.
+- The script that runs is the copy kept in the parameters. The dropdown shows where it stands: just the name when it matches the saved script, an **Edited: name** entry at the top when it differs (picking the plain name below goes back to the saved version), **(not saved here)** when it came with a preset or image whose script this server doesn't have, and **Custom script (not saved)** for one without a name.
 
 ## Learn more
 

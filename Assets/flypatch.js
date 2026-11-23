@@ -954,7 +954,7 @@ flyPatchEditor = new FlyPatchEditor();
  * leaves the script as one of its own.
  */
 class FlyPatchHelper {
-    /** Dropdown value of the 'Custom script' entry. Saved script names can't contain dots, so it never matches one. */
+    /** Dropdown value of the entry for the script as it is in the parameters ('Custom script' or 'Edited: name'). Saved script names can't contain dots, so it never matches one. */
     static customValue = '.custom';
 
     constructor() {
@@ -1687,7 +1687,7 @@ class FlyPatchHelper {
         if (unknown.length > 0) {
             notes.push({ text: `settings this script doesn't have (ignored): ${unknown.join(', ')}`, kind: 'warn' });
         }
-        // The script dropdown says it in short ('(edited)', '(not saved here)'); this says what it means.
+        // The script dropdown says it in short ('Edited: name', '(not saved here)'); this says what it means.
         let status = this.savedStatus(entry);
         if (status == 'missing') {
             notes.push({ text: 'this server has no saved script of that name: the copy in the parameters runs', kind: 'warn' });
@@ -1762,20 +1762,25 @@ class FlyPatchHelper {
         // 'None' always clears the script. A script that isn't a saved one gets its own 'Custom script' entry, which just shows it.
         // The chosen entry says where the script that runs comes from: the saved script as it is, an edited copy of it, or a copy that came
         // with the parameters (a preset, an image's metadata) of a script this server doesn't have.
-        let isCustom = hasScript && !entry.name;
-        let values = [''].concat(isCustom ? [FlyPatchHelper.customValue] : [], names);
-        let labels = ['None'].concat(isCustom ? ['Custom script (not saved)'] : [], names);
+        // An edited copy gets its own entry at the top ('Edited: name'), so the plain name below stays the saved script: picking it goes back to that.
         let status = hasScript ? this.savedStatus(entry) : null;
+        let isCustom = hasScript && !entry.name;
+        let isEdited = hasScript && !!entry.name && status == 'edited';
+        let values = [''];
+        let labels = ['None'];
+        if (isCustom || isEdited) {
+            values.push(FlyPatchHelper.customValue);
+            labels.push(isCustom ? 'Custom script (not saved)' : `Edited: ${entry.name}`);
+        }
+        values = values.concat(names);
+        labels = labels.concat(names);
         if (entry.name && !names.includes(entry.name)) {
             values.push(entry.name);
             labels.push(status == 'missing' ? `${entry.name} (not saved here)` : entry.name);
         }
-        else if (entry.name && status == 'edited') {
-            labels[values.indexOf(entry.name)] = `${entry.name} (edited)`;
-        }
         let id = 'flypatch_script_select';
         let description = 'The saved FlyPatch script to apply. Edit Script opens the FlyPatch editor on it (or on a new script).';
-        let current = isCustom ? FlyPatchHelper.customValue : entry.name;
+        let current = isCustom || isEdited ? FlyPatchHelper.customValue : entry.name;
         let html = makeGenericPopover(id, 'Script', 'dropdown', description, '') + makeDropdownInput(null, id, '', 'Script', description, values, current, false, true, labels, true);
         if (hasScript) {
             html += this.scriptBoxHtml(entry);
