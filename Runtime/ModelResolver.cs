@@ -93,7 +93,9 @@ public static class ModelResolver
         if (q.Contains('*') || q.Contains('?'))
         {
             Regex glob = GlobToRegex(q);
-            tiers.Add(n => glob.IsMatch(n));
+            // A glob without a folder also matches files in subfolders by their name.
+            bool byName = !q.Contains('/');
+            tiers.Add(n => glob.IsMatch(n) || (byName && glob.IsMatch(BaseName(n))));
         }
         else
         {
@@ -146,5 +148,53 @@ public static class ModelResolver
         }
         List<string> close = [.. Fuzzy.Closest(StripExt(BaseName(Norm(query))), stems.Keys, 5).Select(s => stems[s])];
         throw new FlyPatchException($"model(\"{query}\"): no match in {where}{Fuzzy.DidYouMean(close)}");
+    }
+
+    /// <summary>How a model() call names its queries in messages: model("a") or model(["a", "b"]).</summary>
+    public static string Describe(List<string> queries)
+    {
+        return queries.Count == 1 ? $"model(\"{queries[0]}\")" : $"model([{string.Join(", ", queries.Select(q => $"\"{q}\""))}])";
+    }
+
+    /// <summary>
+    /// Resolves a priority list of model queries (eg the full name first and a glob last): the first query with any match wins, and a query
+    /// matching several models picks the shortest path, since the list already says any of them will do. A single query works like <see cref="Resolve"/>.
+    /// </summary>
+    public static string ResolveFirst(List<string> queries, List<string> candidates, bool any, string where)
+    {
+        if (queries.Count == 1)
+        {
+            return Resolve(queries[0], candidates, any, where);
+        }
+        foreach (string query in queries)
+        {
+            List<string> matches = Match(query, candidates);
+            if (matches.Count > 0)
+            {
+                string best = matches.OrderBy(m => m.Length).ThenBy(m => m, StringComparer.OrdinalIgnoreCase).First();
+                if (matches.Count > 1)
+                {
+                    SwarmUI.Utils.Logs.Debug($"FlyPatch: model(\"{query}\") matched {matches.Count} models in {where}, picked '{best}'");
+                }
+                return best;
+            }
+        }
+        if (candidates.Count == 0)
+        {
+            throw new FlyPatchException($"{Describe(queries)}: no models found in {where}");
+        }
+        Dictionary<string, string> stems = [];
+        foreach (string candidate in candidates)
+        {
+            stems.TryAdd(StripExt(BaseName(Norm(candidate))), candidate);
+        }
+        List<string> close = [.. Fuzzy.Closest(StripExt(BaseName(Norm(queries[0]))), stems.Keys, 5).Select(s => stems[s])];
+        throw new FlyPatchException($"{Describe(queries)}: none of these names match in {where}{Fuzzy.DidYouMean(close)}");
+    }
+
+    /// <summary>Whether any of the queries matches one of the candidates (for checking a model is there without picking one).</summary>
+    public static bool AnyMatch(List<string> queries, List<string> candidates)
+    {
+        return queries.Any(q => Match(q, candidates).Count > 0);
     }
 }

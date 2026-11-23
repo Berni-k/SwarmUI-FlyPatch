@@ -340,6 +340,50 @@ SwarmSaveImageWS.images = big
     Check("lora.MODEL output", Link(In(g3, "10", "model")).EndsWith(":0"));
 }
 {
+    string LoraOf(string call)
+    {
+        (WorkflowGenerator g, _) = Run($"lora = new LoraLoader {{ model: id(4).MODEL, clip: id(4).CLIP, lora_name: {call}, strength_model: 0.6, strength_clip: 1 }}\nSwarmKSampler.model = lora.MODEL");
+        return g.Workflow.Properties().Select(p => $"{p.Value["inputs"]?["lora_name"]}").FirstOrDefault(v => v.Length > 0);
+    }
+    Check("model() list: first name with a match wins", LoraOf("model([\"style\", \"add-detail\"])") == "style.safetensors", LoraOf("model([\"style\", \"add-detail\"])"));
+    Check("model() list: falls through to later names", LoraOf("model([\"add-detail_bf16\", \"add-detail*\"])") == "detail\\add-detail-xl.safetensors", LoraOf("model([\"add-detail_bf16\", \"add-detail*\"])"));
+    Check("model() glob without a folder matches files in subfolders by name", LoraOf("model(\"add-detail-*\")") == "detail\\add-detail-xl.safetensors");
+    (WorkflowGenerator g, _) = Run("up = new UpscaleModelLoader { model_name: model([\"nothing-like-it\", \"UltraSharp\"]) }\nSwarmSaveImageWS.images = new ImageUpscaleWithModel { upscale_model: up, image: id(8) }");
+    Check("model() list: a name matching several picks the shortest", g.Workflow.Properties().Any(p => $"{p.Value["inputs"]?["model_name"]}" == "4x-UltraSharp.pth"));
+    string none = Err("up = new UpscaleModelLoader { model_name: model([\"nope_bf16\", \"nope*\"]) }");
+    Check("model() list: none match", none is not null && none.Contains("none of these names match") && none.Contains("[\"nope_bf16\", \"nope*\"]"), none);
+    string withFrom = Err("up = new UpscaleModelLoader { model_name: model(\"nope\", from: \"https://example.com/nope.pth\") }");
+    Check("model() from: named in the error", withFrom is not null && withFrom.Contains("You can get it from https://example.com/nope.pth"), withFrom);
+    string emptyList = Err("up = new UpscaleModelLoader { model_name: model([]) }");
+    Check("model() empty list is an error", emptyList is not null && emptyList.Contains("at least one model name"), emptyList);
+}
+
+// ---- Model sources (model(...) calls found without running) ----
+{
+    string script = """
+splice after UNETLoader[first]:
+    adapter = new "Load LakonLab Adapter" {
+        model: $in,
+        adapter_name: model(["a_bf16", "a_fp8*", "a*"], from: "https://huggingface.co/o/r/blob/main/a_bf16.safetensors"),
+        adapter_strength: 1,
+    }
+lora = model(["detail_bf16", "detail*"], folder: "loras", any: true, from: "https://example.com/detail.safetensors")
+LoraLoader[first].lora_name = model("style")
+SwarmKSampler { sampler_name: "euler", cfg: 2 }
+x = model(name_from_somewhere)
+y = has_model("checked", folder: "loras")
+""";
+    List<ModelUse> uses = ModelSources.Find(script);
+    string Uses() => string.Join(" | ", uses.Select(u => $"{string.Join(",", u.Names)} folder={u.Folder} from={u.From} at={u.Class}.{u.Input}"));
+    Check("model sources: literal calls only, in order", uses.Count == 3, Uses());
+    Check("model sources: list, from: and the node input", uses.Count == 3 && uses[0].Names.SequenceEqual(["a_bf16", "a_fp8*", "a*"]) && uses[0].From == "https://huggingface.co/o/r/blob/main/a_bf16.safetensors"
+        && uses[0].Class == "Load LakonLab Adapter" && uses[0].Input == "adapter_name" && uses[0].Folder is null, Uses());
+    Check("model sources: a variable with folder:, other named arguments skipped", uses.Count == 3 && uses[1].Folder == "loras" && uses[1].From == "https://example.com/detail.safetensors" && uses[1].Class is null, Uses());
+    Check("model sources: 'X[first].input = model(...)'", uses.Count == 3 && uses[2].Class == "LoraLoader" && uses[2].Input == "lora_name" && uses[2].Names.Single() == "style", Uses());
+    Check("model sources: unlexable text gives nothing", ModelSources.Find("x = model(\"unterminated").Count == 0);
+    Check("model sources: an input named 'model' isn't a call", ModelSources.Find("x = new A { model: $in }").Count == 0);
+}
+{
     (WorkflowGenerator g, _) = Run("x = new LoraLoader { model: id(4).0, clip: id(4).1, lora_name: \"style.safetensors\", strength_model: 1, strength_clip: 1 }\nSwarmKSampler.model_negative = x.model");
     Check("lora.model means input (case)", Link(In(g, "10", "model_negative")) == "4:0", Link(In(g, "10", "model_negative")));
 }

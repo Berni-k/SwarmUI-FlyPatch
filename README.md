@@ -86,6 +86,8 @@ https://github.com/user-attachments/assets/a69b0a86-36dc-47d4-998b-000d26128586
 - FlyPatch patches the workflows Swarm builds from the Generate tab. Custom workflows run from the Comfy Workflow tab are left as they are.
 - Patches are checked before anything generates. Errors name the line, and the editor highlights it.
 - A script can name the node pack its custom nodes come from (`require node "X" from "https://github.com/owner/repo"`). If they're missing, FlyPatch offers an **Install** button that uses Swarm's own node installer (admins only).
+- A script can also say which models it needs and where to get them (`model(["name_bf16", "name*"], folder: "loras", from: "https://...")`). Missing ones are listed before you generate, with the link and a **Download** button.
+- Choosing **None** in the script dropdown switches the FlyPatch group off.
 
 ## Learn more
 

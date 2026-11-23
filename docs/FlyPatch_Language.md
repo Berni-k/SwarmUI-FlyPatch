@@ -264,7 +264,9 @@ require node "Image Blend (WAS)", "Image Film Grain" from "https://github.com/WA
 - The source must be an `https://host/owner/repo` URL (a trailing `.git` or `/` is fine).
 - When those nodes are missing, the editor's messages and the FlyPatch group show them with an **Install** button. It asks first, then installs the pack with Swarm's own node installer: the pack is cloned, its requirements are installed and the ComfyUI backends restart.
 - Installing runs third-party code from that repository, so the button asks for confirmation and needs Swarm's *Manage Extensions* permission (admins by default). It only works with ComfyUI backends that Swarm starts itself (Self-Start), not remote ComfyUI servers.
+- After installing, the button waits for ComfyUI to come back and checks the nodes are there. If the download failed, or ComfyUI restarted without loading the pack (often a missing Python package), it says so and points to the server log.
 - Nodes without a source are still listed, with a hint to install their pack by hand (eg with ComfyUI-Manager).
+- For models a script needs, give `model(...)` a list of names and a `from:` link (section 10): missing ones are listed the same way, with a Download button.
 
 ### 5.8 `param`
 
@@ -369,8 +371,25 @@ has_model("4x-UltraSharp", folder: "upscale_models")
 ```
 
 - As an input value: searches that input's dropdown (works for custom nodes). Otherwise, or as fallback with `folder:`, searches that folder, read fresh. The folder must be a plain name inside the model folders (letters, digits, `_`, `-`, spaces and `/`; no `..` or drive paths).
-- First rule with a hit wins: exact path; path without extension; file name (with or without extension); glob; file name contains; path contains. Ignores case and slash direction.
+- First rule with a hit wins: exact path; path without extension; file name (with or without extension); glob; file name contains; path contains. Ignores case and slash direction. A glob without a `/` also matches a file in a subfolder by its name.
 - Several matches: error listing them, unless `any: true` (shortest path). None: error with close names. `has_model` returns `false` instead.
+
+A list of names is tried in order, so a script can prefer one variant and still take any other. `from:` says where to get the model:
+
+```
+adapter = model([
+    "pi_h3_2step_dwd_adapter_int8_convrot",
+    "pi_h3_2step_dwd_adapter*",
+], folder: "loras", from: "https://huggingface.co/Lakonik/pi-H3/resolve/main/pi_h3_2step_dwd_adapter_int8_convrot.safetensors")
+
+splice after UNETLoader[first]:
+    new "Load LakonLab Adapter" { model: $in, adapter_name: adapter, adapter_strength: 1 }
+```
+
+- The first name with a match wins. A name that matches several files takes the shortest path, since the list already says any of them will do.
+- A missing model's error names the `from:` link.
+- Before anything runs, the editor and the FlyPatch group list the models a script asks for that aren't installed, with the names it looks for and the `from:` link. This works for `model(...)` calls whose names are written out, as a node input's value (`new X { input: model(...) }`, `X.input = model(...)`) or with `folder:`.
+- When `from:` links straight to a `.safetensors` or `.gguf` file and `folder:` is one Swarm downloads into (`loras`, `checkpoints`, `diffusion_models`, `vae`, `embeddings`, `controlnet`, `clip`, `text_encoders`, `clip_vision`), they also offer a **Download** button. It uses Swarm's model downloader (needs the Download Models permission) and saves the file under its name from the link. Hugging Face page links (`/blob/`) are turned into download links.
 
 ## 11. Errors
 

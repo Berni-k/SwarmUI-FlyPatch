@@ -114,7 +114,7 @@ class FlyPatchSyntax {
             upper: 'upper(s): uppercase text',
             exists: 'exists(Node): true if any node matches (never errors)',
             count: 'count(Node): how many nodes match; count(*) counts all',
-            model: 'model("name", folder: "loras", any: true)\nFinds the exact model file ComfyUI expects from a loose name, path or *glob*. Inside a node input it searches that input\'s dropdown; elsewhere pass folder:.',
+            model: 'model("name", folder: "loras", any: true, from: "https://...")\nFinds the exact model file ComfyUI expects from a loose name, path or *glob*. Inside a node input it searches that input\'s dropdown; elsewhere pass folder:.\nA list (["full_name_bf16", "full_name*"]) tries each name in order. from: says where to get it: missing models are listed with that link (and a Download button for a direct file link with folder:).',
             has_model: 'has_model("name", folder: "..."): true if model() would find exactly one match (never errors)',
             has_node: 'has_node("Class"): true if that node class is installed',
             id: 'id(9): the node with that exact ID (escape hatch; IDs change between generations)'

@@ -76,12 +76,93 @@ public static class FlyPatchAPI
         return missing;
     }
 
-    [API.APIDescription("Lists the node classes a FlyPatch script uses that the running ComfyUI backends don't have, with the repository its 'require node ... from' lines name for each.",
-        "\"available\": true, \"missing\": [{\"node\": \"Class\", \"source\": \"https://github.com/owner/repo or null\"}]")]
+    /// <summary>
+    /// The models a script asks for with model(...) (names written out) that aren't installed, as [{names, folder, from, download}]. 'download' is
+    /// {url, type, name} for Swarm's model downloader, when 'from' links straight to a .safetensors or .gguf file and the folder is one Swarm
+    /// downloads into (eg loras), else null. Calls whose list can't be told without running (no folder:, and not the value of a known node input) are skipped.
+    /// </summary>
+    public static JArray MissingModels(string script)
+    {
+        ObjectInfo info = ObjectInfo.Current();
+        JArray missing = [];
+        HashSet<string> seen = [];
+        foreach (Lang.ModelUse use in Lang.ModelSources.Find(script))
+        {
+            List<string> options = use.Class is null ? null : info.Get(use.Class)?.Inputs.GetValueOrDefault(use.Input)?.Options;
+            bool known = false;
+            bool found = false;
+            if (options is not null && options.Count > 0)
+            {
+                known = true;
+                found = ModelResolver.AnyMatch(use.Names, options);
+            }
+            if (!found && use.Folder is not null)
+            {
+                try
+                {
+                    found = ModelResolver.AnyMatch(use.Names, ModelResolver.ListFolder(use.Folder, "/"));
+                    known = true;
+                }
+                catch (Lang.FlyPatchException)
+                {
+                    // A bad folder name: the script's own error says so when it runs.
+                }
+            }
+            if (!known || found || !seen.Add(string.Join("\n", use.Names) + "\n" + use.Folder))
+            {
+                continue;
+            }
+            missing.Add(new JObject()
+            {
+                ["names"] = new JArray(use.Names.ToArray()),
+                ["folder"] = use.Folder,
+                ["from"] = CleanLink(use.From),
+                ["download"] = DownloadFor(use)
+            });
+        }
+        return missing;
+    }
+
+    /// <summary>A from: link to show: an http(s) URL, trimmed, or null.</summary>
+    public static string CleanLink(string url)
+    {
+        url = url?.Trim();
+        if (string.IsNullOrEmpty(url) || !(url.StartsWith("https://") || url.StartsWith("http://")) || url.Any(char.IsWhiteSpace))
+        {
+            return null;
+        }
+        return url;
+    }
+
+    /// <summary>What Swarm's model downloader needs to fetch a missing model ({url, type, name}), or null when its from: isn't a direct .safetensors/.gguf link or Swarm doesn't download into its folder.</summary>
+    public static JObject DownloadFor(Lang.ModelUse use)
+    {
+        string url = CleanLink(use.From);
+        if (url is null || use.Folder is null || !ModelResolver.FolderToSwarmSet.TryGetValue(use.Folder.Replace('\\', '/').Trim().ToLowerFast(), out string type) || !Program.T2IModelSets.ContainsKey(type))
+        {
+            return null;
+        }
+        // Hugging Face page links ('/blob/') show the file; the download is at '/resolve/'.
+        if (url.StartsWith("https://huggingface.co/") && url.Contains("/blob/"))
+        {
+            url = url.Replace("/blob/", "/resolve/");
+        }
+        string path = url.Before('#').Before('?');
+        string file = path.AfterLast('/');
+        string extension = file.AfterLast('.').ToLowerFast();
+        if (!file.Contains('.') || (extension != "safetensors" && extension != "gguf"))
+        {
+            return null;
+        }
+        return new JObject() { ["url"] = url, ["type"] = type, ["name"] = file.BeforeLast('.') };
+    }
+
+    [API.APIDescription("Lists the node classes a FlyPatch script uses that the running ComfyUI backends don't have, with the repository its 'require node ... from' lines name for each, and the models its model(...) calls ask for that aren't installed.",
+        "\"available\": true, \"missing\": [{\"node\": \"Class\", \"source\": \"https://github.com/owner/repo or null\"}], \"missing_models\": [{\"names\": [\"name\"], \"folder\": \"loras or null\", \"from\": \"https://... or null\", \"download\": {\"url\", \"type\", \"name\"} or null}]")]
     public static async Task<JObject> FlyPatchMissingNodes(Session session,
         [API.APIParameter("The script text.")] string script)
     {
-        return new JObject() { ["available"] = ObjectInfo.Current().Available, ["missing"] = MissingNodes(script) };
+        return new JObject() { ["available"] = ObjectInfo.Current().Available, ["missing"] = MissingNodes(script), ["missing_models"] = MissingModels(script) };
     }
 
     [API.APIDescription("Installs the ComfyUI node pack at the given repository (as named by a script's 'require node ... from' line) with Swarm's node installer, which clones it, installs its requirements and restarts the ComfyUI backends. Needs a ComfyUI Self-Start backend.",
@@ -95,10 +176,27 @@ public static class FlyPatchAPI
             return new JObject() { ["error"] = "That isn't a node pack repository URL FlyPatch can install (expected https://host/owner/repo)." };
         }
         string[] parts = clean.Split('/');
+        // Swarm's installer clones into DLNodes/<repo name>, and skips the clone when that folder is already there.
+        string target = Path.GetFullPath(Path.Combine(ComfyUIBackendExtension.Folder, "DLNodes", parts[^1]));
+        if (Directory.Exists(target))
+        {
+            Logs.Warning($"FlyPatch: user {session.User.UserID} asked to install {clean}, but '{target}' is already there and ComfyUI doesn't have its nodes.");
+            return new JObject() { ["error"] = $"The node pack is already downloaded (in {target}), but ComfyUI didn't load its nodes. ComfyUI's log (Server -> Logs, or the console window) says why, often a missing Python package. Fix that, or delete that folder and press Install again." };
+        }
         string id = "flypatch_" + Regex.Replace(clean["https://".Length..].ToLowerFast(), "[^a-z0-9]+", "_");
         InstallableFeatures.RegisterInstallableFeature(new(parts[^1], id, clean, parts[^2]));
         Logs.Info($"User {session.User.UserID} is installing the ComfyUI node pack {clean} for a FlyPatch script.");
-        return await ComfyUIWebAPI.ComfyInstallFeatures(session, id);
+        JObject result = await ComfyUIWebAPI.ComfyInstallFeatures(session, id);
+        if (result.ContainsKey("error"))
+        {
+            return result;
+        }
+        if (!Directory.Exists(target))
+        {
+            Logs.Warning($"FlyPatch: installing {clean} didn't create '{target}': the git clone failed. The ComfyUI backend's load status in the debug log has git's message.");
+            return new JObject() { ["error"] = $"Swarm couldn't download the node pack: cloning {clean} failed. Check that git is installed and works from the command line, and that the server can reach that site. Or clone it yourself into {Path.GetDirectoryName(target)} and restart." };
+        }
+        return result;
     }
 
     /// <summary>Cleans a script name into a safe relative path (no extension), or returns null if nothing is left.</summary>
@@ -363,6 +461,7 @@ public static class FlyPatchAPI
             result["spans"] = spans;
         }
         result["missing_nodes"] = MissingNodes(script);
+        result["missing_models"] = MissingModels(script);
         return result;
     }
 

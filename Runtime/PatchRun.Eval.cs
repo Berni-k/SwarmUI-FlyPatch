@@ -951,10 +951,16 @@ public partial class PatchRun
         string fn = call.Function;
         if (call.Args.Count != 1)
         {
-            throw new FlyPatchException($"{fn}() takes one model name, plus optional folder: and any:");
+            throw new FlyPatchException($"{fn}() takes one model name or a list of them, plus optional folder:, any: and from:");
         }
-        string query = Eval(call.Args[0], env).ToDisplay();
+        FlyValue nameValue = Eval(call.Args[0], env);
+        List<string> queries = nameValue.Kind == ValueKind.List ? [.. nameValue.ListValue.Select(v => v.ToDisplay())] : [nameValue.ToDisplay()];
+        if (queries.Count == 0)
+        {
+            throw new FlyPatchException($"{fn}() needs at least one model name in its list");
+        }
         string folder = null;
+        string from = null;
         bool any = false;
         foreach ((string key, Expr valueExpr) in call.Named)
         {
@@ -967,23 +973,31 @@ public partial class PatchRun
             {
                 any = value.IsTruthy();
             }
+            else if (key == "from")
+            {
+                from = value.ToDisplay();
+            }
             else
             {
-                throw new FlyPatchException($"{fn}() doesn't take a named argument '{key}' (use folder: or any:)");
+                throw new FlyPatchException($"{fn}() doesn't take a named argument '{key}' (use folder:, any: or from:)");
             }
         }
         try
         {
-            return FlyValue.FromString(ResolveModel(query, folder, any));
+            return FlyValue.FromString(ResolveModel(queries, folder, any));
         }
         catch (FlyPatchException) when (check)
         {
             return FlyValue.False;
         }
+        catch (FlyPatchException ex) when (!string.IsNullOrWhiteSpace(from))
+        {
+            throw new FlyPatchException($"{ex.Message}. You can get it from {from}");
+        }
     }
 
-    /// <summary>Resolves a model query using the current input context's dropdown list, falling back to the folder listing.</summary>
-    public string ResolveModel(string query, string folder, bool any)
+    /// <summary>Resolves model queries (a priority list, see <see cref="ModelResolver.ResolveFirst"/>) using the current input context's dropdown list, falling back to the folder listing.</summary>
+    public string ResolveModel(List<string> queries, string folder, bool any)
     {
         string separator = G.ModelFolderFormat ?? $"{Path.DirectorySeparatorChar}";
         InputDef inputDef = ContextClass is null ? null : Info.Get(ContextClass)?.Inputs.GetValueOrDefault(ContextInput);
@@ -991,22 +1005,23 @@ public partial class PatchRun
         {
             try
             {
-                return ModelResolver.Resolve(query, inputDef.Options, any, $"the '{ContextInput}' list of {ContextClass}");
+                return ModelResolver.ResolveFirst(queries, inputDef.Options, any, $"the '{ContextInput}' list of {ContextClass}");
             }
             catch (FlyPatchException) when (folder is not null)
             {
-                return ModelResolver.Resolve(query, ModelResolver.ListFolder(folder, separator), any, $"model folder '{folder}'");
+                return ModelResolver.ResolveFirst(queries, ModelResolver.ListFolder(folder, separator), any, $"model folder '{folder}'");
             }
         }
         if (folder is not null)
         {
-            return ModelResolver.Resolve(query, ModelResolver.ListFolder(folder, separator), any, $"model folder '{folder}'");
+            return ModelResolver.ResolveFirst(queries, ModelResolver.ListFolder(folder, separator), any, $"model folder '{folder}'");
         }
+        string described = ModelResolver.Describe(queries);
         if (ContextClass is not null && inputDef is not null)
         {
-            throw new FlyPatchException($"model(\"{query}\"): input '{ContextInput}' of {ContextClass} isn't a model dropdown, so pass folder: \"...\" (eg folder: \"loras\")");
+            throw new FlyPatchException($"{described}: input '{ContextInput}' of {ContextClass} isn't a model dropdown, so pass folder: \"...\" (eg folder: \"loras\")");
         }
-        throw new FlyPatchException($"model(\"{query}\") is not the value of a node's model input here, so pass folder: \"...\" (eg folder: \"upscale_models\")");
+        throw new FlyPatchException($"{described} is not the value of a node's model input here, so pass folder: \"...\" (eg folder: \"upscale_models\")");
     }
 
     #endregion
