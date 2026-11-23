@@ -152,6 +152,18 @@
     margin-left: 0.3rem;
     font-size: 0.8rem;
 }
+/* How to install a missing node pack by hand, folded under its line. */
+.flypatch-manual-install {
+    margin: 0.1rem 0 0.3rem 0.8rem;
+    font-size: 0.85em;
+}
+.flypatch-manual-install summary {
+    cursor: pointer;
+    opacity: 0.8;
+}
+.flypatch-manual-install code {
+    word-break: break-all;
+}
 /* The kept prompt-tag scripts line: its small button sits on its own line under the names. */
 .flypatch-prompt-scripts .basic-button {
     display: block;

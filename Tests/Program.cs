@@ -348,6 +348,13 @@ SwarmSaveImageWS.images = big
     Check("model() list: first name with a match wins", LoraOf("model([\"style\", \"add-detail\"])") == "style.safetensors", LoraOf("model([\"style\", \"add-detail\"])"));
     Check("model() list: falls through to later names", LoraOf("model([\"add-detail_bf16\", \"add-detail*\"])") == "detail\\add-detail-xl.safetensors", LoraOf("model([\"add-detail_bf16\", \"add-detail*\"])"));
     Check("model() glob without a folder matches files in subfolders by name", LoraOf("model(\"add-detail-*\")") == "detail\\add-detail-xl.safetensors");
+    Check("model() name with its folder", LoraOf("model(\"detail/add-detail-xl\")") == "detail\\add-detail-xl.safetensors");
+    Check("model() glob with a folder matches from a folder boundary", LoraOf("model(\"detail/add-*\")") == "detail\\add-detail-xl.safetensors");
+    string wrongFolder = Err("lora = new LoraLoader { model: id(4).MODEL, clip: id(4).CLIP, lora_name: model(\"other/add-detail-xl\"), strength_model: 1, strength_clip: 1 }");
+    Check("model() name in another folder doesn't match", wrongFolder is not null && wrongFolder.Contains("no match"), wrongFolder);
+    Check("model() glob doesn't match inside a folder name", Match("tail/add-*") == 0 && Match("*/add-detail-xl.safetensors") == 1, $"{Match("tail/add-*")}");
+    int Match(string q) => ModelResolver.Match(q, ["detail/add-detail-xl.safetensors", "style.safetensors"]).Count;
+    Check("folder: subfolders allowed", ModelResolver.FolderNameMatcher.IsMatch("loras/Civit/MiniMax_H3") && !ModelResolver.FolderNameMatcher.IsMatch("loras/../x"));
     (WorkflowGenerator g, _) = Run("up = new UpscaleModelLoader { model_name: model([\"nothing-like-it\", \"UltraSharp\"]) }\nSwarmSaveImageWS.images = new ImageUpscaleWithModel { upscale_model: up, image: id(8) }");
     Check("model() list: a name matching several picks the shortest", g.Workflow.Properties().Any(p => $"{p.Value["inputs"]?["model_name"]}" == "4x-UltraSharp.pth"));
     string none = Err("up = new UpscaleModelLoader { model_name: model([\"nope_bf16\", \"nope*\"]) }");

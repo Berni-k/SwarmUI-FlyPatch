@@ -123,6 +123,25 @@ public static class FlyPatchAPI
         return missing;
     }
 
+    /// <summary>The custom_nodes folder of the first running ComfyUI that Swarm starts itself (for installing a node pack by hand), or null.</summary>
+    public static string NodeFolder()
+    {
+        try
+        {
+            ComfyUISelfStartBackend backend = Program.Backends.RunningBackendsOfType<ComfyUISelfStartBackend>().FirstOrDefault();
+            if (backend is null || string.IsNullOrWhiteSpace(backend.Settings?.StartScript))
+            {
+                return null;
+            }
+            return Path.GetFullPath(Path.Combine(backend.ComfyPathBase, "custom_nodes"));
+        }
+        catch (Exception ex)
+        {
+            Logs.Debug($"FlyPatch: couldn't tell ComfyUI's custom_nodes folder: {ex.Message}");
+            return null;
+        }
+    }
+
     /// <summary>A from: link to show: an http(s) URL, trimmed, or null.</summary>
     public static string CleanLink(string url)
     {
@@ -138,7 +157,15 @@ public static class FlyPatchAPI
     public static JObject DownloadFor(Lang.ModelUse use)
     {
         string url = CleanLink(use.From);
-        if (url is null || use.Folder is null || !ModelResolver.FolderToSwarmSet.TryGetValue(use.Folder.Replace('\\', '/').Trim().ToLowerFast(), out string type) || !Program.T2IModelSets.ContainsKey(type))
+        string folder = use.Folder?.Replace('\\', '/').Trim().TrimEnd('/');
+        if (url is null || folder is null || !ModelResolver.FolderNameMatcher.IsMatch(folder)
+            || !ModelResolver.FolderToSwarmSet.TryGetValue(folder.Before('/').ToLowerFast(), out string type) || !Program.T2IModelSets.ContainsKey(type))
+        {
+            return null;
+        }
+        // 'loras/Civit/H3' downloads into that subfolder. Swarm's downloader turns spaces into '_', which would put it outside the folder the script searches.
+        string subfolder = folder.Contains('/') ? folder.After('/') + "/" : "";
+        if (subfolder.Contains(' '))
         {
             return null;
         }
@@ -154,7 +181,7 @@ public static class FlyPatchAPI
         {
             return null;
         }
-        return new JObject() { ["url"] = url, ["type"] = type, ["name"] = file.BeforeLast('.') };
+        return new JObject() { ["url"] = url, ["type"] = type, ["name"] = subfolder + file.BeforeLast('.') };
     }
 
     [API.APIDescription("Lists the node classes a FlyPatch script uses that the running ComfyUI backends don't have, with the repository its 'require node ... from' lines name for each, and the models its model(...) calls ask for that aren't installed.",
@@ -162,7 +189,7 @@ public static class FlyPatchAPI
     public static async Task<JObject> FlyPatchMissingNodes(Session session,
         [API.APIParameter("The script text.")] string script)
     {
-        return new JObject() { ["available"] = ObjectInfo.Current().Available, ["missing"] = MissingNodes(script), ["missing_models"] = MissingModels(script) };
+        return new JObject() { ["available"] = ObjectInfo.Current().Available, ["missing"] = MissingNodes(script), ["missing_models"] = MissingModels(script), ["node_folder"] = NodeFolder() };
     }
 
     [API.APIDescription("Installs the ComfyUI node pack at the given repository (as named by a script's 'require node ... from' line) with Swarm's node installer, which clones it, installs its requirements and restarts the ComfyUI backends. Needs a ComfyUI Self-Start backend.",
@@ -462,6 +489,7 @@ public static class FlyPatchAPI
         }
         result["missing_nodes"] = MissingNodes(script);
         result["missing_models"] = MissingModels(script);
+        result["node_folder"] = NodeFolder();
         return result;
     }
 

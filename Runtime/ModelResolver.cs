@@ -49,32 +49,41 @@ public static class ModelResolver
     /// <summary>A model folder name a script may list: plain relative names only (no '..', drive letters or leading '/'), eg 'loras' or 'upscale_models/extra'.</summary>
     public static readonly Regex FolderNameMatcher = new(@"^[A-Za-z0-9_\- ]+(/[A-Za-z0-9_\- ]+)*$", RegexOptions.Compiled);
 
-    /// <summary>Lists the models in a Comfy model folder, with the given folder separator.</summary>
-    /// <param name="folder">Comfy folder name, eg 'loras' or 'upscale_models'.</param>
+    /// <summary>
+    /// Lists the models in a Comfy model folder, with the given folder separator. The folder may go on into a subfolder ('loras/Civit/H3'):
+    /// then only the models in there (and deeper) are listed, still as their paths from the model folder (what ComfyUI expects).
+    /// </summary>
+    /// <param name="folder">Comfy folder name, eg 'loras' or 'upscale_models', optionally with a subfolder.</param>
     /// <param name="separator">The separator the backend expects.</param>
     public static List<string> ListFolder(string folder, string separator)
     {
-        folder = folder.Replace('\\', '/').Trim();
+        folder = folder.Replace('\\', '/').Trim().TrimEnd('/');
         if (!FolderNameMatcher.IsMatch(folder))
         {
-            throw new FlyPatchException($"model folder '{folder}' must be a plain folder name inside the model folders (eg \"loras\" or \"upscale_models\")");
+            throw new FlyPatchException($"model folder '{folder}' must be a plain folder name inside the model folders (eg \"loras\", \"upscale_models\" or \"loras/some subfolder\")");
         }
+        string root = folder.Before('/');
+        string sub = folder.Contains('/') ? Norm(folder.After('/')) + "/" : null;
         IEnumerable<string> names;
-        if (FolderToSwarmSet.TryGetValue(folder.ToLowerFast(), out string setName) && Program.T2IModelSets.TryGetValue(setName, out T2IModelHandler handler))
+        if (FolderToSwarmSet.TryGetValue(root.ToLowerFast(), out string setName) && Program.T2IModelSets.TryGetValue(setName, out T2IModelHandler handler))
         {
             names = handler.Models.Keys;
         }
         else
         {
-            names = ComfyUIBackendExtension.InternalListModelsFor(folder, false).Select(n => n.Replace('\\', '/'));
+            names = ComfyUIBackendExtension.InternalListModelsFor(root, false).Select(n => n.Replace('\\', '/'));
+        }
+        if (sub is not null)
+        {
+            names = names.Where(n => Norm(n).StartsWith(sub));
         }
         return [.. names.Select(n => n.Replace("/", separator)).Distinct().Order()];
     }
 
-    /// <summary>Converts a simple glob ('*', '?') into a case-insensitive regex.</summary>
+    /// <summary>Converts a simple glob ('*' any characters, '?' one character) into a case-insensitive regex for a whole path, or for its end starting at a folder boundary.</summary>
     public static Regex GlobToRegex(string glob)
     {
-        string pattern = "^" + Regex.Escape(glob).Replace("\\*", ".*").Replace("\\?", ".") + "$";
+        string pattern = "^(?:.*/)?" + Regex.Escape(glob).Replace("\\*", ".*").Replace("\\?", ".") + "$";
         return new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     }
 
@@ -84,22 +93,27 @@ public static class ModelResolver
         string q = Norm(query.Trim());
         string qBase = BaseName(q);
         List<(string Original, string Norm)> items = [.. candidates.Select(c => (c, Norm(c)))];
+        bool hasFolder = q.Contains('/');
         List<Func<string, bool>> tiers =
         [
             n => n == q,
             n => StripExt(n) == q,
-            n => BaseName(n) == qBase || StripExt(BaseName(n)) == qBase
+            // A name with folders ('speedup/model') must sit in such a folder; a plain name matches in any folder.
+            hasFolder ? (n => n.EndsWith("/" + q) || StripExt(n).EndsWith("/" + q)) : (n => BaseName(n) == qBase || StripExt(BaseName(n)) == qBase)
         ];
         if (q.Contains('*') || q.Contains('?'))
         {
+            // Matches the whole path, or its end from any folder: 'pi_h3*' and 'speedup/pi_h3*' also find 'Civit/speedup/pi_h3_x.safetensors'.
             Regex glob = GlobToRegex(q);
-            // A glob without a folder also matches files in subfolders by their name.
-            bool byName = !q.Contains('/');
-            tiers.Add(n => glob.IsMatch(n) || (byName && glob.IsMatch(BaseName(n))));
+            tiers.Add(n => glob.IsMatch(n));
         }
         else
         {
-            tiers.Add(n => BaseName(n).Contains(qBase));
+            // A name with folders only matches within its folders (path contains); a plain name also by part of the file name.
+            if (!hasFolder)
+            {
+                tiers.Add(n => BaseName(n).Contains(qBase));
+            }
             tiers.Add(n => n.Contains(q));
         }
         foreach (Func<string, bool> tier in tiers)
