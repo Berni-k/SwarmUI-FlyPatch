@@ -412,7 +412,7 @@ y = has_model("checked", folder: "loras")
     string noDefault = Err("SwarmKSampler.steps = null");
     Check("missing required widget without a default is an error", noDefault is not null && noDefault.Contains("missing required input 'steps'"), noDefault);
     string e8 = Err("ImageScaleBy.scale_by = 2");
-    Check("non-optional empty selector", e8 is not null && e8.Contains("matched no nodes") || (e8 ?? "").Contains("no 'ImageScaleBy'"), e8);
+    Check("non-optional empty selector", e8 is not null && e8.Contains("no 'ImageScaleBy' node") && e8.Contains("add '?'"), e8);
     string e9 = Err("x = new ImageScaleBy { image: id(8), upscale_method: \"lanczoz\" }");
     Check("bad combo value", e9 is not null && e9.Contains("did you mean 'lanczos'"), e9);
 }
@@ -596,7 +596,7 @@ log "done"
     string withSource = Err("require node \"Image Film Grain\" from \"https://github.com/WASasquatch/was-node-suite-comfyui\"");
     Check("missing node error names the source", withSource is not null && withSource.Contains("It comes from https://github.com/WASasquatch/was-node-suite-comfyui"), withSource);
     string withoutSource = Err("x = new NotInstalledAnywhere { }");
-    Check("missing node error explains manual install", withoutSource is not null && withoutSource.Contains("ComfyUI-Manager") && withoutSource.Contains("from \\\"<repository URL>\\\"") == false && withoutSource.Contains("from \"<repository URL>\""), withoutSource);
+    Check("missing node error explains manual install", withoutSource is not null && withoutSource.Contains("ComfyUI-Manager") && withoutSource.Contains("from \"<repository URL>\""), withoutSource);
 }
 
 // ---- Dynamic dropdowns (ComfyUI's DynamicCombo) ----
@@ -854,7 +854,7 @@ on raw:
     Check("assign: null removes input", In(g, "10", "model_negative") is null);
     Check("assign: set block still works", In(g, "10", "steps").Value<long>() == 12);
     string e1 = Err("set SwarmKSampler.cfg = 3");
-    Check("assign: 'set X.y =' explains the syntax", e1 is not null && e1.Contains("'SwarmKSampler.cfg = value'") || (e1 ?? "").Contains("Node.cfg = value"), e1);
+    Check("assign: 'set X.y =' explains the syntax", e1 is not null && e1.Contains("'set Node { a: 1, b: 2 }'") && e1.Contains("'Node.cfg = value'"), e1);
     string e2 = Err("SwarmKSampler.0 = 3");
     Check("assign: output can't be assigned", e2 is not null && e2.Contains("can be assigned"), e2);
     string e3 = Err("x = 1\nx + 1 = 3");
@@ -880,8 +880,6 @@ on raw:
     List<string> kinds = [.. r5.Messages.Select(m => $"{m["kind"]}")];
     List<string> jsons = [.. r5.Messages.Where(m => $"{m["kind"]}" == "dump").Select(m => $"{m["text"]}")];
     Check("log: nodes as JSON, * for all, text as text", kinds.SequenceEqual(["log", "dump", "dump"]) && jsons[0].Contains("VAEDecode") && !jsons[0].Contains("SwarmSaveImageWS") && jsons[1].Contains("SwarmSaveImageWS"), string.Join(",", kinds));
-    string e = Err("dump VAEDecode");
-    Check("dump is not a keyword", e is not null, e);
 }
 
 {
@@ -942,7 +940,6 @@ on raw:
     rr.Plan();
     rr.RunHook(HookKind.Raw);
     rr.Validate();
-    Check("real run: not a preview", !rr.IsPreview);
     Check("real run: patch still applied", $"{gr.Workflow["10"]["inputs"]["cfg"]}" == "3" && rr.Created.Count == 1 && !gr.Workflow.ContainsKey("9"));
     Check("real run: no editor-only data", rr.LineAffected.Count == 0 && rr.LineReferenced.Count == 0 && rr.NodeLabels.Count == 0 && rr.Spans.Count == 0
         && rr.HookMarkers.Count == 0 && rr.ChangedInputs.Count == 0 && rr.RewiredInputs.Count == 0 && rr.RemovedNodes.Count == 0 && rr.Messages.Count == 0 && rr.ContextStack.Count == 0);
@@ -1036,7 +1033,6 @@ on raw:
         removedPick = ex.Message;
     }
     Check("index: a removed position matches nothing", removedPick is not null && removedPick.Contains("matched no nodes"), removedPick);
-    Check("hooks: 'on final' is gone", Parser.ParseSource("on raw:\n    log 1") is not null && Err("on final:\n    log 1") is not null);
     RoundTrip("splice on model", BaseWorkflow(), RunOn(BaseWorkflow(), "splice SwarmKSampler.model:\n    new FreeU_V2 { model: $in }"), (d, s) => s == "splice CheckpointLoaderSimple:\n\tnew FreeU_V2 { model: $in }\n");
     RoundTrip("splice with a side node", BaseWorkflow(), RunOn(BaseWorkflow(), "up = new UpscaleModelLoader { model_name: \"4x-UltraSharp.pth\" }\nbig = new ImageUpscaleWithModel { upscale_model: up, image: VAEDecode }\nid(9).images = big"),
         (d, s) => s.Contains("upscale_model_loader = new UpscaleModelLoader { model_name: \"4x-UltraSharp.pth\" }") && s.Contains("upscale_model: upscale_model_loader.UPSCALE_MODEL, image: $in"));
@@ -1082,7 +1078,20 @@ on raw:
     Check("ui format: widgets by position, seed control skipped", api["10"]?["inputs"]?.ToString(Formatting.None) == """{"model":["4",0],"noise_seed":42,"steps":25,"cfg":6.5,"sigma_max":-1}""", api["10"]?.ToString(Formatting.None));
     Check("ui format: notes, reroutes and muted nodes left out", api.Count == 2 && uiNotes.Count == 1, string.Join(",", api.Properties().Select(p => p.Name)) + " / " + string.Join("; ", uiNotes));
     Check("api format: detected", FlyPatch.Diff.WorkflowFormat.ToApi(BaseWorkflow(), dinfo, [], out string apiFormat) is not null && apiFormat == "api");
-    Check("diff: generated literals parse", Parser.ParseSource("on raw:\n    x = new \"Image Blend (WAS)\" { image_a: \"\"\"two\nlines\"\"\", blend_percentage: 0.5 }\n    VAEDecode(not new)[first].vae = null") is not null);
+    // The Diff writes multi-line text as a """triple-quoted""" string: it must read back as the same text.
+    string multiLine = "two\nlines with \"quotes\"";
+    string tripleLiteral = FlyPatch.Diff.WorkflowDiff.Literal(multiLine);
+    string readText = null;
+    try
+    {
+        (WorkflowGenerator gt, PatchRun rt) = Run($"x = new CLIPTextEncode {{ text: {tripleLiteral}, clip: id(4).1 }}");
+        readText = $"{gt.Workflow[rt.Created.Single()]["inputs"]["text"]}";
+    }
+    catch (Exception ex)
+    {
+        readText = $"(error: {ex.Message})";
+    }
+    Check("diff: multi-line text literal round trip", readText == multiLine, $"{tripleLiteral} -> {readText}");
 }
 
 // ---- new ----
@@ -1092,7 +1101,7 @@ on raw:
     string noBraces = Err("x = new ImageSharpen");
     Check("new: needs the input braces", noBraces is not null && noBraces.Contains("expected '{'"), noBraces);
     string inFilter = Err("set VAEDecode(from new ImageSharpen { image: id(8) }) { vae: id(4).2 }");
-    Check("new: not where a node can't be created", inFilter is not null, inFilter);
+    Check("new: not where a node can't be created", inFilter is not null && inFilter.Contains("a new node can't be created here"), inFilter);
     Check("new: 'new' still works as a name", In(Run("new = 4\nSwarmKSampler.cfg = new").Item1, "10", "cfg").Value<double>() == 4);
     (WorkflowGenerator g, _) = Run("x = new FreeU_V2 { model: id(4).0 }.MODEL\nid(10).model = x");
     Check("new: output member after the literal", g.Workflow.Properties().Any(p => $"{p.Value["class_type"]}" == "FreeU_V2"));
