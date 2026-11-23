@@ -28,9 +28,14 @@ public static class FlyPatchPromptTags
         public Dictionary<string, string> Settings;
     }
 
-    /// <summary>Registers the prompt tag.</summary>
+    /// <summary>Registers the prompt tag, unless something else (eg another extension) already registered a 'flypatch' tag: then that one stays, with a warning.</summary>
     public static void Register()
     {
+        if (T2IPromptHandling.PromptTagProcessors.ContainsKey("flypatch") || T2IPromptHandling.PromptTagLengthEstimators.ContainsKey("flypatch"))
+        {
+            Logs.Warning("FlyPatch: another extension already handles the '<flypatch:...>' prompt tag, so FlyPatch leaves it alone. FlyPatch's prompt tags won't work; the FlyPatch group still does.");
+            return;
+        }
         T2IPromptHandling.PromptTagProcessors["flypatch"] = ProcessTag;
         T2IPromptHandling.PromptTagLengthEstimators["flypatch"] = (data, context) => "";
     }

@@ -277,7 +277,7 @@ class FlyPatchMenu extends FlyPatchPopup {
         }
         for (let i = 0; i < menu.items.length; i++) {
             let item = menu.items[i];
-            let kindClass = item.kind ? ` fp-kind-${item.kind}` : '';
+            let kindClass = item.kind ? ` flypatch-kind-${item.kind}` : '';
             html += `<div class="flypatch-menu-item${kindClass}" data-index="${i}"><div class="flypatch-menu-label">${escapeHtmlNoBr(item.label)}</div><pre class="flypatch-menu-code">${flyPatchSyntax.toHtml(item.code)}</pre></div>`;
         }
         this.elem.innerHTML = html;

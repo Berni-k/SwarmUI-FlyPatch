@@ -4,9 +4,9 @@
    snippet categories) stay recognizable without being neon. On light themes --text-soft is dark, so the mix also darkens
    neon colors enough to stay readable on a light background. */
 .flypatch-modal {
-    --fp-green: color-mix(in oklab, var(--green, #98c379) 60%, var(--text-soft, #888));
-    --fp-yellow: color-mix(in oklab, var(--yellow, #e5c07b) 60%, var(--text-soft, #888));
-    --fp-red: color-mix(in oklab, var(--red, #e06c75) 60%, var(--text-soft, #888));
+    --flypatch-green: color-mix(in oklab, var(--green, #98c379) 60%, var(--text-soft, #888));
+    --flypatch-yellow: color-mix(in oklab, var(--yellow, #e5c07b) 60%, var(--text-soft, #888));
+    --flypatch-red: color-mix(in oklab, var(--red, #e06c75) 60%, var(--text-soft, #888));
 }
 
 /* ---------- Syntax highlight overlay ---------- */
@@ -48,20 +48,20 @@
     background: rgba(120, 160, 255, 0.35);
     background: color-mix(in srgb, var(--emphasis) 35%, transparent);
 }
-.fp-comment { color: var(--text-soft); font-style: italic; }
-.fp-string { color: #98c379; }
-.fp-number { color: #d19a66; }
-.fp-keyword { color: #c678dd; font-weight: 600; }
-.fp-constant { color: #d19a66; font-weight: 600; }
-.fp-hook { color: #c678dd; text-decoration: underline; text-decoration-color: color-mix(in srgb, #c678dd 50%, transparent); }
-.fp-class { color: #e5c07b; }
-.fp-field { color: #61afef; }
-.fp-function { color: #56b6c2; }
-.fp-builtin { color: #56b6c2; font-weight: 600; }
-.fp-slot { color: #e06c75; font-weight: 600; }
-.fp-member { color: #61afef; }
-.fp-op { color: #c678dd; }
-.fp-punct { color: var(--text-soft); }
+.flypatch-comment { color: var(--text-soft); font-style: italic; }
+.flypatch-string { color: #98c379; }
+.flypatch-number { color: #d19a66; }
+.flypatch-keyword { color: #c678dd; font-weight: 600; }
+.flypatch-constant { color: #d19a66; font-weight: 600; }
+.flypatch-hook { color: #c678dd; text-decoration: underline; text-decoration-color: color-mix(in srgb, #c678dd 50%, transparent); }
+.flypatch-class { color: #e5c07b; }
+.flypatch-field { color: #61afef; }
+.flypatch-function { color: #56b6c2; }
+.flypatch-builtin { color: #56b6c2; font-weight: 600; }
+.flypatch-slot { color: #e06c75; font-weight: 600; }
+.flypatch-member { color: #61afef; }
+.flypatch-op { color: #c678dd; }
+.flypatch-punct { color: var(--text-soft); }
 
 /* ---------- The FlyPatch group ---------- */
 /* Swarm's own boxes for the FlyPatch Script / FlyPatch Script Name parameters: they keep the values, the dropdown replaces them on screen.
@@ -223,7 +223,7 @@
     font-size: 0.85rem;
 }
 .flypatch-file-status.flypatch-dirty {
-    color: var(--fp-yellow);
+    color: var(--flypatch-yellow);
 }
 .flypatch-spacer {
     flex: 1;
@@ -268,9 +268,9 @@
     padding: 8px 8px 8px 0;
 }
 .flypatch-gutter-error {
-    color: var(--fp-red);
+    color: var(--flypatch-red);
     font-weight: 700;
-    background: color-mix(in srgb, var(--fp-red) 20%, transparent);
+    background: color-mix(in srgb, var(--flypatch-red) 20%, transparent);
 }
 .flypatch-editor-host {
     flex: 1;
@@ -314,14 +314,14 @@
     cursor: pointer;
 }
 .flypatch-msg-error {
-    color: var(--fp-red);
-    background: color-mix(in srgb, var(--fp-red) 10%, transparent);
+    color: var(--flypatch-red);
+    background: color-mix(in srgb, var(--flypatch-red) 10%, transparent);
 }
 .flypatch-msg-warning {
-    color: var(--fp-yellow);
+    color: var(--flypatch-yellow);
 }
 .flypatch-msg-ok {
-    color: var(--fp-green);
+    color: var(--flypatch-green);
 }
 .flypatch-msg-line {
     color: var(--text-soft);
@@ -431,11 +431,11 @@
     fill: none;
     stroke-width: 1.6;
 }
-.fp-arc-ghost {
+.flypatch-arc-ghost {
     stroke-width: 1.3;
     opacity: 0.3;
 }
-.fp-arc-hot {
+.flypatch-arc-hot {
     stroke-width: 1.8;
 }
 .flypatch-wf-type-dot {
@@ -446,10 +446,10 @@
     margin-right: 0.35rem;
     vertical-align: middle;
 }
-.fp-ghosts {
+.flypatch-ghosts {
     transition: opacity 0.15s;
 }
-.fp-ghosts.fp-ghosts-dim {
+.flypatch-ghosts.flypatch-ghosts-dim {
     opacity: 0.4;
 }
 .flypatch-wf-empty {
@@ -526,49 +526,49 @@
     border-radius: 3px;
     font-weight: 600;
 }
-.fp-badge-created {
-    background: color-mix(in srgb, var(--fp-green) 30%, transparent);
-    color: var(--fp-green);
+.flypatch-badge-created {
+    background: color-mix(in srgb, var(--flypatch-green) 30%, transparent);
+    color: var(--flypatch-green);
 }
-.fp-badge-changed {
-    background: color-mix(in srgb, var(--fp-yellow) 30%, transparent);
-    color: var(--fp-yellow);
+.flypatch-badge-changed {
+    background: color-mix(in srgb, var(--flypatch-yellow) 30%, transparent);
+    color: var(--flypatch-yellow);
 }
-.fp-badge-rewired {
+.flypatch-badge-rewired {
     background: color-mix(in srgb, var(--text-soft) 22%, transparent);
     color: var(--text-soft);
 }
-.fp-badge-removed {
-    background: color-mix(in srgb, var(--fp-red) 30%, transparent);
-    color: var(--fp-red);
+.flypatch-badge-removed {
+    background: color-mix(in srgb, var(--flypatch-red) 30%, transparent);
+    color: var(--flypatch-red);
 }
-.fp-state-created {
-    border-left-color: var(--fp-green);
+.flypatch-state-created {
+    border-left-color: var(--flypatch-green);
 }
-.fp-state-changed {
-    border-left-color: var(--fp-yellow);
+.flypatch-state-changed {
+    border-left-color: var(--flypatch-yellow);
 }
-.fp-state-rewired {
+.flypatch-state-rewired {
     border-left-color: var(--text-soft);
 }
-.fp-state-removed {
-    border-left-color: var(--fp-red);
+.flypatch-state-removed {
+    border-left-color: var(--flypatch-red);
     opacity: 0.65;
 }
-.fp-state-removed .flypatch-wf-class {
+.flypatch-state-removed .flypatch-wf-class {
     text-decoration: line-through;
 }
-.flypatch-wf-node.fp-line-affected {
+.flypatch-wf-node.flypatch-line-affected {
     background: color-mix(in srgb, var(--emphasis) 26%, var(--background-soft));
     outline: 2px solid color-mix(in srgb, var(--emphasis) 85%, transparent);
     outline-offset: -1px;
 }
-.flypatch-wf-node.fp-line-ref {
+.flypatch-wf-node.flypatch-line-ref {
     background: color-mix(in srgb, var(--emphasis) 10%, var(--background-soft));
     outline: 1px dashed color-mix(in srgb, var(--emphasis) 70%, transparent);
     outline-offset: -1px;
 }
-.flypatch-wf-node.fp-hover {
+.flypatch-wf-node.flypatch-hover {
     background: color-mix(in srgb, var(--text) 14%, var(--background-soft));
     outline: 2px solid color-mix(in srgb, var(--text) 80%, transparent);
     outline-offset: -1px;
@@ -581,7 +581,7 @@
 .flypatch-line-info:empty {
     display: none;
 }
-.flypatch-wf-node.fp-flash {
+.flypatch-wf-node.flypatch-flashing {
     animation: flypatch-flash 1.2s ease-out;
 }
 @keyframes flypatch-flash {
@@ -606,10 +606,10 @@
     letter-spacing: 0.12em;
     margin-top: 6px;
 }
-.flypatch-wf-subtitle.fp-subtitle-in {
+.flypatch-wf-subtitle.flypatch-subtitle-in {
     color: #61afef;
 }
-.flypatch-wf-subtitle.fp-subtitle-out {
+.flypatch-wf-subtitle.flypatch-subtitle-out {
     color: #d19a66;
 }
 .flypatch-wf-row {
@@ -618,15 +618,15 @@
     padding: 1px 4px;
     border-radius: 3px;
 }
-.flypatch-wf-row.fp-input-changed {
-    background: color-mix(in srgb, var(--fp-yellow) 18%, transparent);
+.flypatch-wf-row.flypatch-input-changed {
+    background: color-mix(in srgb, var(--flypatch-yellow) 18%, transparent);
 }
-.flypatch-wf-row.fp-input-rewired {
+.flypatch-wf-row.flypatch-input-rewired {
     background: color-mix(in srgb, var(--text-soft) 16%, transparent);
 }
 /* A widget the workflow leaves out, shown with its default. */
-.flypatch-wf-row.fp-input-unset .flypatch-wf-name,
-.flypatch-wf-row.fp-input-unset .flypatch-wf-val {
+.flypatch-wf-row.flypatch-input-unset .flypatch-wf-name,
+.flypatch-wf-row.flypatch-input-unset .flypatch-wf-val {
     opacity: 0.6;
 }
 .flypatch-wf-name {
@@ -687,7 +687,7 @@
 .flypatch-wf-row:hover > .flypatch-wf-copy,
 .flypatch-wf-wrench:focus-visible,
 .flypatch-wf-copy:focus-visible,
-.flypatch-wf-copy.fp-copied {
+.flypatch-wf-copy.flypatch-copied {
     opacity: 1;
 }
 .flypatch-wf-wrench:hover,
@@ -696,8 +696,8 @@
     border-color: var(--light-border);
     background: var(--background);
 }
-.flypatch-wf-copy.fp-copied {
-    color: var(--fp-green);
+.flypatch-wf-copy.flypatch-copied {
+    color: var(--flypatch-green);
 }
 .flypatch-wf-row {
     align-items: center;
@@ -759,19 +759,19 @@
     width: 2px;
     border-radius: 1px;
     /* Helpers without a category (naming, logging) get the theme's text color (white on dark themes). */
-    background: var(--fp-kind-color, var(--text));
+    background: var(--flypatch-kind-color, var(--text));
 }
-.flypatch-menu-item.fp-kind-hook {
-    --fp-kind-color: #c678dd;
+.flypatch-menu-item.flypatch-kind-hook {
+    --flypatch-kind-color: #c678dd;
 }
-.flypatch-menu-item.fp-kind-add {
-    --fp-kind-color: var(--fp-green);
+.flypatch-menu-item.flypatch-kind-add {
+    --flypatch-kind-color: var(--flypatch-green);
 }
-.flypatch-menu-item.fp-kind-change {
-    --fp-kind-color: var(--fp-yellow);
+.flypatch-menu-item.flypatch-kind-change {
+    --flypatch-kind-color: var(--flypatch-yellow);
 }
-.flypatch-menu-item.fp-kind-remove {
-    --fp-kind-color: var(--fp-red);
+.flypatch-menu-item.flypatch-kind-remove {
+    --flypatch-kind-color: var(--flypatch-red);
 }
 .flypatch-menu-item:hover {
     background: var(--box-selected-background, color-mix(in srgb, var(--emphasis) 25%, transparent));
@@ -925,10 +925,10 @@
     border: 2px dashed var(--light-border);
 }
 /* Back from ComfyUI: this is the step to do next. */
-.flypatch-diff-drop.fp-step-next {
+.flypatch-diff-drop.flypatch-step-next {
     border-color: color-mix(in srgb, var(--emphasis) 70%, transparent);
 }
-.flypatch-diff-drop.fp-drag {
+.flypatch-diff-drop.flypatch-drag {
     border-color: var(--emphasis);
     background: color-mix(in srgb, var(--emphasis) 10%, transparent);
 }
@@ -943,29 +943,29 @@
     color: var(--text-soft);
     padding: 0.25rem 0;
 }
-.flypatch-diff-status.fp-error,
-.flypatch-diff-verify.fp-error {
-    color: var(--fp-red);
+.flypatch-diff-status.flypatch-error,
+.flypatch-diff-verify.flypatch-error {
+    color: var(--flypatch-red);
 }
 .flypatch-diff-summary {
     display: flex;
     flex-direction: column;
     gap: 0.15rem;
 }
-.fp-diff-new {
-    color: var(--fp-green);
+.flypatch-diff-new {
+    color: var(--flypatch-green);
 }
-.fp-diff-removed {
-    color: var(--fp-red);
+.flypatch-diff-removed {
+    color: var(--flypatch-red);
 }
 .flypatch-diff-verify {
     margin-top: 0.4rem;
 }
-.flypatch-diff-verify.fp-ok {
-    color: var(--fp-green);
+.flypatch-diff-verify.flypatch-ok {
+    color: var(--flypatch-green);
 }
-.flypatch-diff-verify.fp-warn {
-    color: var(--fp-yellow);
+.flypatch-diff-verify.flypatch-warn {
+    color: var(--flypatch-yellow);
 }
 .flypatch-diff-notes {
     margin-top: 0.4rem;
@@ -1010,7 +1010,7 @@
     overflow-x: auto;
     color: var(--text);
 }
-.flypatch-diff-code.fp-empty {
+.flypatch-diff-code.flypatch-empty {
     color: var(--text-soft);
     font-style: italic;
 }

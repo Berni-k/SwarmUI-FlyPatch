@@ -17,14 +17,14 @@ class FlyPatchDiffDialog {
                 </div>
                 <div class="flypatch-diff-intro">Turns changes you make to a workflow in ComfyUI into a patch: it compares your workflow with the one Swarm builds for the current Generate settings.</div>
                 <ol class="flypatch-diff-steps">
-                    <li class="flypatch-diff-step fp-step-send">
+                    <li class="flypatch-diff-step flypatch-step-send">
                         <div><b>Send Swarm's workflow to ComfyUI.</b> It's the one the current Generate settings build, without your patch.</div>
                         <button class="basic-button flypatch-diff-send-button" title="Load Swarm's workflow (without the patch) into the Comfy Workflow tab and switch there">Send to ComfyUI</button>
                     </li>
                     <li class="flypatch-diff-step">
                         <div><b>Change it in the Comfy Workflow tab.</b> Leave the Generate settings as they are, so both workflows start from the same settings.</div>
                     </li>
-                    <li class="flypatch-diff-step fp-step-import flypatch-diff-drop">
+                    <li class="flypatch-diff-step flypatch-step-import flypatch-diff-drop">
                         <div><b>Come back and import it</b> (the editor reopens here). Or drop a saved workflow <code>.json</code> here.</div>
                         <button class="basic-button flypatch-diff-comfy-button" title="Use the workflow open in the Comfy Workflow tab">From Comfy tab</button>
                         <button class="basic-button flypatch-diff-file-button">Choose file...</button>
@@ -70,17 +70,17 @@ class FlyPatchDiffDialog {
         for (let eventName of ['dragenter', 'dragover']) {
             this.overlay.addEventListener(eventName, e => {
                 e.preventDefault();
-                this.drop.classList.add('fp-drag');
+                this.drop.classList.add('flypatch-drag');
             });
         }
         this.overlay.addEventListener('dragleave', e => {
             if (!this.overlay.contains(e.relatedTarget)) {
-                this.drop.classList.remove('fp-drag');
+                this.drop.classList.remove('flypatch-drag');
             }
         });
         this.overlay.addEventListener('drop', e => {
             e.preventDefault();
-            this.drop.classList.remove('fp-drag');
+            this.drop.classList.remove('flypatch-drag');
             if (e.dataTransfer.files.length > 0) {
                 this.readFile(e.dataTransfer.files[0]);
             }
@@ -113,7 +113,7 @@ class FlyPatchDiffDialog {
         // Back from step 2: point at step 3.
         let returning = !!this.awaitingReturn;
         this.awaitingReturn = false;
-        this.overlay.querySelector('.fp-step-import').classList.toggle('fp-step-next', returning);
+        this.overlay.querySelector('.flypatch-step-import').classList.toggle('flypatch-step-next', returning);
         this.overlay.querySelector(returning ? '.flypatch-diff-comfy-button' : '.flypatch-diff-send-button').focus();
     }
 
@@ -134,7 +134,7 @@ class FlyPatchDiffDialog {
     showStatus(text, isError = false) {
         this.result = null;
         this.setButtons(false);
-        this.resultElem.innerHTML = `<div class="flypatch-diff-status${isError ? ' fp-error' : ''}">${escapeHtml(text)}</div>`;
+        this.resultElem.innerHTML = `<div class="flypatch-diff-status${isError ? ' flypatch-error' : ''}">${escapeHtml(text)}</div>`;
     }
 
     /** Reads a dropped or chosen file and compares it. */
@@ -185,7 +185,7 @@ class FlyPatchDiffDialog {
             return;
         }
         let seq = ++this.seq;
-        this.overlay.querySelector('.fp-step-import').classList.remove('fp-step-next');
+        this.overlay.querySelector('.flypatch-step-import').classList.remove('flypatch-step-next');
         this.showStatus(`Comparing ${sourceName} with Swarm's workflow...`);
         let request = { input: input, workflow: workflowText, names: this.editor.autocomplete.scriptVariables() };
         genericRequest('FlyPatchDiffWorkflow', request, data => {
@@ -232,23 +232,23 @@ class FlyPatchDiffDialog {
         let how = data.matched_by_structure > 0 ? ` (${data.matched_by_id} by ID, ${data.matched_by_structure} by their links)` : '';
         html += `<div><b>${matched}</b> of ${data.original_count} Swarm nodes matched${how}, from ${escapeHtml(data.source)}${data.format == 'ui' ? ' (saved workflow, converted)' : ''}.</div>`;
         if (data.new_nodes.length > 0) {
-            html += `<div class="fp-diff-new">New: ${escapeHtml(this.countNames(data.new_nodes).join(', '))}</div>`;
+            html += `<div class="flypatch-diff-new">New: ${escapeHtml(this.countNames(data.new_nodes).join(', '))}</div>`;
         }
         if (data.removed_nodes.length > 0) {
-            html += `<div class="fp-diff-removed">Removed: ${escapeHtml(this.countNames(data.removed_nodes).join(', '))}</div>`;
+            html += `<div class="flypatch-diff-removed">Removed: ${escapeHtml(this.countNames(data.removed_nodes).join(', '))}</div>`;
         }
         html += '</div>';
         if (data.verify_error) {
-            html += `<div class="flypatch-diff-verify fp-error">The generated patch fails: ${escapeHtml(data.verify_error)}</div>`;
+            html += `<div class="flypatch-diff-verify flypatch-error">The generated patch fails: ${escapeHtml(data.verify_error)}</div>`;
         }
         else if (data.remaining && data.remaining.length == 0) {
             // All good: keep it short (only problems need explaining). Nothing to say when there's nothing to patch.
             if (data.statements.length > 0) {
-                html += `<div class="flypatch-diff-verify fp-ok">✓ Patch verified.</div>`;
+                html += `<div class="flypatch-diff-verify flypatch-ok">✓ Patch verified.</div>`;
             }
         }
         else if (data.remaining) {
-            html += `<div class="flypatch-diff-verify fp-warn">Checked: ${data.remaining.length}${data.remaining.length >= 20 ? '+' : ''} difference${data.remaining.length == 1 ? '' : 's'} the patch doesn't cover:</div>${this.listHtml(data.remaining)}`;
+            html += `<div class="flypatch-diff-verify flypatch-warn">Checked: ${data.remaining.length}${data.remaining.length >= 20 ? '+' : ''} difference${data.remaining.length == 1 ? '' : 's'} the patch doesn't cover:</div>${this.listHtml(data.remaining)}`;
         }
         if (data.notes.length > 0) {
             html += `<div class="flypatch-diff-notes">Notes:</div>${this.listHtml(data.notes)}`;
@@ -283,11 +283,11 @@ class FlyPatchDiffDialog {
         let code = this.resultElem.querySelector('.flypatch-diff-code');
         let text = this.script();
         if (text.length == 0) {
-            code.classList.add('fp-empty');
+            code.classList.add('flypatch-empty');
             code.textContent = 'No differences to patch.';
         }
         else {
-            code.classList.remove('fp-empty');
+            code.classList.remove('flypatch-empty');
             code.innerHTML = flyPatchSyntax.toHtml(text);
         }
         this.setButtons(text.length > 0);

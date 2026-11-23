@@ -970,12 +970,14 @@ class FlyPatchHelper {
         this.shownPromptScripts = null;
         /** True while a read of the parameters is scheduled (see scheduleRead). */
         this.readPending = false;
+        /** True once the preset dialog's open event is hooked (see hookPresetDialog). */
+        this.presetDialogHooked = false;
         postParamBuildSteps.push(() => this.attach());
         // Resetting parameters (also done when reusing an image's parameters) sets values in toggled groups without change events, which
         // would leave the group showing a script the parameter no longer has. Swarm runs these callbacks after every reset and reuse.
         hideParamCallbacks.push(() => this.syncFromParams());
         this.patchMetadataDisplay();
-        this.patchPresetDialog();
+        this.hookPresetDialog();
         promptTabComplete.registerPrefix('flypatch', 'Run a saved FlyPatch script on this generation', prefix => {
             return promptTabComplete.getOrderedMatches(this.savedNames || [], prefix.toLowerCase());
         });
@@ -986,6 +988,8 @@ class FlyPatchHelper {
 
     /** Hides Swarm's own fields for the two parameters (they keep the values) and shows the dropdown instead. */
     attach() {
+        // In case the preset dialog wasn't on the page yet when FlyPatch loaded.
+        this.hookPresetDialog();
         let scriptInput = document.getElementById('input_flypatchscript');
         if (!scriptInput || scriptInput.dataset.flypatchAttached) {
             return;
@@ -1094,17 +1098,22 @@ class FlyPatchHelper {
     }
 
     /**
-     * Wraps Swarm's preset dialog setup, which starts every text parameter as '{value} <current text>' (adding to the current text when the
+     * Fixes Swarm's new-preset dialog, which starts every text parameter as '{value} <current text>' (adding to the current text when the
      * preset applies). For the script, its name and the prompt scripts that would join two scripts, so a preset replaces those instead.
      * FlyPatch Settings keeps '{value}': a preset with eg '{value} upscale=2' changes only that setting.
+     * Done when the dialog opens (Bootstrap's 'show.bs.modal'), after Swarm filled it in, rather than by replacing Swarm's clearPresetView, so
+     * other extensions can do the same. Editing a preset (preset_to_edit set) keeps the preset's own values.
      */
-    patchPresetDialog() {
-        if (typeof clearPresetView != 'function') {
+    hookPresetDialog() {
+        let modal = document.getElementById('add_preset_modal');
+        if (!modal || this.presetDialogHooked) {
             return;
         }
-        let original = clearPresetView;
-        clearPresetView = () => {
-            original();
+        this.presetDialogHooked = true;
+        modal.addEventListener('show.bs.modal', () => {
+            if (typeof preset_to_edit != 'undefined' && preset_to_edit) {
+                return;
+            }
             for (let id of ['flypatchscript', 'flypatchscriptname', 'flypatchpromptscripts']) {
                 let elem = document.getElementById(`input_${id}`);
                 let presetElem = document.getElementById(`preset_input_${id}`);
@@ -1117,32 +1126,39 @@ class FlyPatchHelper {
                 toggle.checked = false;
                 doToggleEnable(presetElem.id);
             }
-        };
+        });
     }
 
     /**
      * Wraps Swarm's metadata formatting so an image's info shows the FlyPatch scripts collapsed (a one-line summary that opens to the
      * highlighted code) rather than as their whole text, which can push the image out of view. The metadata itself is unchanged.
+     * Swarm has no hook for how a value shows, so this wraps its function. The wrapper passes every argument on, changes only FlyPatch's own
+     * entries, and leaves the result as Swarm made it if anything here fails, so other extensions wrapping the same function keep working.
      */
     patchMetadataDisplay() {
         if (typeof getFormattedMetadataEntries != 'function') {
             return;
         }
         let original = getFormattedMetadataEntries;
-        getFormattedMetadataEntries = (metadata) => {
-            let result = original(metadata);
-            if (result && result.entries) {
-                for (let entry of result.entries) {
-                    if (entry.id == 'flypatchscript') {
-                        entry.valueHtml = this.collapsedScriptsHtml(entry, [{ name: null, text: `${entry.compareValue}` }]);
-                    }
-                    else if (entry.id == 'flypatchpromptscripts') {
-                        let scripts = this.parseScriptMap(`${entry.compareValue}`);
-                        if (scripts) {
-                            entry.valueHtml = this.collapsedScriptsHtml(entry, scripts);
+        getFormattedMetadataEntries = (...args) => {
+            let result = original(...args);
+            try {
+                if (result && Array.isArray(result.entries)) {
+                    for (let entry of result.entries) {
+                        if (entry.id == 'flypatchscript') {
+                            entry.valueHtml = this.collapsedScriptsHtml(entry, [{ name: null, text: `${entry.compareValue}` }]);
+                        }
+                        else if (entry.id == 'flypatchpromptscripts') {
+                            let scripts = this.parseScriptMap(`${entry.compareValue}`);
+                            if (scripts) {
+                                entry.valueHtml = this.collapsedScriptsHtml(entry, scripts);
+                            }
                         }
                     }
                 }
+            }
+            catch (e) {
+                console.log(`FlyPatch couldn't format its metadata entries: ${e}`);
             }
             return result;
         };

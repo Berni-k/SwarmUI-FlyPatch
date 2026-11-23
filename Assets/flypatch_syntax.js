@@ -242,7 +242,7 @@ class FlyPatchSyntax {
                 html += escapeHtmlNoBr(token.text);
             }
             else {
-                html += `<span class="fp-${token.type}">${escapeHtmlNoBr(token.text)}</span>`;
+                html += `<span class="flypatch-${token.type}">${escapeHtmlNoBr(token.text)}</span>`;
             }
         }
         return html;

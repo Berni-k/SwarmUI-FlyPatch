@@ -59,7 +59,7 @@ class FlyPatchWorkflowView {
         this.hovered = null;
         this.list.addEventListener('mouseover', e => {
             let row = e.target.closest('.flypatch-wf-node');
-            let id = row && !row.classList.contains('fp-state-removed') ? row.dataset.id : null;
+            let id = row && !row.classList.contains('flypatch-state-removed') ? row.dataset.id : null;
             if (id != this.hovered) {
                 this.hovered = id;
                 this.drawLinks();
@@ -279,7 +279,7 @@ class FlyPatchWorkflowView {
             }
         }
         let badgeText = { created: 'new', changed: 'changed', rewired: 'rewired' }[state];
-        let badge = badgeText ? `<span class="flypatch-wf-badge fp-badge-${state}">${badgeText}</span>` : '';
+        let badge = badgeText ? `<span class="flypatch-wf-badge flypatch-badge-${state}">${badgeText}</span>` : '';
         let expanded = this.expanded.has(id);
         // The patch's names for this node, with the blocks they were given in (eg 'sharp =', 'for dec: tiled =', 'for dec'). Patched view only: node IDs can differ in the original workflow.
         let names = this.mode == 'patched' && this.data && this.data.node_names ? this.data.node_names[id] : null;
@@ -294,7 +294,7 @@ class FlyPatchWorkflowView {
             let more = names.length > 3 ? ` <span class="flypatch-wf-varname-sep">+${names.length - 3}</span>` : '';
             nameHtml = `<span class="flypatch-wf-varname" title="${escapeHtmlNoBr('Names in the patch script:\n' + names.join('\n'))}">${shown}${more}</span>`;
         }
-        let html = `<div class="flypatch-wf-node fp-state-${state}${expanded ? ' fp-expanded' : ''}" data-id="${escapeHtmlNoBr(id)}">`;
+        let html = `<div class="flypatch-wf-node flypatch-state-${state}${expanded ? ' flypatch-expanded' : ''}" data-id="${escapeHtmlNoBr(id)}">`;
         html += `<div class="flypatch-wf-head"><span class="flypatch-wf-caret">${expanded ? '▾' : '▸'}</span><span class="flypatch-wf-index"><span class="flypatch-wf-index-num">${index}</span>${this.copyHtml(this.nodeReference(id))}</span>${nameHtml}<span class="flypatch-wf-class">${escapeHtmlNoBr(node.class_type)}</span><span class="flypatch-wf-id">#${escapeHtmlNoBr(id)}</span>${badge}<span class="flypatch-wf-summary">${escapeHtmlNoBr(summary.join('  '))}</span>${this.wrenchHtml('node', '')}</div>`;
         if (expanded) {
             html += this.bodyHtml(graph, id, changedInputs, rewiredInputs);
@@ -312,7 +312,7 @@ class FlyPatchWorkflowView {
         let names = Object.keys(inputs);
         let unset = this.unsetWidgets(node.class_type, inputs).filter(u => !changedInputs.has(u.name) && !rewiredInputs.has(u.name));
         if (names.length > 0 || unset.length > 0) {
-            html += '<div class="flypatch-wf-subtitle fp-subtitle-in">Inputs</div>';
+            html += '<div class="flypatch-wf-subtitle flypatch-subtitle-in">Inputs</div>';
         }
         for (let name of names) {
             let value = inputs[name];
@@ -324,14 +324,14 @@ class FlyPatchWorkflowView {
             else {
                 valueHtml = `<span class="flypatch-wf-value">${escapeHtmlNoBr(this.formatValue(value, 0))}</span>`;
             }
-            let rowState = changedInputs.has(name) ? ' fp-input-changed' : (rewiredInputs.has(name) ? ' fp-input-rewired' : '');
+            let rowState = changedInputs.has(name) ? ' flypatch-input-changed' : (rewiredInputs.has(name) ? ' flypatch-input-rewired' : '');
             html += `<div class="flypatch-wf-row${rowState}" data-input="${escapeHtmlNoBr(name)}">${this.copyHtml(`${base}.${flyPatchSyntax.nameText(name)}`)}<span class="flypatch-wf-name">${escapeHtmlNoBr(name)}</span><span class="flypatch-wf-val">${valueHtml}</span>${this.wrenchHtml('input', `data-name="${escapeHtmlNoBr(name)}"`)}</div>`;
         }
         // Widgets the workflow leaves out, with their defaults (optional ones run with it; FlyPatch fills in required ones on nodes the script changes). The script can still set them.
         for (let u of unset) {
-            html += `<div class="flypatch-wf-row fp-input-unset" data-input="${escapeHtmlNoBr(u.name)}" title="Not set in the workflow: this is its default">${this.copyHtml(`${base}.${flyPatchSyntax.nameText(u.name)}`)}<span class="flypatch-wf-name">${escapeHtmlNoBr(u.name)}</span><span class="flypatch-wf-val"><span class="flypatch-wf-value">${escapeHtmlNoBr(this.formatValue(u.value, 0))}</span> <i>(default)</i></span>${this.wrenchHtml('input', `data-name="${escapeHtmlNoBr(u.name)}"`)}</div>`;
+            html += `<div class="flypatch-wf-row flypatch-input-unset" data-input="${escapeHtmlNoBr(u.name)}" title="Not set in the workflow: this is its default">${this.copyHtml(`${base}.${flyPatchSyntax.nameText(u.name)}`)}<span class="flypatch-wf-name">${escapeHtmlNoBr(u.name)}</span><span class="flypatch-wf-val"><span class="flypatch-wf-value">${escapeHtmlNoBr(this.formatValue(u.value, 0))}</span> <i>(default)</i></span>${this.wrenchHtml('input', `data-name="${escapeHtmlNoBr(u.name)}"`)}</div>`;
         }
-        for (let [set, rowClass, text] of [[changedInputs, 'fp-input-changed', 'removed'], [rewiredInputs, 'fp-input-rewired', 'disconnected']]) {
+        for (let [set, rowClass, text] of [[changedInputs, 'flypatch-input-changed', 'removed'], [rewiredInputs, 'flypatch-input-rewired', 'disconnected']]) {
             for (let name of set) {
                 if (!(name in inputs)) {
                     html += `<div class="flypatch-wf-row ${rowClass}"><span class="flypatch-wf-name">${escapeHtmlNoBr(name)}</span><span class="flypatch-wf-val"><i>(${text})</i></span></div>`;
@@ -346,7 +346,7 @@ class FlyPatchWorkflowView {
         let info = classes[node.class_type];
         let outputCount = info ? info.o.length : Math.max(-1, ...Object.keys(byIndex).map(k => parseInt(k))) + 1;
         if (outputCount > 0) {
-            html += '<div class="flypatch-wf-subtitle fp-subtitle-out">Outputs</div>';
+            html += '<div class="flypatch-wf-subtitle flypatch-subtitle-out">Outputs</div>';
         }
         for (let i = 0; i < outputCount; i++) {
             let users = byIndex[i] || [];
@@ -448,7 +448,7 @@ class FlyPatchWorkflowView {
     removedNodeHtml(id, node) {
         let inputs = node.inputs || {};
         let summary = Object.keys(inputs).slice(0, 4).map(n => `${n}=${this.formatValue(inputs[n], 20)}`);
-        return `<div class="flypatch-wf-node fp-state-removed" data-id="${escapeHtmlNoBr(id)}"><div class="flypatch-wf-head"><span class="flypatch-wf-caret"> </span><span class="flypatch-wf-index">–</span><span class="flypatch-wf-class">${escapeHtmlNoBr(node.class_type)}</span><span class="flypatch-wf-id">#${escapeHtmlNoBr(id)}</span><span class="flypatch-wf-badge fp-badge-removed">removed</span><span class="flypatch-wf-summary">${escapeHtmlNoBr(summary.join('  '))}</span></div></div>`;
+        return `<div class="flypatch-wf-node flypatch-state-removed" data-id="${escapeHtmlNoBr(id)}"><div class="flypatch-wf-head"><span class="flypatch-wf-caret"> </span><span class="flypatch-wf-index">–</span><span class="flypatch-wf-class">${escapeHtmlNoBr(node.class_type)}</span><span class="flypatch-wf-id">#${escapeHtmlNoBr(id)}</span><span class="flypatch-wf-badge flypatch-badge-removed">removed</span><span class="flypatch-wf-summary">${escapeHtmlNoBr(summary.join('  '))}</span></div></div>`;
     }
 
     /**
@@ -462,23 +462,23 @@ class FlyPatchWorkflowView {
 
     /** Applies the current line highlight classes to the rendered rows (removed-node rows included). */
     applyLineHighlight() {
-        for (let row of this.list.querySelectorAll('.fp-line-affected, .fp-line-ref, .fp-hover')) {
-            row.classList.remove('fp-line-affected', 'fp-line-ref', 'fp-hover');
+        for (let row of this.list.querySelectorAll('.flypatch-line-affected, .flypatch-line-ref, .flypatch-hover')) {
+            row.classList.remove('flypatch-line-affected', 'flypatch-line-ref', 'flypatch-hover');
         }
         let highlight = this.lineHighlight;
         let hover = this.hoverIds;
         for (let row of this.list.querySelectorAll('.flypatch-wf-node')) {
-            if (hover && hover.has(row.dataset.id) && !row.classList.contains('fp-state-removed')) {
-                row.classList.add('fp-hover');
+            if (hover && hover.has(row.dataset.id) && !row.classList.contains('flypatch-state-removed')) {
+                row.classList.add('flypatch-hover');
             }
             if (!highlight) {
                 continue;
             }
             if (highlight.affected.has(row.dataset.id)) {
-                row.classList.add('fp-line-affected');
+                row.classList.add('flypatch-line-affected');
             }
             else if (highlight.referenced.has(row.dataset.id)) {
-                row.classList.add('fp-line-ref');
+                row.classList.add('flypatch-line-ref');
             }
         }
     }
@@ -494,7 +494,7 @@ class FlyPatchWorkflowView {
 
     /** Scrolls to the first row highlighted for the cursor's line, if any. */
     scrollToLineHighlight() {
-        let row = this.list.querySelector('.fp-line-affected') || this.list.querySelector('.fp-line-ref');
+        let row = this.list.querySelector('.flypatch-line-affected') || this.list.querySelector('.flypatch-line-ref');
         if (row) {
             row.scrollIntoView({ block: 'center', behavior: 'smooth' });
         }
@@ -513,7 +513,7 @@ class FlyPatchWorkflowView {
 
     /** Gets the row element for a node ID (excluding removed rows). */
     rowFor(id) {
-        for (let row of this.list.querySelectorAll('.flypatch-wf-node:not(.fp-state-removed)')) {
+        for (let row of this.list.querySelectorAll('.flypatch-wf-node:not(.flypatch-state-removed)')) {
             if (row.dataset.id == id) {
                 return row;
             }
@@ -533,7 +533,7 @@ class FlyPatchWorkflowView {
             return null;
         }
         let listRect = this.list.getBoundingClientRect();
-        let sub = selector && row.classList.contains('fp-expanded') ? row.querySelector(`.flypatch-wf-body ${selector}`) : null;
+        let sub = selector && row.classList.contains('flypatch-expanded') ? row.querySelector(`.flypatch-wf-body ${selector}`) : null;
         if (sub) {
             let name = sub.querySelector('.flypatch-wf-name') || sub;
             let rect = name.getBoundingClientRect();
@@ -651,7 +651,7 @@ class FlyPatchWorkflowView {
                 }
                 drawn.add(d);
                 let color = this.typeColor(this.linkType(id, c.index, c.dst, c.input));
-                paths += `<path class="flypatch-wf-arc fp-arc-ghost" d="${d}" style="stroke: ${color}" marker-end="url(#${this.markerFor(color, colors)})"/>`;
+                paths += `<path class="flypatch-wf-arc flypatch-arc-ghost" d="${d}" style="stroke: ${color}" marker-end="url(#${this.markerFor(color, colors)})"/>`;
             }
         }
         this.ghostCache = { paths: paths, colors: colors };
@@ -672,7 +672,7 @@ class FlyPatchWorkflowView {
         }
         let ghost = this.ghostPaths();
         let colors = new Set(ghost.colors);
-        let ghosts = `<g class="fp-ghosts${this.hovered ? ' fp-ghosts-dim' : ''}">${ghost.paths}</g>`;
+        let ghosts = `<g class="flypatch-ghosts${this.hovered ? ' flypatch-ghosts-dim' : ''}">${ghost.paths}</g>`;
         let hoveredRow = this.hovered ? this.rowFor(this.hovered) : null;
         let paths = '';
         if (hoveredRow) {
@@ -689,7 +689,7 @@ class FlyPatchWorkflowView {
                 drawn.add(d);
                 // Solid line and arrowhead in the link's data type color (the same color as its ghost line, just full strength).
                 let typeColor = this.typeColor(this.linkType(fromId, outIndex, toId, inputName));
-                paths += `<path class="flypatch-wf-arc fp-arc-hot" d="${d}" style="stroke: ${typeColor}" marker-end="url(#${this.markerFor(typeColor, colors)})"/>`;
+                paths += `<path class="flypatch-wf-arc flypatch-arc-hot" d="${d}" style="stroke: ${typeColor}" marker-end="url(#${this.markerFor(typeColor, colors)})"/>`;
             };
             for (let s of this.graph.sources[this.hovered] || []) {
                 addArc('in', s.src, s.index, this.hovered, s.input);
@@ -712,11 +712,11 @@ class FlyPatchWorkflowView {
             e.preventDefault();
             e.stopPropagation();
             this.copyToClipboard(copy.dataset.copy);
-            copy.classList.add('fp-copied');
+            copy.classList.add('flypatch-copied');
             let original = copy.innerHTML;
             copy.innerHTML = `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg>`;
             setTimeout(() => {
-                copy.classList.remove('fp-copied');
+                copy.classList.remove('flypatch-copied');
                 copy.innerHTML = original;
             }, 900);
             return;
@@ -742,7 +742,7 @@ class FlyPatchWorkflowView {
             return;
         }
         let row = head.closest('.flypatch-wf-node');
-        if (row.classList.contains('fp-state-removed')) {
+        if (row.classList.contains('flypatch-state-removed')) {
             return;
         }
         let id = row.dataset.id;
@@ -770,9 +770,9 @@ class FlyPatchWorkflowView {
             this.applyFilter();
         }
         row.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        row.classList.remove('fp-flash');
+        row.classList.remove('flypatch-flashing');
         void row.offsetWidth;
-        row.classList.add('fp-flash');
+        row.classList.add('flypatch-flashing');
     }
 
     /** Counts for the toolbar: {nodes, created, changed, rewired, removed}. A node with both value and connection changes counts as changed only. */
