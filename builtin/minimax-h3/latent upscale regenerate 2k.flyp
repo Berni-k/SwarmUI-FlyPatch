@@ -1,0 +1,76 @@
+# MiniMax H3 latent upscale and Open-H3 Regenerate 2K refine
+# Upscales the video latents with the MiniMax H3 latent upscaler, then refines them with the Open-H3 Regenerate 2K LoRA (audio is kept as it is).
+param upscale = 2.0 between 1 and 8		# Multiply the output resolution by this factor
+param loraStrength = 1.0 between 0 and 1.5	# Regenerate 2K LoRA strength
+param creativity = "Full (0.91 / 3 steps)" in ["Full (0.91 / 3 steps)", "Reduced (0.7 / 3 steps)", "Reduced fast (0.7 / 2 steps)"]	# Refine sigma schedule. Full adds the most detail but can change the scene; Reduced stays closer to the original
+param maxRefSize = true as "Max reference size"   # Use the 2048px short edge for references
+require node "MinimaxH3LatentUpscaler3D" from "https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler"
+
+# Refine sigmas
+if creativity ~ "fast":
+	refine_sigmas = "0.7, 0.392386, 0"
+elif creativity ~ "Reduced":
+	refine_sigmas = "0.7, 0.618801, 0.392386, 0"
+else:
+	refine_sigmas = "0.909375, 0.857143, 0.666667, 0"	# Official 3 step schedule
+
+# Regenerate 2K LoRA: rank 384 if installed, else rank 16, else any other Regenerate 2K LoRA (eg the official full-precision one)
+regen_lora = model([
+	"open_regenerate_2k_refiner_rank_384",
+	"open_regenerate_2k_refiner_rank_16",
+	"regenerate_2k",
+], folder: "loras", from: "https://huggingface.co/RunningHubAI/rh-minimax-h3-open-regenerate-2k-refiner-rank-384-bf16.safetensors-lora/resolve/main/minimax_h3_open_regenerate_2k_refiner_rank_384_bf16.safetensors")
+
+# Get existing nodes
+swarm_k_sampler_initial = SwarmKSampler[first]			# Initial regular generation sampler
+separate_latent_initial = LTXVSeparateAVLatent[first]	# Regular generation output latents
+
+# Tweak reference inputs
+on raw:
+	if exists(SwarmMiniMaxH3CollectReferences):
+		collect_ref = SwarmMiniMaxH3CollectReferences[first]
+		collect_ref.height = floor(collect_ref.height * upscale)
+		collect_ref.width = floor(collect_ref.width * upscale)
+		if maxRefSize:
+			collect_ref.ref_image_size = "max"
+
+# Latent upscale, audio locked
+solid_mask = new SolidMask { value: 0 }
+set_latent_noise_mask = new SetLatentNoiseMask {
+	samples: separate_latent_initial.audio_latent,
+	mask: solid_mask.MASK,
+}
+minimax_h3_latent_upscal = new MinimaxH3LatentUpscaler3D {
+	# The 3D upscaler (goes in models/latent_upscale_models): bf16, else its fp16 or fp32 version
+	model_name: model([
+		"minimax_h3_latent_upscaler_3d_conv_v1_bf16",
+		"minimax_h3_latent_upscaler_3d_conv_v1",
+	], from: "https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler/resolve/main/minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors"),
+	mode: "scale by multiplier",
+	"mode.scale": upscale,
+	precision: "bf16",
+	latent: separate_latent_initial.video_latent,
+}
+ltxv_concat_av_latent = new LTXVConcatAVLatent {
+	video_latent: minimax_h3_latent_upscal.0,
+	audio_latent: set_latent_noise_mask.LATENT,
+}
+
+# Refiner: Regenerate 2K LoRA, euler, cfg 1, manual sigmas
+refine_model = new LoraLoaderModelOnly {
+	model: swarm_k_sampler_initial.model,
+	lora_name: regen_lora,
+	strength_model: loraStrength,
+}
+refine_sampler = new SamplerCustomAdvanced {
+	noise: new RandomNoise { noise_seed: swarm_k_sampler_initial.noise_seed },
+	guider: new BasicGuider { model: refine_model, conditioning: swarm_k_sampler_initial.positive },
+	sampler: new KSamplerSelect { sampler_name: "euler" },
+	sigmas: new ManualSigmas { sigmas: refine_sigmas },
+	latent_image: ltxv_concat_av_latent.latent,
+}
+
+# Final VAE decode
+ltxv_separate_av_latent = new LTXVSeparateAVLatent { av_latent: refine_sampler.output }
+VAEDecodeTiled[last].samples = ltxv_separate_av_latent.video_latent # Splice back into the final VAE decode
+VAEDecodeAudio[last].samples = ltxv_separate_av_latent.audio_latent # Splice back into the final VAE decode

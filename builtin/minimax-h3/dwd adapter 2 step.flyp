@@ -1,0 +1,28 @@
+# MiniMax H3 in 2 steps with the pi-Flow DWD adapter, decoded by DWD Decode instead of the VAE
+# Uses Swarm's own sampler with the adapter's sigmas.
+require node "Load LakonLab Adapter", "DWD Decode" from "https://github.com/Lakonik/ComfyUI-piFlow"
+
+# The DWD adapter LoRA: the int8 version piFlow recommends, else any other version
+adapter = model([
+	"pi_h3_2step_dwd_adapter_int8_convrot",
+	"pi_h3_2step_dwd_adapter*",
+], folder: "loras", from: "https://huggingface.co/Lakonik/pi-H3/resolve/main/pi_h3_2step_dwd_adapter_int8_convrot.safetensors")
+
+# Load DWD Adapter
+splice after UNETLoader[first]:
+	load_lakon_lab_adapter = new "Load LakonLab Adapter" {
+		model: $in,  # connect: MODEL
+		adapter_name: adapter,
+		adapter_strength: 1,
+	}
+
+# Special sigmas required
+SwarmKSampler[first].sampler_name = "euler"
+SwarmKSampler[first].scheduler = "exponential"
+SwarmKSampler[first].sigma_max = 0.993767
+SwarmKSampler[first].sigma_min = 0.865340
+
+# Swap out VAE decode
+dwd_decode = new "DWD Decode" {samples: VAEDecodeTiled.samples}
+reroute VAEDecodeTiled[last] -> dwd_decode
+remove VAEDecodeTiled[last]
