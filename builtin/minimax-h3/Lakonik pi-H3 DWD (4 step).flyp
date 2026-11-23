@@ -1,0 +1,49 @@
+# MiniMax H3 in 4 steps with Lakonik's pi-H3 DWD adapter, decoded by DWD Decode instead of the VAE
+# From Lakonik's pi-H3: https://huggingface.co/spaces/Lakonik/pi-H3
+# Samples with the pi-Flow Scheduler's 4 step settings from Lakonik's workflows (max_raw_t 0.96, final_step_size_scale 0.6) through ComfyUI's SamplerCustom.
+require node "Load LakonLab Adapter", "pi-Flow Scheduler", "DWD Decode" from "https://github.com/Lakonik/ComfyUI-piFlow"
+
+# The DWD adapter LoRA: the int8 version piFlow recommends, else any other version
+adapter = model([
+	"pi_h3_4step_dwd_adapter_int8_convrot",
+	"pi_h3_4step_dwd_adapter*",
+], folder: "loras", from: "https://huggingface.co/Lakonik/pi-H3/resolve/main/pi_h3_4step_dwd_adapter_int8_convrot.safetensors")
+
+# Load DWD Adapter
+splice after UNETLoader[first]:
+	load_lakon_lab_adapter = new "Load LakonLab Adapter" {
+		model: $in,  # connect: MODEL
+		adapter_name: adapter,
+		adapter_strength: 1,
+	}
+
+old = SwarmKSampler[first]
+
+# pi-Flow 4 step schedule
+pi_flow_scheduler = new "pi-Flow Scheduler" {
+	model: old.model,
+	steps: 4,
+	min_raw_t: 0,
+	max_raw_t: 0.96,
+	final_step_size_scale: 0.6,
+}
+
+# Swap to ComfyUI's custom sampler, which takes the schedule
+sampler_custom = new SamplerCustom {
+	model: old.model,
+	add_noise: true,
+	noise_seed: old.noise_seed,
+	cfg: old.cfg,
+	positive: old.positive,
+	negative: old.negative,
+	sampler: new KSamplerSelect { sampler_name: "euler" },
+	sigmas: pi_flow_scheduler.SIGMAS,
+	latent_image: old.latent_image,
+}
+reroute old.LATENT -> sampler_custom.output
+remove old
+
+# Swap out VAE decode
+dwd_decode = new "DWD Decode" { samples: VAEDecodeTiled.samples }
+reroute VAEDecodeTiled[last] -> dwd_decode
+remove VAEDecodeTiled[last]
