@@ -1,4 +1,5 @@
-# MiniMax H3 in 2 steps with the pi-Flow DWD adapter, decoded by DWD Decode instead of the VAE
+# MiniMax H3 in 2 steps with Lakonik's pi-H3 DWD adapter, decoded by DWD Decode instead of the VAE
+# From Lakonik's pi-H3: https://huggingface.co/spaces/Lakonik/pi-H3
 # Uses Swarm's own sampler with the adapter's sigmas.
 require node "Load LakonLab Adapter", "DWD Decode" from "https://github.com/Lakonik/ComfyUI-piFlow"
 
