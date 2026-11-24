@@ -175,6 +175,16 @@
 .flypatch-row-buttons .flypatch-script-remove.basic-button {
     flex: 0 0 auto;
 }
+/* Tiny up/down buttons for the order the scripts run in; grayed out at the ends. */
+.flypatch-row-buttons .flypatch-script-move.basic-button {
+    flex: 0 0 auto;
+    padding: 0 0.4rem;
+    font-size: 0.7rem;
+}
+.flypatch-row-buttons .flypatch-script-move.basic-button:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
 /* Small and to the side, so it isn't mistaken for a script's Edit Script button. */
 .flypatch-script-add.basic-button {
     display: inline-block;

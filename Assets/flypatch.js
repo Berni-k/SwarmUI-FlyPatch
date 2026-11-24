@@ -1786,6 +1786,19 @@ class FlyPatchHelper {
         });
     }
 
+    /** Moves script i one place up (by -1) or down (by 1) in the order they run, if there's room. */
+    moveEntry(i, by) {
+        let to = i + by;
+        if (to < 0 || to >= this.entries.length) {
+            return;
+        }
+        let moved = this.entries[i];
+        this.entries[i] = this.entries[to];
+        this.entries[to] = moved;
+        this.write();
+        this.render();
+    }
+
     /** Removes script i (the only one becomes 'None'). */
     removeEntry(i) {
         if (this.entries.length > 1) {
@@ -1856,6 +1869,11 @@ class FlyPatchHelper {
         }
         html += `<div class="flypatch-row-buttons"><button class="basic-button flypatch-script-edit">Edit Script</button>`;
         if (several) {
+            // Grayed out at the ends, where there's nowhere to move.
+            let first = i == 0 ? ' disabled' : '';
+            let last = i == this.entries.length - 1 ? ' disabled' : '';
+            html += `<button class="basic-button flypatch-script-move" data-move="-1" title="Move this script up: it runs earlier"${first}>&#x25B2;</button>`;
+            html += `<button class="basic-button flypatch-script-move" data-move="1" title="Move this script down: it runs later"${last}>&#x25BC;</button>`;
             html += `<button class="basic-button flypatch-script-remove" title="Remove this script">Remove</button>`;
         }
         html += `</div><div class="flypatch-param-controls"></div></div>`;
@@ -1892,6 +1910,9 @@ class FlyPatchHelper {
         let remove = row.querySelector('.flypatch-script-remove');
         if (remove) {
             remove.addEventListener('click', () => this.removeEntry(i));
+        }
+        for (let move of row.querySelectorAll('.flypatch-script-move')) {
+            move.addEventListener('click', () => this.moveEntry(i, parseInt(move.dataset.move)));
         }
         new FlyPatchParamControls(row.querySelector('.flypatch-param-controls'), `flypatch_param_${i}`, () => this.entries[i].text, () => this.currentSettings(i), (param, value) => this.setSetting(i, param, value));
     }
