@@ -30,7 +30,7 @@ if $model.compat ~ "flux":
 - Keywords (case-sensitive):
   - reserved: `and or not true false null in elif else`
   - at statement start: `on set reroute splice remove bypass save if for require log fail param`
-  - in place only: `new` (creating a node, or the filter `X(new)`), `after before as first last has from to between`
+  - in place only: `new` (creating a node, or the filter `X(new)`), `after before as first last has from to between branch`
 
   Quote a class named like a keyword.
 

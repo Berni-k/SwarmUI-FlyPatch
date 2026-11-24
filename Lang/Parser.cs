@@ -466,7 +466,7 @@ public class Parser
     public Expr ParseAssignedValue()
     {
         Token start = Peek;
-        if (start.IsIdent("branch") && PeekNext.Type is TokenType.At or TokenType.Ident or TokenType.String)
+        if (start.IsIdent("branch") && (PeekNext.Type is TokenType.At or TokenType.String || (PeekNext.Type == TokenType.Ident && !Reserved.Contains(PeekNext.Text))))
         {
             Next();
             Expr source = ParseExpr();

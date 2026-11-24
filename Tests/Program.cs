@@ -748,7 +748,7 @@ log "done"
         slotInBranch = ex.Message;
     }
     Check("branch: slots can't be written inside", slotInBranch is not null && slotInBranch.Contains("inside a 'branch' block"), slotInBranch);
-    Check("branch: a variable named branch still works", Parser.ParseSource("branch = 1\nx = branch + 1\ny = branch").Statements.Count == 3);
+    Check("branch: a variable named branch still works", Parser.ParseSource("branch = 1\nx = branch + 1\ny = branch\nz = branch or x").Statements.Count == 4);
 }
 
 // ---- require model_class ----
