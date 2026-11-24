@@ -1,0 +1,34 @@
+# MiniMax H3 RefMods: pre-encoded identity/likeness adapters, applied to the prompt conditioning (no live VAE encoding, no special prompt syntax)
+# Guide: https://huggingface.co/datasets/malcolmrey/various/blob/main/h3-center/docs/MINIMAX_H3_REFMODS_INSTALLATION_AND_USAGE_GUIDE.md
+# RefMods are small files (about 1-2 MB) named like minimaxh3_<name>_v1_refmod.safetensors. Get them from https://huggingface.co/malcolmrey and put them in ComfyUI's models/refmods folder.
+# Pick one as RefMod 1. New files show up after Swarm's refresh button. (In prompt tags, use the file name without .safetensors; a new file's full name works without refreshing.) A second RefMod is for multi-character scenes: describe each person in the prompt with <Subject 1>, <Subject 2>, and don't use <Picture 1> style tags.
+param refmod1 = "(none)" in MiniMaxH3RefModsLoader.mod_1 as "RefMod 1"	# The RefMod to use, from models/refmods. With (none), the script does nothing.
+param strength1 = 1.0 between 0 and 1 as "RefMod 1 strength"	# How strongly RefMod 1 is kept
+param copies1 = 1 between 1 and 10 as "RefMod 1 copies"	# Repeats the reference, stronger but slower
+param refmod2 = "(none)" in MiniMaxH3RefModsLoader.mod_2 as "RefMod 2"	# Optional second RefMod, for another person in the scene
+param strength2 = 1.0 between 0 and 1 as "RefMod 2 strength"	# How strongly RefMod 2 is kept
+param copies2 = 1 between 1 and 10 as "RefMod 2 copies"	# Repeats the reference, stronger but slower
+param retention = 1.0 between 0 and 1	# Master strength on top of each RefMod's own (1 = fully preserved, 0.7 partly, 0.4 attributes only)
+require model_class "minimax-h3"
+require node "MiniMaxH3RefModsLoader", "MiniMaxH3RefModApply" from "https://github.com/Luisacaotica/ComfyUI-MiniMaxH3Mod"
+
+# Adds the RefMods to the main sampler's positive conditioning
+# (a name that isn't in the list yet, eg of a RefMod just created, is passed on as text, and the loader looks for that exact file)
+on pre_sample:
+	if refmod1 != "" and refmod1 != "(none)":
+		mods = new MiniMaxH3RefModsLoader {
+			mod_1: has_model(refmod1) and model(refmod1) or new PrimitiveString { value: refmod1 },
+			strength_1: strength1,
+			copies_1: copies1,
+		}
+		if refmod2 != "" and refmod2 != "(none)":
+			mods.mod_2 = has_model(refmod2) and model(refmod2) or new PrimitiveString { value: refmod2 }
+			mods.strength_2 = strength2
+			mods.copies_2 = copies2
+		applied = new MiniMaxH3RefModApply {
+			conditioning: @positive,
+			mods: mods.0,
+			retention: retention,
+			curve_direction: "constant",
+		}
+		@positive = applied.0

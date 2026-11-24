@@ -1,0 +1,35 @@
+# MiniMax H3 RefMod maker: encodes a folder of photos of one subject into a RefMod file, instead of generating a video. The result is saved in ComfyUI's models/refmods folder.
+# Guide: https://huggingface.co/datasets/malcolmrey/various/blob/main/h3-center/docs/MINIMAX_H3_REFMOD_CREATION_GUIDE.md
+# Put 8 to 20 sharp photos (1024px or more) of one subject in a folder, with a mix of angles (front, three-quarter, profile, some full-body) and varied lighting and backgrounds. The folder is read by the ComfyUI backend, so it has to be on that machine.
+# Generating encodes them with the selected H3 VAE. No video is generated: the output is a tiny blank one.
+# Result: ComfyUI/models/refmods/minimaxh3_<name>_v1_refmod.safetensors, on the ComfyUI machine (about 1-2 MB). To use it, press Swarm's refresh button and pick it in the RefMod Apply script.
+param folder = "" as "Photo folder"	# Folder with the photos, as an absolute path on the ComfyUI machine (or a folder name inside ComfyUI's input folder)
+param name = "my_subject" as "RefMod name"	# Saved as minimaxh3_<name>_v1_refmod.safetensors in ComfyUI's models/refmods folder
+param maxImages = 20 between 1 and 64 as "Max photos"	# Most photos read from the folder
+param resolution = 1024 between 256 and 2048 as "Encode resolution"	# Short edge in px (never upscaled)
+param maxTokens = 8192 between 0 and 65536 as "Max tokens"	# Cap on the size of the RefMod (0 = no cap). A square photo at 1024 is 1024 tokens, so 8192 keeps about 8 photos; with more, near-duplicates are dropped first.
+param description = "" as "Description"	# Optional note stored in the file
+require model_class "minimax-h3"
+require node "MiniMaxH3RefModFolderLoader", "MiniMaxH3RefModExtract" from "https://github.com/Luisacaotica/ComfyUI-MiniMaxH3Mod"
+
+on pre_sample:
+	if folder == "":
+		fail "Set the Photo folder to a folder of photos for the RefMod"
+
+# Encode the photos and save the RefMod (it's an output node, so it runs by itself)
+on image:
+	# (max_edge limits the longest edge, the resolution is the shortest one: leave room for photos up to 2:1)
+	photos = new MiniMaxH3RefModFolderLoader { folder: folder, max_items: maxImages, max_edge: resolution * 2 }
+	new MiniMaxH3RefModExtract {
+		name: "minimaxh3_" + name + "_v1_refmod",
+		mode: "encode",
+		concept_type: "identity",
+		refs_bundle: photos.0,
+		vae: @vae,
+		ref_resolution: resolution,
+		max_tokens: maxTokens,
+		description: description,
+	}
+	# A blank frame and silence for Swarm to save: nothing uses the sampler's result any more, so ComfyUI skips the generation (the audio comes from the sampler too, so it has to be replaced as well)
+	@image = new EmptyImage { width: 64, height: 64, batch_size: 1, color: 0 }
+	@audio = new EmptyAudio { duration: 1 }
