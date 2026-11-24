@@ -54,18 +54,42 @@ public class InputDef
     public bool IsWidget => !IsLinkType && !ForceInput;
 
     /// <summary>
-    /// For a sub-input of a dynamic dropdown (ComfyUI's DynamicCombo, eg 'mode.scale' under 'mode'): the dropdown's input name, and the choice that brings
-    /// this input in. Both null for ordinary inputs.
+    /// For a sub-input of a dynamic dropdown (ComfyUI's DynamicCombo, eg 'mode.scale' under 'mode'): the dropdown (which can itself be a sub-input of
+    /// another), and its choice that brings this input in. Both null for ordinary inputs.
     /// </summary>
-    public string ParentInput, ParentChoice;
+    public InputDef Parent;
+
+    /// <summary>The choice of <see cref="Parent"/> that brings this input in, or null.</summary>
+    public string ParentChoice;
+
+    /// <summary>The name of <see cref="Parent"/>, or null.</summary>
+    public string ParentInput => Parent?.Name;
+
+    /// <summary>How many dropdowns this input is under (0 for ordinary inputs).</summary>
+    public int Depth => Parent is null ? 0 : Parent.Depth + 1;
 
     /// <summary>True for a field of a row of a group of repeated rows (eg 'loras.0.lora_name'). Saved (UI-format) workflows aren't read for these.</summary>
     public bool GroupRow;
 
-    /// <summary>True if the input applies to a node with these inputs: always, except that a dynamic dropdown's sub-input only applies while the dropdown has its choice.</summary>
+    /// <summary>True if the input applies to a node with these inputs: always, except that a dynamic dropdown's sub-input only applies while the dropdown does and has its choice.</summary>
     public bool AppliesTo(JObject inputs)
     {
-        return ParentInput is null || $"{inputs[ParentInput]}" == ParentChoice;
+        return Parent is null || (Parent.AppliesTo(inputs) && $"{inputs[Parent.Name]}" == ParentChoice);
+    }
+
+    /// <summary>
+    /// This definition and another of the same name (the same sub-input under another choice of its dropdown) as one, for when the choice isn't known:
+    /// takes whatever either takes.
+    /// </summary>
+    public InputDef MergedWith(InputDef other)
+    {
+        InputDef merged = (InputDef)MemberwiseClone();
+        merged.Parent = null;
+        merged.ParentChoice = null;
+        merged.Type = Type == other.Type ? Type : "*";
+        merged.AcceptsValue = !IsLinkType || !other.IsLinkType;
+        merged.Options = Options is null || other.Options is null ? null : [.. Options.Union(other.Options)];
+        return merged;
     }
 }
 
@@ -78,8 +102,27 @@ public class NodeDef
     /// <summary>Inputs by name, required ones first, in declaration order.</summary>
     public List<InputDef> InputList = [];
 
-    /// <summary>Inputs by name.</summary>
+    /// <summary>Inputs by name. A sub-input that several choices of a dynamic dropdown have (eg SaveVideo's 'format.codec') is merged into one here; see <see cref="Find"/>.</summary>
     public Dictionary<string, InputDef> Inputs = [];
+
+    /// <summary>
+    /// The definition of an input on a node with these inputs, or null if there's none. Where several choices of a dynamic dropdown have a sub-input of
+    /// the name, it's the one under the chosen ones (or all of them merged, if none of them is chosen).
+    /// </summary>
+    public InputDef Find(string name, JObject inputs)
+    {
+        if (!Inputs.TryGetValue(name, out InputDef byName))
+        {
+            return null;
+        }
+        return InputList.Where(i => i.Name == name).FirstOrDefault(i => i.Parent is not null && i.AppliesTo(inputs)) ?? byName;
+    }
+
+    /// <summary>How many dynamic dropdowns the named input is under (0 for ordinary and unknown inputs).</summary>
+    public int DepthOf(string name)
+    {
+        return InputList.FirstOrDefault(i => i.Name == name)?.Depth ?? 0;
+    }
 
     /// <summary>Output types, by index.</summary>
     public List<string> OutputTypes = [];
@@ -134,10 +177,10 @@ public class NodeDef
 
     /// <summary>
     /// Adds one section (required/optional) of inputs, with names after "<paramref name="namePrefix"/>." if given.
-    /// A dynamic dropdown's choices add their inputs after it, tied to their choice (<paramref name="parentInput"/>, <paramref name="parentChoice"/>);
+    /// A dynamic dropdown's choices add their inputs after it, tied to their choice (<paramref name="parent"/>, <paramref name="parentChoice"/>);
     /// a growing list and a group of rows are replaced by their numbered parts.
     /// </summary>
-    public static void AddInputs(NodeDef def, JObject section, bool required, string namePrefix = null, string parentInput = null, string parentChoice = null)
+    public static void AddInputs(NodeDef def, JObject section, bool required, string namePrefix = null, InputDef parent = null, string parentChoice = null)
     {
         if (section is null)
         {
@@ -146,7 +189,7 @@ public class NodeDef
         foreach (JProperty prop in section.Properties())
         {
             string name = namePrefix is null ? prop.Name : $"{namePrefix}.{prop.Name}";
-            InputDef input = new() { Name = name, Required = required, Type = "*", ParentInput = parentInput, ParentChoice = parentChoice };
+            InputDef input = new() { Name = name, Required = required, Type = "*", Parent = parent, ParentChoice = parentChoice };
             JArray spec = prop.Value as JArray;
             JToken first = spec is not null && spec.Count > 0 ? spec[0] : prop.Value;
             JObject opts = spec is not null && spec.Count > 1 ? spec[1] as JObject : null;
@@ -172,7 +215,7 @@ public class NodeDef
                 }
                 else if (input.Type == AutogrowType && opts?["template"] is JObject growTemplate)
                 {
-                    AddAutogrowInputs(def, name, growTemplate, required, parentInput, parentChoice);
+                    AddAutogrowInputs(def, name, growTemplate, required, parent, parentChoice);
                     continue;
                 }
                 else if (input.Type == DynamicGroupType && opts?["template"] is JObject groupTemplate)
@@ -182,8 +225,8 @@ public class NodeDef
                     int firstRowInput = def.InputList.Count;
                     for (int row = 0; row < rows; row++)
                     {
-                        AddInputs(def, groupTemplate["required"] as JObject, required && row < minRows, $"{name}.{row}", parentInput, parentChoice);
-                        AddInputs(def, groupTemplate["optional"] as JObject, false, $"{name}.{row}", parentInput, parentChoice);
+                        AddInputs(def, groupTemplate["required"] as JObject, required && row < minRows, $"{name}.{row}", parent, parentChoice);
+                        AddInputs(def, groupTemplate["optional"] as JObject, false, $"{name}.{row}", parent, parentChoice);
                     }
                     foreach (InputDef rowInput in def.InputList.Skip(firstRowInput))
                     {
@@ -215,17 +258,18 @@ public class NodeDef
                 input.Default = input.Options[0];
             }
             def.InputList.Add(input);
-            def.Inputs[input.Name] = input;
+            def.Inputs[input.Name] = def.Inputs.TryGetValue(input.Name, out InputDef same) ? same.MergedWith(input) : input;
             foreach (JObject choice in dynamicChoices ?? [])
             {
-                AddInputs(def, choice["inputs"]?["required"] as JObject, required, name, name, $"{choice["key"]}");
-                AddInputs(def, choice["inputs"]?["optional"] as JObject, false, name, name, $"{choice["key"]}");
+                // Required once chosen, also when the dropdown itself is optional, as in ComfyUI.
+                AddInputs(def, choice["inputs"]?["required"] as JObject, true, name, input, $"{choice["key"]}");
+                AddInputs(def, choice["inputs"]?["optional"] as JObject, false, name, input, $"{choice["key"]}");
             }
         }
     }
 
     /// <summary>Adds a growing list's numbered inputs ("list.prefix0", ...), each like its template input. The first 'min' are required (if the template input is).</summary>
-    public static void AddAutogrowInputs(NodeDef def, string name, JObject template, bool required, string parentInput, string parentChoice)
+    public static void AddAutogrowInputs(NodeDef def, string name, JObject template, bool required, InputDef parent, string parentChoice)
     {
         JObject inputs = template["input"] as JObject;
         JObject requiredSection = inputs?["required"] as JObject;
@@ -248,7 +292,7 @@ public class NodeDef
         int min = template["min"]?.Type == JTokenType.Integer ? template["min"].Value<int>() : 1;
         for (int i = 0; i < names.Count; i++)
         {
-            AddInputs(def, new JObject() { [names[i]] = itemSpec.Value.DeepClone() }, required && templateRequired && i < min, name, parentInput, parentChoice);
+            AddInputs(def, new JObject() { [names[i]] = itemSpec.Value.DeepClone() }, required && templateRequired && i < min, name, parent, parentChoice);
         }
     }
 }

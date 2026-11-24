@@ -418,7 +418,7 @@ public class WorkflowDiff
         NodeDef def = Info?.Get(ClassOf(Edited, editId));
         foreach (JProperty input in InputsOf(Edited, editId).Properties())
         {
-            if (Present(input.Value) is null || IsFilledDefault(def, input.Name, input.Value))
+            if (Present(input.Value) is null || IsFilledDefault(def, input.Name, input.Value, InputsOf(Edited, editId)))
             {
                 continue;
             }
@@ -437,9 +437,13 @@ public class WorkflowDiff
     /// True if a node literal can leave this input out because FlyPatch fills in the same value: a required widget input equal to its declared default.
     /// Optional inputs left out stay unset, and a dropdown without a declared default falls back to its first option (which depends on what's installed), so those are always written.
     /// </summary>
-    public static bool IsFilledDefault(NodeDef def, string name, JToken value)
+    /// <param name="def">The node's definition.</param>
+    /// <param name="name">The input.</param>
+    /// <param name="value">Its value.</param>
+    /// <param name="inputs">All the node's inputs, for sub-inputs of a dynamic dropdown.</param>
+    public static bool IsFilledDefault(NodeDef def, string name, JToken value, JObject inputs = null)
     {
-        if (def is null || !def.Inputs.TryGetValue(name, out InputDef input) || !input.Required || input.IsLinkType || !input.DefaultDeclared)
+        if (def?.Find(name, inputs ?? []) is not InputDef input || !input.Required || input.IsLinkType || !input.DefaultDeclared)
         {
             return false;
         }

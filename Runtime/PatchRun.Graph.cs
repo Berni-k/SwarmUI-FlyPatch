@@ -86,18 +86,39 @@ public partial class PatchRun
             throw new FlyPatchException($"node class '{className}' is not installed on the ComfyUI backend{Fuzzy.DidYouMean(Info.Suggest(className))}{MissingNodeHint(className)}");
         }
         JObject inputs = [];
+        List<(FieldAssign, FlyValue)> values = [];
         foreach (FieldAssign field in lit.Fields)
         {
             CurrentLine = field.Line;
-            InputDef inputDef = null;
-            if (def is not null && !def.Inputs.TryGetValue(field.Name, out inputDef))
+            if (def is not null && !def.Inputs.ContainsKey(field.Name))
             {
                 List<string> names = [.. def.Inputs.Keys];
                 string listing = names.Count <= 12 ? $" Inputs: {string.Join(", ", names)}" : "";
                 throw new FlyPatchException($"{className} has no input named '{field.Name}'{Fuzzy.DidYouMean(Fuzzy.Closest(field.Name, names, 3))}.{listing}");
             }
-            FlyValue value = EvalForInput(field.Value, env, className, field.Name);
-            JToken json = CoerceForInput(className, field.Name, inputDef, value);
+            values.Add((field, EvalForInput(field.Value, env, className, field.Name)));
+        }
+        // What dynamic dropdowns are set to (the given choice, else the default), wherever they're written: it decides which sub-inputs apply.
+        JObject choices = [];
+        foreach ((FieldAssign field, FlyValue value) in values)
+        {
+            if (value.Kind == ValueKind.String)
+            {
+                choices[field.Name] = value.StringValue;
+            }
+        }
+        List<InputDef> dropdowns = def is null ? [] : [.. def.InputList.Select(i => i.Parent).Where(p => p is not null).Distinct().OrderBy(p => p.Depth)];
+        foreach (InputDef parent in dropdowns)
+        {
+            if (parent.Required && parent.Default is not null && !choices.ContainsKey(parent.Name) && parent.AppliesTo(choices))
+            {
+                choices[parent.Name] = parent.Default.DeepClone();
+            }
+        }
+        foreach ((FieldAssign field, FlyValue value) in values)
+        {
+            CurrentLine = field.Line;
+            JToken json = CoerceForInput(className, field.Name, def?.Find(field.Name, choices), value);
             if (json is not null)
             {
                 inputs[field.Name] = json;
@@ -181,8 +202,8 @@ public partial class PatchRun
         string className = ClassOf(id);
         NodeDef def = Info.Get(className);
         JObject inputs = Inputs(id);
-        InputDef inputDef = null;
-        if (def is not null && !def.Inputs.TryGetValue(inputName, out inputDef) && !inputs.ContainsKey(inputName))
+        InputDef inputDef = def?.Find(inputName, inputs);
+        if (def is not null && inputDef is null && !inputs.ContainsKey(inputName))
         {
             throw UnknownInputError(id, inputName, def);
         }

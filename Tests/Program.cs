@@ -155,6 +155,18 @@ ObjectInfo MockInfo()
         "device": ["COMBO", {"default": "cuda", "multiselect": false, "options": ["cuda", "rocm", "cpu"]}]}},
      "output": ["*"], "output_name": ["latent"]}
     """);
+    // Nested dynamic dropdowns whose choices share sub-input names, as a real ComfyUI reports them (trimmed).
+    info.Raw["CreateVideo"] = Def(new JObject { ["images"] = T("IMAGE"), ["fps"] = T("FLOAT", new JObject { ["default"] = 30 }) }, ["VIDEO"]);
+    JObject Choice(string key, JObject required = null, JObject optional = null) => new() { ["key"] = key, ["inputs"] = new JObject { ["required"] = required ?? [], ["optional"] = optional ?? [] } };
+    JArray Dynamic(params JObject[] choices) => new("COMFY_DYNAMICCOMBO_V3", new JObject { ["options"] = new JArray(choices) });
+    JObject Codec(string key, int crf) => Choice(key, null, new JObject { ["encoding"] = Dynamic(Choice("auto"), Choice("re-encode", new JObject { ["crf"] = T("FLOAT", new JObject { ["default"] = crf }) })) });
+    JObject Format(string key, params JObject[] codecs) => Choice(key, new JObject { ["codec"] = Dynamic(codecs) });
+    info.Raw["SaveVideo"] = Def(new JObject
+    {
+        ["video"] = T("VIDEO"),
+        ["filename_prefix"] = T("STRING", new JObject { ["default"] = "video/ComfyUI" }),
+        ["format"] = Dynamic(Format("auto", Choice("auto"), Codec("h264", 18), Codec("av1", 24), Choice("prores")), Format("mp4", Choice("auto"), Codec("h264", 18), Codec("av1", 24)), Format("mov", Choice("prores")))
+    }, ["VIDEO"]);
     // The other expanding input types, as a real ComfyUI reports them (trimmed).
     info.Raw["BatchImagesNode"] = JObject.Parse("""
     {"input": {"required": {"images": ["COMFY_AUTOGROW_V3", {"template": {"input": {"required": {"image": ["IMAGE", {}]}}, "prefix": "image", "min": 1, "max": 50}}]}},
@@ -805,6 +817,27 @@ log "done"
     (WorkflowGenerator switchedG, PatchRun switchedRun) = Run("x = new MinimaxH3LatentUpscaler3D { latent: VAEDecode.samples }\nx.mode = \"megapixels\"");
     JObject switched = (JObject)switchedG.Workflow[switchedRun.Created.Single()]["inputs"];
     Check("dynamic combo: switching the choice later fills in its sub-inputs' defaults", switched["mode.megapixels"] is not null, switched.ToString(Formatting.None));
+    // Several choices with a sub-input of the same name (SaveVideo's 'format.codec'), which is a dynamic dropdown itself.
+    NodeDef saveDef = MockInfo().Get("SaveVideo");
+    Check("dynamic combo: a shared sub-input name is merged by name", saveDef.Inputs["format.codec"].Options.SequenceEqual(["auto", "h264", "av1", "prores"]), string.Join(", ", saveDef.Inputs["format.codec"].Options));
+    JObject Saved(string fields)
+    {
+        (WorkflowGenerator g, _) = Run($"x = new SaveVideo {{ video: new CreateVideo {{ images: VAEDecode }}, {fields} }}");
+        return (JObject)g.Workflow.Properties().Single(p => $"{p.Value["class_type"]}" == "SaveVideo").Value["inputs"];
+    }
+    JObject av1 = Saved("format: \"mp4\", \"format.codec\": \"av1\"");
+    Check("dynamic combo: a choice valid under the chosen option", $"{av1["format.codec"]}" == "av1", av1.ToString(Formatting.None));
+    JObject reversed = Saved("\"format.codec.encoding.crf\": 30, \"format.codec.encoding\": \"re-encode\", \"format.codec\": \"av1\", format: \"mp4\"");
+    Check("dynamic combo: in any order", $"{reversed["format.codec"]}" == "av1" && $"{reversed["format.codec.encoding.crf"]}" == "30", reversed.ToString(Formatting.None));
+    JObject crf = Saved("format: \"mp4\", \"format.codec\": \"av1\", \"format.codec.encoding\": \"re-encode\"");
+    Check("dynamic combo: nested defaults are the chosen branch's", $"{crf["format.codec.encoding.crf"]}" == "24", crf.ToString(Formatting.None));
+    JObject onDefault = Saved("\"format.codec\": \"prores\"");
+    Check("dynamic combo: the default choice counts", $"{onDefault["format"]}" == "auto" && $"{onDefault["format.codec"]}" == "prores", onDefault.ToString(Formatting.None));
+    string wrongBranch = Err("x = new SaveVideo { video: new CreateVideo { images: VAEDecode }, format: \"mov\", \"format.codec\": \"av1\" }");
+    Check("dynamic combo: another option's choice is an error", wrongBranch is not null && wrongBranch.Contains("not a valid choice for input 'format.codec'"), wrongBranch);
+    (WorkflowGenerator setG, PatchRun setRun) = Run("x = new SaveVideo { video: new CreateVideo { images: VAEDecode }, format: \"mov\" }\nset x { \"format.codec\": \"av1\", format: \"mp4\" }");
+    JObject setInputs = (JObject)setG.Workflow.Properties().Single(p => $"{p.Value["class_type"]}" == "SaveVideo").Value["inputs"];
+    Check("dynamic combo: 'set' changes the dropdown before its sub-inputs", $"{setInputs["format"]}" == "mp4" && $"{setInputs["format.codec"]}" == "av1", setInputs.ToString(Formatting.None));
     // A saved (UI-format) workflow lists only the chosen option's sub-widgets, by position.
     JObject ui = JObject.Parse("""
     {"nodes": [{"id": 5, "type": "MinimaxH3LatentUpscaler3D", "mode": 0, "inputs": [],

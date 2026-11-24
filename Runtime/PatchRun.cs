@@ -820,7 +820,9 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
         }
         foreach (string id in ids)
         {
-            foreach ((FieldAssign field, FlyValue value) in values)
+            // Dropdowns before their sub-inputs, which depend on the choice.
+            NodeDef def = Info.Get(ClassOf(id));
+            foreach ((FieldAssign field, FlyValue value) in values.OrderBy(v => def?.DepthOf(v.Item1.Name) ?? 0))
             {
                 CurrentLine = field.Line;
                 SetInput(id, field.Name, value);
