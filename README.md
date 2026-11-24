@@ -103,6 +103,22 @@ The [FlyPatch language reference](docs/FlyPatch_Language.md) covers everything a
 - Update from **Server -> Extensions**, or with `git pull` in the extension folder, then restart SwarmUI.
 - To uninstall, delete the `SwarmUI-FlyPatch` folder and restart SwarmUI. Saved scripts stay in `Data/FlyPatch/`.
 
+## Changelog
+
+### v1.1 (2026-11-24)
+
+- Several scripts at once with **+ Add script**, each with its own settings.
+- Ready-to-use scripts: MiniMax H3 upscales and Lakonik's pi-H3 DWD, and NVIDIA RTX super resolution, HDR and frame generation. Plus ten examples of the language.
+- **Install** and **Download** buttons for the node packs and models a script needs.
+- Settings are kept in their own parameter, so presets and image metadata carry them.
+- New in the language: `@audio`, `@sampled`, `branch`, `require model_class`, and ComfyUI's newer input types.
+- **Changed:** `@model` written in `on pre_sample` is now for the main sampler only. To patch the model for everything, use `on model`.
+- Fixed long scripts coming back outdated after a page reload, and the FlyPatch group turning itself on.
+
+### v1.0 (2026-11-14)
+
+First release.
+
 ## License
 
 [MIT](LICENSE). Made by Berni.
