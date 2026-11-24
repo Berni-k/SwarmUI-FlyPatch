@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using FlyPatch.Lang;
 using Newtonsoft.Json.Linq;
 using SwarmUI.Builtin_ComfyUIBackend;
@@ -396,13 +397,18 @@ public partial class PatchRun
 
     /// <summary>
     /// Makes Swarm forget a removed node it would otherwise reuse, so a later step (Swarm's or another extension's) that asks for the same node
-    /// makes it anew instead of linking to nothing. Only Swarm's own entries: other extensions' ones can mean anything.
+    /// makes it anew instead of linking to nothing. Also the nodes it remembers as built on the removed one: they aren't anymore, and the one made
+    /// anew can get the same ID (eg a LoRA for the refiner), so they'd be reused as if they were built on that.
+    /// Only Swarm's own entries: other extensions' ones can mean anything.
     /// </summary>
     public void ForgetCachedNode(string id)
     {
+        string promptOn = $"__cond_direct____{id}_";
+        Regex linkTo = new($"\\[\\s*\"{Regex.Escape(id)}\",\\s*\\d+\\s*\\]");
         foreach ((string key, string value) in G.NodeHelpers.ToList())
         {
-            bool stale = key.StartsWith(CachedModelKey) ? value.Split(':').Where((_, i) => i % 2 == 0).Contains(id) : value == id && CachedNodeKeys.Any(key.StartsWith);
+            bool stale = key.StartsWith(CachedModelKey) ? value.Split(':').Where((_, i) => i % 2 == 0).Contains(id)
+                : CachedNodeKeys.Any(key.StartsWith) && (value == id || key.StartsWith(promptOn) || (key.StartsWith("__generic_node__") && linkTo.IsMatch(key)));
             if (stale)
             {
                 G.NodeHelpers.Remove(key);

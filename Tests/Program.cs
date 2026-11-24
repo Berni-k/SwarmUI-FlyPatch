@@ -1232,6 +1232,16 @@ on raw:
     (WorkflowGenerator gr, _) = Later("on image:\n    bypass ImageSharpen", g => made = g.CreateNode("ImageSharpen", SharpenInputs()));
     string again = gr.CreateNode("ImageSharpen", SharpenInputs());
     Check("later steps: a removed node is made anew, not linked to", again != made && gr.Workflow.ContainsKey(again) && !gr.Workflow.ContainsKey(made), again);
+    // Nodes built on a removed one: made anew too, as the next one can get the removed one's ID (as Swarm's LoRAs for the refiner do).
+    JObject EncodeInputs() => new() { ["text"] = "a [\"21\", 0] cat", ["clip"] = new JArray("20", 1) };
+    (WorkflowGenerator gt, _) = Later("on pre_sample:\n    bypass LoraLoader", g =>
+    {
+        made = g.CreateNode("CLIPTextEncode", EncodeInputs());
+        g.NodeHelpers["__cond_direct____20_1_True____a cat_False_20"] = "6";
+        g.NodeHelpers["__cond_direct____4_1_True____a cat_False_20"] = "7";
+    }, HookKind.PreSample);
+    Check("later steps: nodes built on a removed one aren't reused", Link(In(gt, made, "clip")) == "4:1" && gt.CreateNode("CLIPTextEncode", EncodeInputs()) != made
+        && !gt.NodeHelpers.ContainsKey("__cond_direct____20_1_True____a cat_False_20") && gt.NodeHelpers.ContainsKey("__cond_direct____4_1_True____a cat_False_20"));
     (WorkflowGenerator gd, string removeError) = Later("on image:\n    reroute LoraLoader.MODEL -> CheckpointLoaderSimple.MODEL\n    remove LoraLoader");
     Check("later steps: a loaded model with a removed node is loaded anew", removeError is null && !gd.NodeHelpers.ContainsKey("modelloader_x.safetensors_Base"), removeError);
     // Audio attached to the video.
