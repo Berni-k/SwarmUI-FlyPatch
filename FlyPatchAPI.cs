@@ -770,6 +770,25 @@ public static class FlyPatchAPI
         /// <summary>The backend's supported features.</summary>
         public HashSet<string> Features;
 
+        /// <summary>The parameters read from <see cref="Input"/>, with their prompts parsed, or null until first needed (see <see cref="ParsedInput"/>).</summary>
+        public Lazy<T2IParamInput> Parsed;
+
+        /// <summary>
+        /// A copy of the request's parameters for one workflow. They're only read once, so every workflow of a request gets the same random seed and
+        /// wildcard choices, and prompt tags (also other extensions') only run once. If reading fails, every workflow gets the same error.
+        /// </summary>
+        public T2IParamInput ParsedInput()
+        {
+            Parsed ??= new(() =>
+            {
+                T2IParamInput input = T2IAPI.RequestToParams(Session, Input);
+                input.ApplySpecialLogic();
+                input.ApplyLateSpecialLogic();
+                return input;
+            });
+            return Parsed.Value.Clone();
+        }
+
         /// <summary>
         /// Reads the request's 'input' and picks the backend. Returns null, with the response to send in <paramref name="failure"/>, when either is missing.
         /// Without a backend that response is an error if <paramref name="errorWithoutBackend"/>, or else just "no_backend": true.
@@ -807,10 +826,7 @@ public static class FlyPatchAPI
             FlyPatchExtension.Capture.Value = captured;
             try
             {
-                T2IParamInput input = T2IAPI.RequestToParams(Session, (JObject)Input.DeepClone());
-                input.ApplySpecialLogic();
-                input.ApplyLateSpecialLogic();
-                string flow = ComfyUIAPIAbstractBackend.CreateWorkflow(input, w => w, Format, features: Features);
+                string flow = ComfyUIAPIAbstractBackend.CreateWorkflow(ParsedInput(), w => w, Format, features: Features);
                 return (flow.ParseToJson(), null, captured.LastOrDefault());
             }
             catch (SwarmReadableErrorException ex)
