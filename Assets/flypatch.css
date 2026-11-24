@@ -81,46 +81,22 @@
     font-size: 0.85rem;
     margin: 0.2rem 0 0.3rem;
 }
-/* FlyPatch scripts in an image's info: a clickable one-line summary, opening to the code (scrolling inside, so it can't stretch the info). */
-.flypatch-meta-script {
+/* FlyPatch scripts in an image's info (FlyPatch Script and FlyPatch Prompt Scripts): a few lines that scroll, as whole scripts can push the
+   image out of view. Swarm marks a value only by its parameter's description, so the titles here are how those start (FlyPatchExtension.cs). */
+.param_view_block:has(.param_view_name:is([title^="The FlyPatch script that modifies"], [title^="The saved FlyPatch scripts that"])) .param_view {
     display: inline-block;
     vertical-align: top;
-    max-width: 100%;
-}
-.flypatch-meta-script > summary {
-    cursor: pointer;
-}
-/* Open, the entry takes the info's full width with the summary staying beside the name, and the code (which doesn't size it: contain)
-   scrolls within the rest of that. */
-.param_view_block:has(> .flypatch-meta-script[open]) {
-    display: flex;
-    align-items: flex-start;
-    column-gap: 0.25em;
-}
-.flypatch-meta-script[open] {
-    flex: 1;
-    min-width: 0;
-}
-.flypatch-meta-code {
-    contain: inline-size;
     box-sizing: border-box;
-    width: 100%;
-    margin: 0.2rem 0;
-    padding: 0.3rem 0.45rem;
-    max-height: 20rem;
+    max-width: 100%;
+    max-height: 4.5em;
     overflow: auto;
-    border-radius: 0.5rem;
-    background: var(--background);
-    color: var(--text);
-    font-family: var(--font-monospace), monospace;
-    font-size: 0.7rem;
-    line-height: 1.3;
-    white-space: pre;
-    tab-size: 4;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
     text-align: left;
 }
-.flypatch-meta-name {
-    color: var(--text-soft);
+/* Swarm ends each line with both a line break and a br: only the line break counts here, so the script's indentation shows. */
+.param_view_block:has(.param_view_name[title^="The FlyPatch script that modifies"]) .param_view br {
+    display: none;
 }
 .flypatch-group-info {
     font-size: 0.8rem;

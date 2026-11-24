@@ -66,6 +66,7 @@ public class FlyPatchExtension : Extension
         // DoNotSave on the four parameters the browser holds: Swarm remembers parameters over page reloads in one cookie each, which can't hold
         // a script over about 4 KB and then silently keeps an older value. The FlyPatch group remembers them itself, together, in the browser's
         // local storage (flypatch.js). Metadata, presets and reuse don't use this flag.
+        // The first words of the FlyPatch Script and FlyPatch Prompt Scripts descriptions are how flypatch.css finds their values in an image's info.
         ScriptParam = T2IParamTypes.Register<string>(new("FlyPatch Script",
             "The FlyPatch script that modifies the generated ComfyUI workflow (the whole text, so it works on any server).\nSeveral scripts run one after the other: they're separated by a line holding only an ASCII record separator (U+001E), and FlyPatch Script Name and FlyPatch Settings hold one entry per script the same way. The FlyPatch group writes these.\nSee the FlyPatch extension's docs/FlyPatch_Language.md for the language.",
             "", Group: FlyPatchGroup, ViewType: ParamViewType.BIG, FeatureFlag: "comfyui", Permission: ComfyUIBackendExtension.PermDynamicCustomWorkflows, OrderPriority: 1, ChangeWeight: 0, DoNotSave: true));

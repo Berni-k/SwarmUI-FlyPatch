@@ -991,7 +991,6 @@ class FlyPatchHelper {
         // Resetting parameters (also done when reusing an image's parameters) sets values in toggled groups without change events, which
         // would leave the group showing a script the parameter no longer has. Swarm runs these callbacks after every reset and reuse.
         hideParamCallbacks.push(() => this.syncFromParams());
-        this.patchMetadataDisplay();
         this.hookPresetDialog();
         promptTabComplete.registerPrefix('flypatch', 'Run a saved FlyPatch script on this generation', prefix => {
             return promptTabComplete.getOrderedMatches(this.savedNames || [], prefix.toLowerCase());
@@ -1163,90 +1162,6 @@ class FlyPatchHelper {
                 doToggleEnable(presetElem.id);
             }
         });
-    }
-
-    /**
-     * Wraps Swarm's metadata formatting so an image's info shows the FlyPatch scripts collapsed (a one-line summary that opens to the
-     * highlighted code) rather than as their whole text, which can push the image out of view. The metadata itself is unchanged.
-     * Swarm has no hook for how a value shows, so this wraps its function. The wrapper passes every argument on, changes only FlyPatch's own
-     * entries, and leaves the result as Swarm made it if anything here fails, so other extensions wrapping the same function keep working.
-     */
-    patchMetadataDisplay() {
-        if (typeof getFormattedMetadataEntries != 'function') {
-            return;
-        }
-        let original = getFormattedMetadataEntries;
-        getFormattedMetadataEntries = (...args) => {
-            let result = original(...args);
-            try {
-                if (result && Array.isArray(result.entries)) {
-                    let nameEntry = result.entries.find(e => e.id == 'flypatchscriptname');
-                    let names = nameEntry ? FlyPatchList.split(`${nameEntry.compareValue}`) : [];
-                    for (let entry of result.entries) {
-                        if (entry.id == 'flypatchscript') {
-                            // Several scripts show under their names; a single one as before (its first comment line as the summary).
-                            // Rows set to 'None' are empty entries: left out, while the others keep their row numbers.
-                            let texts = FlyPatchList.split(`${entry.compareValue}`);
-                            let scripts = texts.map((text, i) => ({ name: texts.length > 1 ? (names[i] || `script ${i + 1}`) : null, text: text })).filter(s => s.text.trim().length > 0);
-                            entry.valueHtml = this.collapsedScriptsHtml(entry, scripts);
-                        }
-                        else if ((entry.id == 'flypatchscriptname' || entry.id == 'flypatchsettings') && `${entry.compareValue}`.includes(FlyPatchList.separator)) {
-                            // One entry per script: shown side by side instead of with the invisible separator.
-                            entry.valueHtml = escapeHtmlNoBr(FlyPatchList.split(`${entry.compareValue}`).map(part => part.trim() || '–').join(' | '));
-                        }
-                        else if (entry.id == 'flypatchpromptscripts') {
-                            let scripts = this.parseScriptMap(`${entry.compareValue}`);
-                            if (scripts) {
-                                entry.valueHtml = this.collapsedScriptsHtml(entry, scripts);
-                            }
-                        }
-                    }
-                }
-            }
-            catch (e) {
-                console.log(`FlyPatch couldn't format its metadata entries: ${e}`);
-            }
-            return result;
-        };
-    }
-
-    /** The scripts in a FlyPatch Prompt Scripts value ([{name, text}]), or null if it isn't a name-to-text JSON object. */
-    parseScriptMap(json) {
-        try {
-            let map = JSON.parse(json);
-            if (!map || typeof map != 'object' || Array.isArray(map)) {
-                return null;
-            }
-            let scripts = [];
-            for (let name of Object.keys(map)) {
-                scripts.push({ name: name, text: `${map[name]}` });
-            }
-            return scripts;
-        }
-        catch (e) {
-            return null;
-        }
-    }
-
-    /** A metadata value showing scripts ([{name, text}]) as a summary (names, or a single script's first comment line, and line counts) that opens to their code. */
-    collapsedScriptsHtml(entry, scripts) {
-        let parts = [];
-        let code = '';
-        for (let script of scripts) {
-            let lines = script.text.split('\n').filter(l => l.trim().length > 0).length;
-            let label = script.name;
-            if (!label) {
-                let first = script.text.split('\n').find(l => l.trim().length > 0) || '';
-                label = first.trim().startsWith('#') ? first.trim().replace(/^#+\s*/, '') : 'script';
-            }
-            parts.push(`${label} (${lines} line${lines == 1 ? '' : 's'})`);
-            if (script.name) {
-                code += `<span class="flypatch-meta-name"># ${escapeHtmlNoBr(script.name)}</span>\n`;
-            }
-            code += flyPatchSyntax.toHtml(script.text.replace(/\s+$/, '')) + '\n';
-        }
-        return `<details class="flypatch-meta-script"><summary class="param_view tag-text-soft tag-type-${entry.hash}" title="Click to show the script">${escapeHtmlNoBr(parts.join(', '))}</summary>`
-            + `<pre class="flypatch-meta-code">${code.replace(/\n$/, '')}</pre></details>`;
     }
 
     /** Redraws from the parameters if they changed without the group noticing (no change events). */
