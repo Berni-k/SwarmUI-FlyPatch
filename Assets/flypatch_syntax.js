@@ -21,7 +21,7 @@ class FlyPatchSyntax {
             raw: 'The finished workflow (top-level code runs here)'
         };
         /** Slot names, without '@'. */
-        this.slots = ['model', 'clip', 'vae', 'positive', 'negative', 'latent', 'image', 'media', 'init_image', 'mask'];
+        this.slots = ['model', 'clip', 'vae', 'positive', 'negative', 'latent', 'image', 'audio', 'media', 'init_image', 'mask'];
         /** Built-in variable names, without '$'. */
         this.builtins = ['seed', 'steps', 'cfg', 'width', 'height', 'prompt', 'negative', 'features', 'model.name', 'model.class', 'model.compat', 'load.type', 'param.', 'in', 'prev'];
         /** Built-in function names. */
@@ -31,10 +31,10 @@ class FlyPatchSyntax {
             model: 'read/write: @model @clip @vae (the base model, after its LoRAs)',
             every_model: 'read/write: @model @clip @vae for each model load; $load.type says which ("Base", "Refiner", ...)',
             pre_sample: 'read: @model @clip @vae @positive @negative @latent @init_image @mask\nwrite: @model @positive @negative @latent',
-            post_sample: 'read: @latent @model @vae @positive @negative\nwrite: @latent',
-            pre_decode: 'read/write: @latent @vae',
-            image: 'read: @image @vae @init_image @mask\nwrite: @image',
-            final_image: 'read: @media @image @vae\nwrite: @media @image',
+            post_sample: 'read: @latent @audio @model @vae @positive @negative\nwrite: @latent @audio',
+            pre_decode: 'read/write: @latent @audio @vae',
+            image: 'read: @image @audio @vae @init_image @mask\nwrite: @image @audio',
+            final_image: 'read: @media @image @audio @vae\nwrite: @media @image @audio',
             raw: 'No slots: works on the finished workflow, after all of Swarm\'s steps (top-level statements also run here)'
         };
         /** Autocomplete descriptions for keywords. */
@@ -77,6 +77,7 @@ class FlyPatchSyntax {
             negative: 'Negative prompt conditioning going into the main sampler (CONDITIONING). Writable in "on pre_sample".',
             latent: 'The current media as a LATENT (an image is encoded with @vae). Writable in pre_sample, post_sample, pre_decode.',
             image: 'The current media as an IMAGE (a latent is decoded with @vae). Writable in "on image", "on final_image".',
+            audio: 'The audio that goes with the current video (an audio latent before the decode, audio after it), or null. For joint audio-video latents (eg MiniMax H3) it\'s the audio part, @latent the video part; writing one keeps the other. Readable and writable from post_sample on.',
             media: 'The current media as-is, never converted (image, video, latent, ...). Writable in "on final_image".',
             init_image: 'The user\'s init image (read-only, null if none). Readable in pre_sample and image.',
             mask: 'The user\'s mask (read-only, null if none). Readable in pre_sample and image.'

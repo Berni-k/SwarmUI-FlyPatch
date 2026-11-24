@@ -1,6 +1,6 @@
 # MiniMax H3 in 2 steps with Lakonik's pi-H3 DWD adapter, decoded by DWD Decode instead of the VAE
 # From Lakonik's pi-H3: https://huggingface.co/spaces/Lakonik/pi-H3
-# Uses Swarm's own sampler with the adapter's sigmas.
+# Uses Swarm's own sampler with the adapter's sigmas. Decodes whatever latents scripts above it left; put image-stage scripts (eg sharpening) below it.
 require model_class "minimax-h3"
 require node "Load LakonLab Adapter", "DWD Decode" from "https://github.com/Lakonik/ComfyUI-piFlow"
 
@@ -11,21 +11,17 @@ adapter = model([
 	"pi_h3_2step_dwd_adapter*",	# any other copy of it
 ], folder: "loras", from: "https://huggingface.co/Lakonik/pi-H3/resolve/main/pi_h3_2step_dwd_adapter_int8_convrot.safetensors")
 
-# Load DWD Adapter
-splice after UNETLoader[first]:
-	load_lakon_lab_adapter = new "Load LakonLab Adapter" {
-		model: $in,  # connect: MODEL
-		adapter_name: adapter,
-		adapter_strength: 1,
-	}
+# The adapter, right where the model is loaded
+on model:
+	splice after UNETLoader[first]:
+		new "Load LakonLab Adapter" { model: $in, adapter_name: adapter, adapter_strength: 1 }
 
-# Special sigmas required
-SwarmKSampler[first].sampler_name = "euler"
-SwarmKSampler[first].scheduler = "exponential"
-SwarmKSampler[first].sigma_max = 0.993767
-SwarmKSampler[first].sigma_min = 0.865340
+# The adapter's sigmas, on Swarm's main sampler
+on post_sample:
+	set SwarmKSampler[first] { sampler_name: "euler", scheduler: "exponential", sigma_max: 0.993767, sigma_min: 0.865340 }
 
-# Swap out VAE decode
-dwd_decode = new "DWD Decode" {samples: VAEDecodeTiled.samples}
-reroute VAEDecodeTiled[last] -> dwd_decode
-remove VAEDecodeTiled[last]
+# DWD Decode instead of the VAE decode: decodes the latents going into the decode (Swarm's VAE decode is left unused, so ComfyUI skips it)
+on pre_decode:
+	dwd_input = @latent
+on image:
+	@image = new "DWD Decode" { samples: dwd_input }

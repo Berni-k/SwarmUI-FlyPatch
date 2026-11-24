@@ -622,6 +622,46 @@ log "done"
     Check("group scripts: nothing at all is one empty row", FlyPatch.FlyPatchExtension.GroupScripts("", "", "").Single() == new FlyPatch.FlyPatchExtension.GroupScript("", "", ""));
 }
 
+// ---- Audio with video media (eg MiniMax H3's joint audio-video latents) ----
+{
+    SwarmUI.Text2Image.T2IModelCompatClass av = new() { ID = "test-av", HasJointAVLatents = true };
+    (WorkflowGenerator, PatchRun) AvRun(string source, JObject extraNode = null)
+    {
+        WorkflowGenerator g = new() { Workflow = BaseWorkflow() };
+        g.CurrentVae = new WGNodeData(["4", 2], g, WGNodeData.DT_VAE, av);
+        string mediaId = "10";
+        if (extraNode is not null)
+        {
+            g.Workflow["30"] = extraNode;
+            mediaId = "30";
+        }
+        g.CurrentMedia = new WGNodeData([mediaId, 0], g, WGNodeData.DT_LATENT_AUDIOVIDEO, av);
+        PatchRun run = new(g, Parser.ParseSource(source)) { Info = MockInfo(), IsPreview = true };
+        run.Plan();
+        run.RunHook(HookKind.PostSample);
+        return (g, run);
+    }
+    (WorkflowGenerator gl, _) = AvRun("on post_sample:\n    @latent = id(5)");
+    string split = $"{gl.CurrentMedia.AttachedAudio?.Path?[0]}";
+    Check("audio: writing @latent over a joint latent keeps its audio", gl.CurrentMedia.DataType == WGNodeData.DT_LATENT_VIDEO && $"{gl.CurrentMedia.Path[0]}" == "5"
+        && $"{gl.Workflow[split]?["class_type"]}" == "LTXVSeparateAVLatent" && $"{gl.CurrentMedia.AttachedAudio.Path[1]}" == "1", gl.CurrentMedia.AttachedAudio?.Path?.ToString(Formatting.None));
+    (WorkflowGenerator gc, _) = AvRun("on post_sample:\n    @latent = id(5)", JObject.Parse("""{"class_type": "LTXVConcatAVLatent", "inputs": {"video_latent": ["10", 0], "audio_latent": ["7", 0]}}"""));
+    Check("audio: a joint latent from LTXVConcatAVLatent keeps its audio input", $"{gc.CurrentMedia.AttachedAudio?.Path?[0]}" == "7", gc.CurrentMedia.AttachedAudio?.Path?.ToString(Formatting.None));
+    (WorkflowGenerator ga, PatchRun ra) = AvRun("on post_sample:\n    log @audio\n    @audio = id(5)");
+    Check("audio: @audio reads the audio part and replaces it", ra.Messages.Any(m => $"{m["text"]}".EndsWith(".1")) && $"{ga.CurrentMedia.AttachedAudio?.Path?[0]}" == "5" && ga.CurrentMedia.AttachedAudio.DataType == WGNodeData.DT_LATENT_AUDIO,
+        string.Join(" | ", ra.Messages.Select(m => $"{m["text"]}")));
+    string wrongType = null;
+    try
+    {
+        AvRun("on post_sample:\n    @audio = id(4).MODEL");
+    }
+    catch (Exception ex)
+    {
+        wrongType = ex.Message;
+    }
+    Check("audio: @audio refuses other types", wrongType is not null && wrongType.Contains("needs an audio latent"), wrongType);
+}
+
 // ---- require model_class ----
 {
     RequireStmt rc = (RequireStmt)Parser.ParseSource("require model_class \"minimax-h3\", \"flux-1*\"\nlog 1").Statements[0];

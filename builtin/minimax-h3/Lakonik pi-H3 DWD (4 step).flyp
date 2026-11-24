@@ -1,6 +1,7 @@
 # MiniMax H3 in 4 steps with Lakonik's pi-H3 DWD adapter, decoded by DWD Decode instead of the VAE
 # From Lakonik's pi-H3: https://huggingface.co/spaces/Lakonik/pi-H3
 # Samples with the pi-Flow Scheduler's 4 step settings from Lakonik's workflows (max_raw_t 0.96, final_step_size_scale 0.6) through ComfyUI's SamplerCustom.
+# Decodes whatever latents scripts above it left; put image-stage scripts (eg sharpening) below it.
 require model_class "minimax-h3"
 require node "Load LakonLab Adapter", "pi-Flow Scheduler", "DWD Decode" from "https://github.com/Lakonik/ComfyUI-piFlow"
 
@@ -11,41 +12,35 @@ adapter = model([
 	"pi_h3_4step_dwd_adapter*",	# any other copy of it
 ], folder: "loras", from: "https://huggingface.co/Lakonik/pi-H3/resolve/main/pi_h3_4step_dwd_adapter_int8_convrot.safetensors")
 
-# Load DWD Adapter
-splice after UNETLoader[first]:
-	load_lakon_lab_adapter = new "Load LakonLab Adapter" {
-		model: $in,  # connect: MODEL
-		adapter_name: adapter,
-		adapter_strength: 1,
+# The adapter, right where the model is loaded
+on model:
+	splice after UNETLoader[first]:
+		new "Load LakonLab Adapter" { model: $in, adapter_name: adapter, adapter_strength: 1 }
+
+# The latents the main sampler starts from
+on pre_sample:
+	start_latent = @latent
+
+# Sampling with the pi-Flow 4 step schedule through ComfyUI's custom sampler, in place of Swarm's (left unused, so ComfyUI skips it)
+on post_sample:
+	schedule = new "pi-Flow Scheduler" { model: @model, steps: 4, min_raw_t: 0, max_raw_t: 0.96, final_step_size_scale: 0.6 }
+	sampled = new SamplerCustom {
+		model: @model,
+		add_noise: true,
+		noise_seed: $seed,
+		cfg: $cfg,
+		positive: @positive,
+		negative: @negative,
+		sampler: new KSamplerSelect { sampler_name: "euler" },
+		sigmas: schedule.SIGMAS,
+		latent_image: start_latent,
 	}
+	split = new LTXVSeparateAVLatent { av_latent: sampled.output }
+	@latent = split.video_latent
+	@audio = split.audio_latent
 
-old = SwarmKSampler[first]
-
-# pi-Flow 4 step schedule
-pi_flow_scheduler = new "pi-Flow Scheduler" {
-	model: old.model,
-	steps: 4,
-	min_raw_t: 0,
-	max_raw_t: 0.96,
-	final_step_size_scale: 0.6,
-}
-
-# Swap to ComfyUI's custom sampler, which takes the schedule
-sampler_custom = new SamplerCustom {
-	model: old.model,
-	add_noise: true,
-	noise_seed: old.noise_seed,
-	cfg: old.cfg,
-	positive: old.positive,
-	negative: old.negative,
-	sampler: new KSamplerSelect { sampler_name: "euler" },
-	sigmas: pi_flow_scheduler.SIGMAS,
-	latent_image: old.latent_image,
-}
-reroute old.LATENT -> sampler_custom.output
-remove old
-
-# Swap out VAE decode
-dwd_decode = new "DWD Decode" { samples: VAEDecodeTiled.samples }
-reroute VAEDecodeTiled[last] -> dwd_decode
-remove VAEDecodeTiled[last]
+# DWD Decode instead of the VAE decode: decodes the latents going into the decode (Swarm's VAE decode is left unused, so ComfyUI skips it)
+on pre_decode:
+	dwd_input = @latent
+on image:
+	@image = new "DWD Decode" { samples: dwd_input }

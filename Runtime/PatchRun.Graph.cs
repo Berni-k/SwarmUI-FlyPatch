@@ -521,10 +521,10 @@ public partial class PatchRun
         [HookKind.Model] = ["model", "clip", "vae"],
         [HookKind.EveryModel] = ["model", "clip", "vae"],
         [HookKind.PreSample] = ["model", "clip", "vae", "positive", "negative", "latent", "init_image", "mask"],
-        [HookKind.PostSample] = ["latent", "model", "vae", "positive", "negative"],
-        [HookKind.PreDecode] = ["latent", "vae"],
-        [HookKind.Image] = ["image", "vae", "init_image", "mask"],
-        [HookKind.FinalImage] = ["media", "image", "vae"],
+        [HookKind.PostSample] = ["latent", "audio", "model", "vae", "positive", "negative"],
+        [HookKind.PreDecode] = ["latent", "audio", "vae"],
+        [HookKind.Image] = ["image", "audio", "vae", "init_image", "mask"],
+        [HookKind.FinalImage] = ["media", "image", "audio", "vae"],
         [HookKind.Raw] = []
     };
 
@@ -534,10 +534,10 @@ public partial class PatchRun
         [HookKind.Model] = ["model", "clip", "vae"],
         [HookKind.EveryModel] = ["model", "clip", "vae"],
         [HookKind.PreSample] = ["model", "positive", "negative", "latent"],
-        [HookKind.PostSample] = ["latent"],
-        [HookKind.PreDecode] = ["latent", "vae"],
-        [HookKind.Image] = ["image"],
-        [HookKind.FinalImage] = ["media", "image"],
+        [HookKind.PostSample] = ["latent", "audio"],
+        [HookKind.PreDecode] = ["latent", "audio", "vae"],
+        [HookKind.Image] = ["image", "audio"],
+        [HookKind.FinalImage] = ["media", "image", "audio"],
         [HookKind.Raw] = []
     };
 
@@ -566,7 +566,7 @@ public partial class PatchRun
         bool known = ReadableSlots.Values.Any(s => s.Contains(name));
         if (!known)
         {
-            throw new FlyPatchException($"unknown slot '@{name}'. Slots: @model, @clip, @vae, @positive, @negative, @latent, @image, @media, @init_image, @mask");
+            throw new FlyPatchException($"unknown slot '@{name}'. Slots: @model, @clip, @vae, @positive, @negative, @latent, @image, @audio, @media, @init_image, @mask");
         }
         string list = allowed.Count == 0 ? "none" : string.Join(", ", allowed.Select(s => $"@{s}"));
         throw new FlyPatchException($"'@{name}' can't be {(write ? "written" : "read")} in 'on {HookInfo.Name(hook)}' ({(write ? "writable" : "readable")} there: {list})");
@@ -577,6 +577,28 @@ public partial class PatchRun
     {
         string type = G.CurrentMedia?.DataType;
         return type == WGNodeData.DT_VIDEO || type == WGNodeData.DT_LATENT_VIDEO || type == WGNodeData.DT_LATENT_AUDIOVIDEO;
+    }
+
+    /// <summary>
+    /// The current media with its video (or image) and audio apart: a joint audio-video latent (eg MiniMax H3's, right after sampling) is split
+    /// the way Swarm splits it, with the audio attached to the video. Writing @latent, @image or @audio starts from this, so changing one part
+    /// keeps the other. Media without joint audio comes back as it is.
+    /// </summary>
+    public WGNodeData SeparatedMedia()
+    {
+        WGNodeData media = G.CurrentMedia;
+        if (media is null || media.DataType != WGNodeData.DT_LATENT_AUDIOVIDEO)
+        {
+            return media;
+        }
+        WGNodeData video = media.AsLatentImage(G.CurrentVae);
+        // Swarm takes a joint latent made by LTXVConcatAVLatent apart by reading its video input, without the audio: attach that too.
+        if (video.AttachedAudio is null && media.SourceNodeData is ("LTXVConcatAVLatent", JObject concatInputs) && concatInputs["audio_latent"] is JArray audioPath)
+        {
+            video = video.WithPath(video.Path);
+            video.AttachedAudio = media.WithPath(audioPath, WGNodeData.DT_LATENT_AUDIO);
+        }
+        return video;
     }
 
     /// <summary>Reads a slot.</summary>
@@ -610,6 +632,8 @@ public partial class PatchRun
                 return FlyValue.FromPath(G.CurrentMedia.AsRawImage(G.CurrentVae).Path);
             case "media":
                 return FlyValue.FromPath(G.CurrentMedia?.Path);
+            case "audio":
+                return FlyValue.FromPath(SeparatedMedia()?.AttachedAudio?.Path);
             case "init_image":
                 return FlyValue.FromPath(G.BasicInputImage?.Path);
             case "mask":
@@ -673,14 +697,29 @@ public partial class PatchRun
                 return;
             case "latent":
                 {
+                    // From the separated media, so audio that came with it (attached, or inside a joint latent) stays.
                     string dataType = MediaIsVideo() ? WGNodeData.DT_LATENT_VIDEO : WGNodeData.DT_LATENT_IMAGE;
-                    G.CurrentMedia = G.CurrentMedia?.WithPath(path, dataType) ?? new WGNodeData(path, G, dataType, G.CurrentCompat());
+                    G.CurrentMedia = SeparatedMedia()?.WithPath(path, dataType) ?? new WGNodeData(path, G, dataType, G.CurrentCompat());
                     return;
                 }
             case "image":
                 {
                     string dataType = MediaIsVideo() ? WGNodeData.DT_VIDEO : WGNodeData.DT_IMAGE;
-                    G.CurrentMedia = G.CurrentMedia?.WithPath(path, dataType) ?? new WGNodeData(path, G, dataType, G.CurrentCompat());
+                    G.CurrentMedia = SeparatedMedia()?.WithPath(path, dataType) ?? new WGNodeData(path, G, dataType, G.CurrentCompat());
+                    return;
+                }
+            case "audio":
+                {
+                    WGNodeData media = SeparatedMedia() ?? throw new FlyPatchException("'@audio' can't be written: there is no current media yet");
+                    string outputType = OutputType(output);
+                    if (!TypesCompatible("LATENT", outputType) && !TypesCompatible("AUDIO", outputType))
+                    {
+                        throw new FlyPatchException($"'@audio' needs an audio latent (LATENT) or AUDIO output, but #{output.NodeId} ({ClassOf(output.NodeId)}) output {output.OutputIndex} is {outputType}");
+                    }
+                    string audioType = outputType == "AUDIO" ? WGNodeData.DT_AUDIO : WGNodeData.DT_LATENT_AUDIO;
+                    WGNodeData withAudio = media.WithPath(media.Path);
+                    withAudio.AttachedAudio = (media.AttachedAudio ?? media).WithPath(path, audioType);
+                    G.CurrentMedia = withAudio;
                     return;
                 }
             case "media":

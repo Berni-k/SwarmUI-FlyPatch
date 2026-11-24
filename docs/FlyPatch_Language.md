@@ -315,10 +315,10 @@ Run in this order:
 | `model` | base model and LoRAs loaded | `@model @clip @vae` | same |
 | `every_model` | inside every model load (base, refiner, video, ...) | `@model @clip @vae` | same |
 | `pre_sample` | before the main sampler | `@model @clip @vae @positive @negative @latent @init_image @mask` | `@model @positive @negative @latent` |
-| `post_sample` | after the main sampler, before the refiner | `@latent @model @vae @positive @negative` | `@latent` |
-| `pre_decode` | before the main VAE decode | `@latent @vae` | same |
-| `image` | after the main decode | `@image @vae @init_image @mask` | `@image` |
-| `final_image` | before the final save | `@media @image @vae` | `@media @image` |
+| `post_sample` | after the main sampler, before the refiner | `@latent @audio @model @vae @positive @negative` | `@latent @audio` |
+| `pre_decode` | before the main VAE decode | `@latent @audio @vae` | `@latent @audio @vae` |
+| `image` | after the main decode | `@image @audio @vae @init_image @mask` | `@image @audio` |
+| `final_image` | before the final save | `@media @image @audio @vae` | `@media @image @audio` |
 | `raw` | the finished workflow, after all of Swarm's steps (where top-level code runs) | none | none |
 
 - Any number of `on` blocks, same hook repeatable. Same-hook blocks run in source order.
@@ -339,10 +339,12 @@ Run in this order:
 | `@model`, `@clip`, `@vae` | current model, text encoder, VAE |
 | `@positive`, `@negative` | conditioning into the main sampler |
 | `@latent`, `@image` | current media as latent / image, converted with the VAE as needed |
+| `@audio` | the audio that goes with the current video (an audio latent before the decode, audio after it), or `null` |
 | `@media` | current media as-is (image, video, latent, ...) |
 | `@init_image`, `@mask` | user's init image and mask; read-only |
 
 - `@image`, `@latent`, `@media` share one tracker. Reading converts (each conversion added once); writing sets media and type; video stays video. `@media` never converts.
+- Models with joint audio and video latents (eg MiniMax H3) carry both in one latent right after sampling. `@latent` is its video part and `@audio` its audio part; writing one keeps the other.
 - An unset slot reads `null`.
 - Writes are type-checked (`@model` needs `MODEL`, `@positive` `CONDITIONING`, ...).
 
@@ -524,4 +526,26 @@ set SwarmKSampler(not new) { sigma_max: 14.6, sigma_min: 0.03, rho: 7 }
 # Debugging
 log SwarmKSampler
 log "nodes: " + count(*)
+```
+
+## 14. Writing scripts that stack
+
+The FlyPatch group can run several scripts in a row (after any prompt-tag scripts). At each build stage, every script runs its part for that stage, top to bottom, all on the same workflow. Each script keeps its own names and settings. A script that adds processing to the model, the latents or the output works with whatever the scripts above it made if it follows these rules:
+
+1. **Change things at the stage where they belong, through its slot, building on the current value.** Read the slot, add your nodes, write the slot:
+   - model patches: `on model:` with `@model`;
+   - latent work after sampling (upscale, refine): `on post_sample:` with `@latent` (and `@audio` for video with sound);
+   - swapping the decoder or processing the image: `on image:` / `on final_image:` with `@image`.
+2. **Don't look up Swarm's nodes by class when a slot exists.** A line like `VAEDecodeTiled[last].samples = ...` at the end sees whatever earlier scripts left, and fails when one of them replaced that node. When there's no slot (eg a sampler setting), do it in that stage's `on` block, and use `?` if another script might have replaced the node.
+3. **Replace by writing the slot (or rerouting), not by removing nodes.** ComfyUI skips nodes whose output isn't used, so a replaced decoder or sampler can simply stay. Removing it breaks the scripts after you that look for it.
+4. **Build on current values**, eg multiply the existing size, instead of assuming Swarm's defaults.
+5. **Keep the audio with the video.** For models with joint audio and video latents, split and join them around your nodes and write back both `@latent` and `@audio`.
+6. **One job per script. If where it goes in the list matters, say so in the description**, eg "put image-stage scripts below it".
+7. **Try it combined.** The editor previews one script on its own; generate with the scripts you mean it to stack with.
+
+A latent upscale that stacks, whatever ran before it:
+
+```
+on post_sample:
+    @latent = new LatentUpscaleBy { samples: @latent, upscale_method: "bislerp", scale_by: 1.5 }
 ```

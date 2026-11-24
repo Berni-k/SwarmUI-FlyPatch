@@ -1,5 +1,6 @@
 # MiniMax H3 latent upscale and Open-H3 Regenerate 2K refine
 # Upscales the video latents with the MiniMax H3 latent upscaler, then refines them with the Open-H3 Regenerate 2K LoRA (audio is kept as it is).
+# Works on the latents after the main sampler (and after any script above it that changed them), before Swarm decodes them.
 param upscale = 2.0 between 1 and 8		# Multiply the output resolution by this factor
 param loraStrength = 1.0 between 0 and 1.5	# Regenerate 2K LoRA strength
 param creativity = "Full (0.91 / 3 steps)" in ["Full (0.91 / 3 steps)", "Reduced (0.7 / 3 steps)", "Reduced fast (0.7 / 2 steps)"]	# Refine sigma schedule. Full adds the most detail but can change the scene; Reduced stays closer to the original
@@ -30,11 +31,7 @@ elif creativity ~ "Reduced":
 else:
 	refine_sigmas = "0.909375, 0.857143, 0.666667, 0"	# Official 3 step schedule
 
-# Get existing nodes
-swarm_k_sampler_initial = SwarmKSampler[first]			# Initial regular generation sampler
-separate_latent_initial = LTXVSeparateAVLatent[first]	# Regular generation output latents
-
-# Tweak reference inputs
+# Reference inputs: scaled up with the output
 on raw:
 	if exists(SwarmMiniMaxH3CollectReferences):
 		collect_ref = SwarmMiniMaxH3CollectReferences[first]
@@ -43,39 +40,26 @@ on raw:
 		if maxRefSize:
 			collect_ref.ref_image_size = "max"
 
-# Latent upscale, audio locked
-solid_mask = new SolidMask { value: 0 }
-set_latent_noise_mask = new SetLatentNoiseMask {
-	samples: separate_latent_initial.audio_latent,
-	mask: solid_mask.MASK,
-}
-minimax_h3_latent_upscal = new MinimaxH3LatentUpscaler3D {
-	model_name: upscaler_model,
-	mode: "scale by multiplier",
-	"mode.scale": upscale,
-	precision: "bf16",
-	latent: separate_latent_initial.video_latent,
-}
-ltxv_concat_av_latent = new LTXVConcatAVLatent {
-	video_latent: minimax_h3_latent_upscal.0,
-	audio_latent: set_latent_noise_mask.LATENT,
-}
-
-# Refiner: Regenerate 2K LoRA, euler, cfg 1, manual sigmas
-refine_model = new LoraLoaderModelOnly {
-	model: swarm_k_sampler_initial.model,
-	lora_name: regen_lora,
-	strength_model: loraStrength,
-}
-refine_sampler = new SamplerCustomAdvanced {
-	noise: new RandomNoise { noise_seed: swarm_k_sampler_initial.noise_seed },
-	guider: new BasicGuider { model: refine_model, conditioning: swarm_k_sampler_initial.positive },
-	sampler: new KSamplerSelect { sampler_name: "euler" },
-	sigmas: new ManualSigmas { sigmas: refine_sigmas },
-	latent_image: ltxv_concat_av_latent.latent,
-}
-
-# Final VAE decode
-ltxv_separate_av_latent = new LTXVSeparateAVLatent { av_latent: refine_sampler.output }
-VAEDecodeTiled[last].samples = ltxv_separate_av_latent.video_latent # Splice back into the final VAE decode
-VAEDecodeAudio[last].samples = ltxv_separate_av_latent.audio_latent # Splice back into the final VAE decode
+# Latent upscale and Regenerate 2K refine: takes the current video and audio latents (@latent, @audio) and passes on the refined ones
+on post_sample:
+	audio_locked = new SetLatentNoiseMask { samples: @audio, mask: new SolidMask { value: 0 } }
+	upscaled = new MinimaxH3LatentUpscaler3D {
+		model_name: upscaler_model,
+		mode: "scale by multiplier",
+		"mode.scale": upscale,
+		precision: "bf16",
+		latent: @latent,
+	}
+	joined = new LTXVConcatAVLatent { video_latent: upscaled.0, audio_latent: audio_locked.LATENT }
+	# Refiner: Regenerate 2K LoRA, euler, cfg 1, manual sigmas
+	refine_model = new LoraLoaderModelOnly { model: @model, lora_name: regen_lora, strength_model: loraStrength }
+	refined = new SamplerCustomAdvanced {
+		noise: new RandomNoise { noise_seed: $seed },
+		guider: new BasicGuider { model: refine_model, conditioning: @positive },
+		sampler: new KSamplerSelect { sampler_name: "euler" },
+		sigmas: new ManualSigmas { sigmas: refine_sigmas },
+		latent_image: joined.latent,
+	}
+	split = new LTXVSeparateAVLatent { av_latent: refined.output }
+	@latent = split.video_latent
+	@audio = split.audio_latent
