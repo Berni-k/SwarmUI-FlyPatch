@@ -352,6 +352,10 @@ SwarmSaveImageWS.images = big
     Check("model() name in another folder doesn't match", wrongFolder is not null && wrongFolder.Contains("no match"), wrongFolder);
     Check("model() glob doesn't match inside a folder name", Match("tail/add-*") == 0 && Match("*/add-detail-xl.safetensors") == 1, $"{Match("tail/add-*")}");
     int Match(string q) => ModelResolver.Match(q, ["detail/add-detail-xl.safetensors", "style.safetensors"]).Count;
+    // A model kept as downloaded, in a folder named after it (eg Hugging Face's 'name/diffusion_pytorch_model.safetensors'), is found by that name.
+    List<string> inFolder = ["Civit/H3/pi_h3_2step_dwd_adapter/diffusion_pytorch_model.safetensors", "Civit/H3/other.safetensors"];
+    Check("model() name finds a file in a folder of that name", ModelResolver.ResolveFirst(["pi_h3_2step_dwd_adapter_int8_convrot", "pi_h3_2step_dwd_adapter"], inFolder, false, "test") == inFolder[0]
+        && ModelResolver.ResolveFirst(["pi_h3_2step_dwd_adapter_int8_convrot", "pi_h3_2step_dwd_adapter*"], inFolder, false, "test") == inFolder[0]);
     Check("folder: subfolders allowed", ModelResolver.FolderNameMatcher.IsMatch("loras/Civit/MiniMax_H3") && !ModelResolver.FolderNameMatcher.IsMatch("loras/../x"));
     (WorkflowGenerator g, _) = Run("up = new UpscaleModelLoader { model_name: model([\"nothing-like-it\", \"UltraSharp\"]) }\nSwarmSaveImageWS.images = new ImageUpscaleWithModel { upscale_model: up, image: id(8) }");
     Check("model() list: a name matching several picks the shortest", g.Workflow.Properties().Any(p => $"{p.Value["inputs"]?["model_name"]}" == "4x-UltraSharp.pth"));

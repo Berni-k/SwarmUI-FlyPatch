@@ -7,7 +7,7 @@ require node "Load LakonLab Adapter", "pi-Flow Scheduler", "DWD Decode" from "ht
 # The DWD adapter LoRA. Any of these versions works; the first one installed is used.
 adapter = model([
 	"pi_h3_4step_dwd_adapter_int8_convrot",	# int8 (2.2 GB), what piFlow recommends
-	"pi_h3_4step_dwd_adapter",	# full precision (3.8 GB)
+	"pi_h3_4step_dwd_adapter",	# full precision (3.8 GB), also as downloaded, in its folder
 	"pi_h3_4step_dwd_adapter*",	# any other copy of it
 ], folder: "loras", from: "https://huggingface.co/Lakonik/pi-H3/resolve/main/pi_h3_4step_dwd_adapter_int8_convrot.safetensors")
 
