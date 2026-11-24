@@ -703,6 +703,16 @@ log "done"
     gw.CurrentModel = gw.CurrentModel.WithPath(["7", 0]);
     StageState.BeforeHook(gw, HookKind.PostSample);
     Check("stages: a model Swarm's sampler step changed is left as it is", $"{gw.CurrentModel.Path[0]}" == "7");
+    // A LoRA on the current model, as Swarm would have it before the sampler.
+    void WithLora(WorkflowGenerator g)
+    {
+        g.Workflow["20"] = JObject.Parse("""{"class_type": "LoraLoader", "inputs": {"model": ["4", 0], "clip": ["4", 1], "lora_name": "style.safetensors", "strength_model": 1, "strength_clip": 1}}""");
+        g.CurrentModel = new WGNodeData(["20", 0], g, WGNodeData.DT_MODEL, null);
+    }
+    (WorkflowGenerator gy, _) = StagedRun("on pre_sample:\n    bypass LoraLoader", WithLora, HookKind.PreSample, HookKind.PostSample);
+    Check("stages: the model put back after the sampler isn't a node 'on pre_sample' bypassed", !gy.Workflow.ContainsKey("20") && Link(gy.CurrentModel.Path) == "4:0", Link(gy.CurrentModel.Path));
+    (WorkflowGenerator gz, _) = StagedRun("on pre_sample:\n    @model = new FreeU_V2 { model: id(4).MODEL }\n    remove LoraLoader", WithLora, HookKind.PreSample, HookKind.PostSample);
+    Check("stages: the model put back after the sampler isn't a node 'on pre_sample' removed", !gz.Workflow.ContainsKey("20") && $"{gz.Workflow[$"{gz.CurrentModel.Path[0]}"]?["class_type"]}" == "FreeU_V2", Link(gz.CurrentModel.Path));
     SwarmUI.Text2Image.T2IModelCompatClass av = new() { ID = "test-av-stages", HasJointAVLatents = true };
     (WorkflowGenerator ga, PatchRun ra) = StagedRun("on post_sample:\n    log @latent == @sampled\n    @latent = id(5)\non pre_decode:\n    log @latent == @sampled\n    log @sampled",
         g =>
@@ -1183,6 +1193,72 @@ on raw:
     rb.RunHook(HookKind.Raw);
     Check("bypass: loading-model tracker moved", $"{gb.LoadingModel}" == $"{new JArray("4", 0)}" && !gb.Workflow.ContainsKey("11"), $"{gb.LoadingModel}");
     Check("bypass: mask tracker moved", $"{gb.FinalMask}" == $"{new JArray("8", 0)}" && !gb.Workflow.ContainsKey("12"), $"{gb.FinalMask}");
+}
+
+// ---- Removed nodes that Swarm would still use in later steps ----
+{
+    // Swarm's chain: loader #4 -> LoRA #20 -> the sampler; #30 sharpens the decoded image, made the way Swarm reuses nodes.
+    (WorkflowGenerator, string) Later(string source, Action<WorkflowGenerator> setup = null, HookKind hook = HookKind.Image)
+    {
+        WorkflowGenerator g = new() { Workflow = BaseWorkflow() };
+        g.Workflow["20"] = JObject.Parse("""{"class_type": "LoraLoader", "inputs": {"model": ["4", 0], "clip": ["4", 1], "lora_name": "style.safetensors", "strength_model": 1, "strength_clip": 1}}""");
+        g.Workflow["10"]["inputs"]["model"] = new JArray("20", 0);
+        g.CurrentModel = new WGNodeData(["4", 0], g, WGNodeData.DT_MODEL, null);
+        g.CurrentVae = new WGNodeData(["4", 2], g, WGNodeData.DT_VAE, null);
+        g.CurrentMedia = new WGNodeData(["8", 0], g, WGNodeData.DT_IMAGE, null);
+        g.NodeHelpers["modelloader_x.safetensors_Base"] = "20:0:20:1:4:2";
+        g.NodeHelpers["modelloader_y.safetensors_Refiner"] = "4:0:::4:2";
+        g.NodeHelpers["some-extension"] = "20";
+        setup?.Invoke(g);
+        PatchRun run = new(g, Parser.ParseSource(source)) { Info = MockInfo(), IsPreview = true };
+        run.Plan();
+        try
+        {
+            run.RunHook(hook);
+            return (g, null);
+        }
+        catch (Exception ex)
+        {
+            return (g, ex.Message);
+        }
+    }
+    JObject SharpenInputs() => new() { ["image"] = new JArray("8", 0), ["sharpen_radius"] = 1, ["sigma"] = 1.0, ["alpha"] = 1.0 };
+    string made = null;
+    (WorkflowGenerator gk, _) = Later("on image:\n    bypass LoraLoader", g => made = g.CreateNode("ImageSharpen", SharpenInputs()));
+    Check("later steps: a node still there is reused", made is not null && gk.CreateNode("ImageSharpen", SharpenInputs()) == made);
+    Check("later steps: a loaded model follows a bypass", gk.NodeHelpers.GetValueOrDefault("modelloader_x.safetensors_Base") == "4:0:4:1:4:2",
+        gk.NodeHelpers.GetValueOrDefault("modelloader_x.safetensors_Base"));
+    Check("later steps: other loaded models and other extensions' entries stay", gk.NodeHelpers["modelloader_y.safetensors_Refiner"] == "4:0:::4:2" && gk.NodeHelpers["some-extension"] == "20");
+    (WorkflowGenerator gr, _) = Later("on image:\n    bypass ImageSharpen", g => made = g.CreateNode("ImageSharpen", SharpenInputs()));
+    string again = gr.CreateNode("ImageSharpen", SharpenInputs());
+    Check("later steps: a removed node is made anew, not linked to", again != made && gr.Workflow.ContainsKey(again) && !gr.Workflow.ContainsKey(made), again);
+    (WorkflowGenerator gd, string removeError) = Later("on image:\n    reroute LoraLoader.MODEL -> CheckpointLoaderSimple.MODEL\n    remove LoraLoader");
+    Check("later steps: a loaded model with a removed node is loaded anew", removeError is null && !gd.NodeHelpers.ContainsKey("modelloader_x.safetensors_Base"), removeError);
+    // Audio attached to the video.
+    void WithAudio(WorkflowGenerator g)
+    {
+        g.Workflow["31"] = JObject.Parse("""{"class_type": "EmptyLatentImage", "inputs": {"width": 8, "height": 8, "batch_size": 1}}""");
+        g.CurrentMedia = new WGNodeData(["8", 0], g, WGNodeData.DT_VIDEO, null) { AttachedAudio = new WGNodeData(["31", 0], g, WGNodeData.DT_LATENT_AUDIO, null) };
+    }
+    (WorkflowGenerator gu, string audioReroute) = Later("on image:\n    reroute id(31).LATENT -> id(5).LATENT", WithAudio);
+    Check("later steps: attached audio follows a reroute", audioReroute is null && Link(gu.CurrentMedia.AttachedAudio.Path) == "5:0" && Link(gu.CurrentMedia.Path) == "8:0", audioReroute);
+    (_, string audioRemove) = Later("on image:\n    remove id(31)", WithAudio);
+    Check("later steps: attached audio can't be removed", audioRemove is not null && audioRemove.Contains("still uses it"), audioRemove);
+    (WorkflowGenerator gx, string audioRaw) = Later("on raw:\n    remove id(31)", WithAudio, HookKind.Raw);
+    Check("later steps: at the end it can be", audioRaw is null && !gx.Workflow.ContainsKey("31"), audioRaw);
+    // The mask crop, which Swarm puts back over the image after the sampler.
+    void WithCrop(WorkflowGenerator g)
+    {
+        g.Workflow["32"] = JObject.Parse("""{"class_type": "ImageSharpen", "inputs": {"image": ["8", 0], "sharpen_radius": 1, "sigma": 1.0, "alpha": 1.0}}""");
+        g.MaskShrunkInfo = new("5", "32", "10", "8");
+    }
+    (WorkflowGenerator gq, string cropBypass) = Later("on pre_sample:\n    bypass ImageSharpen", WithCrop, HookKind.PreSample);
+    Check("later steps: the mask crop follows a bypass", cropBypass is null && gq.MaskShrunkInfo == new WorkflowGenerator.ImageMaskCropData("5", "8", "10", "8"), $"{cropBypass} {gq.MaskShrunkInfo}");
+    (_, string cropRemove) = Later("on pre_sample:\n    remove ImageSharpen", WithCrop, HookKind.PreSample);
+    Check("later steps: the mask crop can't be removed", cropRemove is not null && cropRemove.Contains("still uses it"), cropRemove);
+    // In a branch, all of it goes back.
+    (WorkflowGenerator gn, string branchError) = Later("on pre_sample:\n    @model = branch id(20).MODEL:\n        bypass LoraLoader", null, HookKind.PreSample);
+    Check("later steps: a branch leaves what Swarm reuses as it was", branchError is null && gn.NodeHelpers["modelloader_x.safetensors_Base"] == "20:0:20:1:4:2" && gn.Workflow.ContainsKey("20"), branchError);
 }
 
 // ---- Workflow diff ----

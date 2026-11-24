@@ -232,19 +232,35 @@ public partial class PatchRun
         return token is JArray arr && arr.Count == 2 && $"{arr[0]}" == nodeId && arr[1].Type == JTokenType.Integer && arr[1].Value<int>() == outputIndex;
     }
 
-    /// <summary>Updates Swarm's tracked "current" data that points at an output, so later Swarm steps follow a reroute. Returns true if anything changed.</summary>
-    public bool ReplaceInTrackers(FlyValue from, JArray newPath)
+    /// <summary>
+    /// Updates Swarm's tracked "current" data that points at an output, so later Swarm steps follow a reroute. Returns true if anything changed.
+    /// </summary>
+    /// <param name="from">The output.</param>
+    /// <param name="newPath">What to point at instead.</param>
+    /// <param name="nodeGoes">True if the output's node is about to be removed: then what's only kept for later (the model to put back after the sampler, @sampled, loaded models Swarm would reuse) moves too.</param>
+    public bool ReplaceInTrackers(FlyValue from, JArray newPath, bool nodeGoes = false)
     {
         bool changed = false;
         bool Same(JArray path) => path is not null && IsLinkTo(path, from.NodeId, from.OutputIndex);
         WGNodeData Fix(WGNodeData data)
         {
-            if (data is not null && Same(data.Path))
+            if (data is null)
+            {
+                return null;
+            }
+            WGNodeData result = data;
+            if (Same(data.Path))
             {
                 changed = true;
-                return data.WithPath(newPath);
+                result = data.WithPath(newPath);
             }
-            return data;
+            if (Same(data.AttachedAudio?.Path))
+            {
+                changed = true;
+                result = ReferenceEquals(result, data) ? data.Duplicate() : result;
+                result.AttachedAudio = data.AttachedAudio.WithPath(newPath);
+            }
+            return result;
         }
         JArray FixPath(JArray path)
         {
@@ -254,6 +270,16 @@ public partial class PatchRun
                 return newPath;
             }
             return path;
+        }
+        // Swarm keeps the mask crop's nodes by ID, always meaning their first output.
+        string FixMaskNode(string id)
+        {
+            if (id is not null && id == from.NodeId && from.OutputIndex == 0 && newPath[1].Value<int>() == 0)
+            {
+                changed = true;
+                return $"{newPath[0]}";
+            }
+            return id;
         }
         G.CurrentModel = Fix(G.CurrentModel);
         G.CurrentTextEnc = Fix(G.CurrentTextEnc);
@@ -267,18 +293,49 @@ public partial class PatchRun
         G.LoadingModel = FixPath(G.LoadingModel);
         G.LoadingClip = FixPath(G.LoadingClip);
         G.LoadingVAE = FixPath(G.LoadingVAE);
+        G.FinalTrimLatent = FixPath(G.FinalTrimLatent);
+        G.DynamicLoraHooks = FixPath(G.DynamicLoraHooks);
+        if (G.MaskShrunkInfo is not null)
+        {
+            // Not the bounds node: it has several outputs, all used.
+            G.MaskShrunkInfo = G.MaskShrunkInfo with
+            {
+                CroppedMask = FixMaskNode(G.MaskShrunkInfo.CroppedMask),
+                MaskedLatent = FixMaskNode(G.MaskShrunkInfo.MaskedLatent),
+                ScaledImage = FixMaskNode(G.MaskShrunkInfo.ScaledImage)
+            };
+        }
         for (int i = 0; i < BranchResults.Count; i++)
         {
             BranchResults[i] = FixPath(BranchResults[i]);
         }
+        if (nodeGoes)
+        {
+            StageState state = StageState.For(G);
+            state.ModelBeforeSampler = Fix(state.ModelBeforeSampler);
+            state.Sampled = Fix(state.Sampled);
+            RedirectCachedModels(from, newPath);
+        }
         return changed;
     }
 
-    /// <summary>The outputs Swarm's trackers (and running 'branch' blocks) currently point at (the same ones <see cref="ReplaceInTrackers"/> updates), as [id, index] links.</summary>
+    /// <summary>The outputs Swarm's trackers (and running 'branch' blocks) currently point at (ones <see cref="ReplaceInTrackers"/> updates), as [id, index] links.</summary>
     public IEnumerable<JArray> TrackedPaths()
     {
-        JArray[] paths = [G.CurrentModel?.Path, G.CurrentTextEnc?.Path, G.CurrentVae?.Path, G.CurrentAudioVae?.Path, G.CurrentMedia?.Path, G.BasicInputImage?.Path,
+        List<JArray> paths = [G.CurrentModel?.Path, G.CurrentTextEnc?.Path, G.CurrentVae?.Path, G.CurrentAudioVae?.Path, G.CurrentMedia?.Path, G.BasicInputImage?.Path,
             G.FinalPrompt, G.FinalNegativePrompt, G.FinalMask, G.LoadingModel, G.LoadingClip, G.LoadingVAE, .. BranchResults];
+        if (CurrentHook is not HookKind.Raw)
+        {
+            // Only matters while there are steps left to use it.
+            paths.AddRange([G.CurrentMedia?.AttachedAudio?.Path, G.BasicInputImage?.AttachedAudio?.Path, G.FinalTrimLatent, G.DynamicLoraHooks]);
+            foreach (string maskNode in new[] { G.MaskShrunkInfo?.BoundsNode, G.MaskShrunkInfo?.CroppedMask, G.MaskShrunkInfo?.ScaledImage })
+            {
+                if (maskNode is not null)
+                {
+                    paths.Add([maskNode, 0]);
+                }
+            }
+        }
         return paths.Where(p => FlyValue.IsLinkArray(p, null));
     }
 
@@ -286,6 +343,71 @@ public partial class PatchRun
     public HashSet<string> TrackedNodeIds()
     {
         return [.. TrackedPaths().Select(p => $"{p[0]}")];
+    }
+
+    /// <summary>Start of the keys of models already loaded, in Swarm's <see cref="WorkflowGenerator.NodeHelpers"/>. Their values are 'id:index' of the model, CLIP and VAE, joined by ':' (empty parts where there's none).</summary>
+    public const string CachedModelKey = "modelloader_";
+
+    /// <summary>Starts of the keys of single nodes Swarm reuses (its CreateNode, VAE loaders, prompts), in its <see cref="WorkflowGenerator.NodeHelpers"/>. Their values are the node's ID.</summary>
+    public static readonly string[] CachedNodeKeys = ["__generic_node__", "vaeloader-", "__cond_direct____"];
+
+    /// <summary>The outputs of a node that are kept for later: by loaded models Swarm would reuse, as the model to put back after the sampler, or as @sampled.</summary>
+    public HashSet<int> KeptOutputs(string id)
+    {
+        HashSet<int> outputs = [];
+        foreach (string[] parts in G.NodeHelpers.Where(h => h.Key.StartsWith(CachedModelKey)).Select(h => h.Value.Split(':')))
+        {
+            for (int i = 0; i + 1 < parts.Length; i += 2)
+            {
+                if (parts[i] == id && int.TryParse(parts[i + 1], out int index))
+                {
+                    outputs.Add(index);
+                }
+            }
+        }
+        StageState state = StageState.For(G);
+        foreach (JArray path in new[] { state.ModelBeforeSampler?.Path, state.Sampled?.Path })
+        {
+            if (FlyValue.IsLinkArray(path, null) && $"{path[0]}" == id)
+            {
+                outputs.Add(path[1].Value<int>());
+            }
+        }
+        return outputs;
+    }
+
+    /// <summary>Points loaded models that Swarm would reuse from an output of a node that's about to be removed at another one.</summary>
+    public void RedirectCachedModels(FlyValue from, JArray newPath)
+    {
+        foreach ((string key, string value) in G.NodeHelpers.Where(h => h.Key.StartsWith(CachedModelKey)).ToList())
+        {
+            string[] parts = value.Split(':');
+            for (int i = 0; i + 1 < parts.Length; i += 2)
+            {
+                if (parts[i] == from.NodeId && parts[i + 1] == $"{from.OutputIndex}")
+                {
+                    parts[i] = $"{newPath[0]}";
+                    parts[i + 1] = $"{newPath[1]}";
+                }
+            }
+            G.NodeHelpers[key] = string.Join(':', parts);
+        }
+    }
+
+    /// <summary>
+    /// Makes Swarm forget a removed node it would otherwise reuse, so a later step (Swarm's or another extension's) that asks for the same node
+    /// makes it anew instead of linking to nothing. Only Swarm's own entries: other extensions' ones can mean anything.
+    /// </summary>
+    public void ForgetCachedNode(string id)
+    {
+        foreach ((string key, string value) in G.NodeHelpers.ToList())
+        {
+            bool stale = key.StartsWith(CachedModelKey) ? value.Split(':').Where((_, i) => i % 2 == 0).Contains(id) : value == id && CachedNodeKeys.Any(key.StartsWith);
+            if (stale)
+            {
+                G.NodeHelpers.Remove(key);
+            }
+        }
     }
 
     /// <summary>Returns the given node and every node of the workflow upstream of it.</summary>
@@ -385,7 +507,7 @@ public partial class PatchRun
             {
                 if (tracked.Contains(id))
                 {
-                    throw new FlyPatchException($"can't remove #{id} ({ClassOf(id)}): Swarm still uses it as current data for later steps; assign the slot to something else first");
+                    throw new FlyPatchException($"can't remove #{id} ({ClassOf(id)}): Swarm still uses it as current data for later steps; assign the slot to something else first, or use 'bypass'");
                 }
             }
         }
@@ -407,6 +529,13 @@ public partial class PatchRun
         Removed[id] = CurrentLine;
         NoteLine(LineAffected, id);
         Touched.Remove(id);
+        ForgetCachedNode(id);
+        StageState state = StageState.For(G);
+        if ($"{state.ModelBeforeSampler?.Path?[0]}" == id)
+        {
+            // There's no model to put back after the sampler: later steps keep the sampler's.
+            state.ModelBeforeSampler = null;
+        }
     }
 
     /// <summary>Removes a node, connecting each of its used outputs straight to a matching input's source.</summary>
@@ -453,7 +582,22 @@ public partial class PatchRun
                     }
                 }
             }
-            ReplaceInTrackers(from, passPath);
+            ReplaceInTrackers(from, passPath, true);
+        }
+        foreach (int outIndex in KeptOutputs(id).Where(o => !usedOutputs.Contains(o)))
+        {
+            try
+            {
+                ReplaceInTrackers(FlyValue.FromOutput(id, outIndex), FindBypassSource(id, className, def, inputs, outIndex, via), true);
+            }
+            catch (FlyPatchException)
+            {
+                // Nothing to pass through, and nothing in the workflow needs it: DropNode makes Swarm forget it.
+            }
+        }
+        if (BranchResults.Count == 0 && TrackedNodeIds().Contains(id))
+        {
+            throw new FlyPatchException($"can't bypass #{id} ({className}): Swarm still uses it for later steps, and can't use what would replace it there");
         }
         DropNode(id);
         G.UsedInputs = null;
@@ -554,11 +698,18 @@ public partial class PatchRun
     /// <summary>The results of the 'branch' blocks running, innermost last. Reroutes and bypasses move them like Swarm's trackers.</summary>
     public List<JArray> BranchResults = [];
 
-    /// <summary>Remembers Swarm's tracked data (what <see cref="ReplaceInTrackers"/> updates); calling the result puts it back.</summary>
+    /// <summary>
+    /// Remembers Swarm's tracked data (what <see cref="ReplaceInTrackers"/> updates) and which nodes it would reuse; calling the result puts them back.
+    /// </summary>
     public Action SaveTrackers()
     {
         WGNodeData model = G.CurrentModel, textEnc = G.CurrentTextEnc, vae = G.CurrentVae, audioVae = G.CurrentAudioVae, media = G.CurrentMedia, initImage = G.BasicInputImage;
         JArray prompt = G.FinalPrompt, negative = G.FinalNegativePrompt, mask = G.FinalMask, loadingModel = G.LoadingModel, loadingClip = G.LoadingClip, loadingVae = G.LoadingVAE;
+        JArray trimLatent = G.FinalTrimLatent, loraHooks = G.DynamicLoraHooks;
+        WorkflowGenerator.ImageMaskCropData maskCrop = G.MaskShrunkInfo;
+        StageState state = StageState.For(G);
+        WGNodeData modelBeforeSampler = state.ModelBeforeSampler, sampled = state.Sampled;
+        Dictionary<string, string> helpers = new(G.NodeHelpers);
         return () =>
         {
             G.CurrentModel = model;
@@ -573,6 +724,17 @@ public partial class PatchRun
             G.LoadingModel = loadingModel;
             G.LoadingClip = loadingClip;
             G.LoadingVAE = loadingVae;
+            G.FinalTrimLatent = trimLatent;
+            G.DynamicLoraHooks = loraHooks;
+            G.MaskShrunkInfo = maskCrop;
+            state.ModelBeforeSampler = modelBeforeSampler;
+            state.Sampled = sampled;
+            // In place, as others may hold on to the same dictionary.
+            G.NodeHelpers.Clear();
+            foreach ((string key, string value) in helpers)
+            {
+                G.NodeHelpers[key] = value;
+            }
         };
     }
 

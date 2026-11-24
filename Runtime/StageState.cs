@@ -11,7 +11,7 @@ namespace FlyPatch.Runtime;
 /// </summary>
 public class StageState
 {
-    /// <summary>Swarm's current model when 'on pre_sample' started.</summary>
+    /// <summary>Swarm's current model when 'on pre_sample' started (follows a 'bypass' of its node; null if its node was removed).</summary>
     public WGNodeData ModelBeforeSampler;
 
     /// <summary>The model 'on pre_sample' blocks gave the main sampler, or null if they left it as it was.</summary>
@@ -42,7 +42,7 @@ public class StageState
         {
             state.Sampled = g.CurrentMedia;
             // Put the model back as it was before 'on pre_sample', unless Swarm's sampler step changed it meanwhile (then it built on it).
-            if (state.SamplerModel is not null && g.CurrentModel is not null && JToken.DeepEquals(g.CurrentModel.Path, state.SamplerModel.Path))
+            if (state.SamplerModel is not null && state.ModelBeforeSampler is not null && g.CurrentModel is not null && JToken.DeepEquals(g.CurrentModel.Path, state.SamplerModel.Path))
             {
                 g.CurrentModel = state.ModelBeforeSampler;
             }
