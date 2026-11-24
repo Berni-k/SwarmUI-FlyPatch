@@ -44,6 +44,8 @@ See the [full language reference](docs/FlyPatch_Language.md) for everything a sc
 
 Scripts can declare settings (`param strength = 0.4 between 0 and 1`). Each one becomes a slider, checkbox, dropdown or text box in the FlyPatch group, so a saved script can be tuned without opening the editor.
 
+To combine scripts, press **+ Add script** under the last one. They run from top to bottom, each working on what the ones above it did, each with its own settings.
+
 ### From the prompt
 
 Saved scripts also run straight from the prompt, with Swarm's tag syntax:

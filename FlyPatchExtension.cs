@@ -67,7 +67,7 @@ public class FlyPatchExtension : Extension
         // a script over about 4 KB and then silently keeps an older value. The FlyPatch group remembers them itself, together, in the browser's
         // local storage (flypatch.js). Metadata, presets and reuse don't use this flag.
         ScriptParam = T2IParamTypes.Register<string>(new("FlyPatch Script",
-            "The FlyPatch script that modifies the generated ComfyUI workflow (the whole text, so it works on any server).\nSee the FlyPatch extension's docs/FlyPatch_Language.md for the language.",
+            "The FlyPatch script that modifies the generated ComfyUI workflow (the whole text, so it works on any server).\nSeveral scripts run one after the other: they're separated by a line holding only an ASCII record separator (U+001E), and FlyPatch Script Name and FlyPatch Settings hold one entry per script the same way. The FlyPatch group writes these.\nSee the FlyPatch extension's docs/FlyPatch_Language.md for the language.",
             "", Group: FlyPatchGroup, ViewType: ParamViewType.BIG, FeatureFlag: "comfyui", Permission: ComfyUIBackendExtension.PermDynamicCustomWorkflows, OrderPriority: 1, ChangeWeight: 0, DoNotSave: true));
         SettingsParam = T2IParamTypes.Register<string>(new("FlyPatch Settings",
             "Values for the FlyPatch Script's settings (its 'param' lines), as 'name=value' separated by commas, eg 'upscale=1.5, method=lanczos' (quote a value that has commas). Settings left out keep the script's defaults.\nThe setting controls in the FlyPatch group fill this in. In a preset, '{value}' keeps the current settings, so a preset can change just some of them.",
@@ -94,7 +94,8 @@ public class FlyPatchExtension : Extension
 
     /// <summary>
     /// Plan step: parses the scripts and prepares the per-generation run state. Scripts from '&lt;flypatch:name&gt;' prompt tags run first, in prompt order,
-    /// each on its own (own names, settings and line numbers); then the FlyPatch Script (or the editor's text, in previews), which builds on them.
+    /// each on its own (own names, settings and line numbers); then the FlyPatch group's scripts in order (or the editor's text, in previews), each
+    /// building on what the ones before it did.
     /// </summary>
     public static void RunPlan(WorkflowGenerator g)
     {
@@ -105,25 +106,24 @@ public class FlyPatchExtension : Extension
             string label = $"'{tagRun.Name}' (from the prompt)";
             runs.Add(new PatchRun(g, ScriptCache.Get(tagRun.Text, label)) { Label = label, Settings = tagRun.Settings });
         }
-        string text = ScriptOverride.Value;
-        if (text is null && g.UserInput is not null)
+        if (ScriptOverride.Value is string previewText)
         {
-            g.UserInput.TryGet(ScriptParam, out text);
-            if (string.IsNullOrWhiteSpace(text))
+            // The editor's preview: its text, with the settings it sends (the edited script's own). Previews always get a run (even an empty
+            // script), to record which nodes each hook's slots point at.
+            if (!string.IsNullOrWhiteSpace(previewText) || Capture.Value is not null)
             {
-                text = SavedScriptByName(g.UserInput);
+                PatchRun run = new(g, ScriptCache.Get(previewText));
+                if (g.UserInput is not null && g.UserInput.TryGet(SettingsParam, out string settingsText))
+                {
+                    run.Settings = FlyPatchPromptTags.ParseSettings(ScriptList.Split(settingsText).FirstOrDefault(), out run.BadSettings);
+                }
+                runs.Add(run);
+                Capture.Value?.Add(run);
             }
         }
-        // Editor previews always get a run for the script (even an empty one), to record which nodes each hook's slots point at.
-        if (!string.IsNullOrWhiteSpace(text) || Capture.Value is not null)
+        else if (g.UserInput is not null)
         {
-            PatchRun run = new(g, ScriptCache.Get(text ?? ""));
-            if (g.UserInput is not null && g.UserInput.TryGet(SettingsParam, out string settingsText))
-            {
-                run.Settings = FlyPatchPromptTags.ParseSettings(settingsText, out run.BadSettings);
-            }
-            runs.Add(run);
-            Capture.Value?.Add(run);
+            runs.AddRange(GroupRuns(g));
         }
         if (runs.Count == 0)
         {
@@ -136,13 +136,72 @@ public class FlyPatchExtension : Extension
         }
     }
 
-    /// <summary>
-    /// The saved script named by FlyPatch Script Name, for a generation that names a script without its text (eg a preset that only holds the name),
-    /// or null. Its text goes into FlyPatch Script, so the image's metadata carries it like any other.
-    /// </summary>
-    public static string SavedScriptByName(T2IParamInput input)
+    /// <summary>One of the FlyPatch group's scripts: the same entry of the FlyPatch Script, Script Name and Settings parameters (see <see cref="ScriptList"/>).</summary>
+    public record GroupScript(string Name, string Text, string Settings);
+
+    /// <summary>The FlyPatch group's scripts from the three parameters' values, entry by entry (an entry a parameter lacks counts as empty). Entries with neither text nor name are left out.</summary>
+    public static List<GroupScript> GroupScripts(string scripts, string names, string settings)
     {
-        if (!input.TryGet(ScriptNameParam, out string written) || FlyPatchAPI.CleanName(written) is not string name)
+        List<string> texts = ScriptList.Split(scripts ?? ""), nameList = ScriptList.Split(names ?? ""), settingList = ScriptList.Split(settings ?? "");
+        int count = Math.Max(texts.Count, Math.Max(nameList.Count, settingList.Count));
+        List<GroupScript> result = [];
+        for (int i = 0; i < count; i++)
+        {
+            GroupScript script = new(i < nameList.Count ? nameList[i].Trim() : "", i < texts.Count ? texts[i] : "", i < settingList.Count ? settingList[i] : "");
+            if (!string.IsNullOrWhiteSpace(script.Text) || script.Name.Length > 0)
+            {
+                result.Add(script);
+            }
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// The runs for the FlyPatch group's scripts, in order. A script named without its text (eg a preset that only holds the name) gets the saved
+    /// script's text, which then goes into FlyPatch Script, so the image's metadata carries it like any other.
+    /// </summary>
+    public static List<PatchRun> GroupRuns(WorkflowGenerator g)
+    {
+        T2IParamInput input = g.UserInput;
+        input.TryGet(ScriptParam, out string scripts);
+        input.TryGet(ScriptNameParam, out string names);
+        input.TryGet(SettingsParam, out string settings);
+        List<GroupScript> group = GroupScripts(scripts, names, settings);
+        List<PatchRun> runs = [];
+        bool filledIn = false;
+        for (int i = 0; i < group.Count; i++)
+        {
+            GroupScript script = group[i];
+            if (string.IsNullOrWhiteSpace(script.Text) && SavedScriptText(input, script.Name) is string saved)
+            {
+                script = script with { Text = saved };
+                group[i] = script;
+                filledIn = true;
+            }
+            if (string.IsNullOrWhiteSpace(script.Text))
+            {
+                continue;
+            }
+            // With several scripts, errors say which one (with one, they read as before).
+            string label = group.Count < 2 ? null : script.Name.Length > 0 ? $"'{script.Name}' (script {i + 1})" : $"script {i + 1}";
+            PatchRun run = new(g, ScriptCache.Get(script.Text, label)) { Label = label };
+            run.Settings = FlyPatchPromptTags.ParseSettings(script.Settings, out run.BadSettings);
+            runs.Add(run);
+            Capture.Value?.Add(run);
+        }
+        if (filledIn)
+        {
+            input.Set(ScriptParam, ScriptList.Join(group.Select(s => s.Text)));
+            input.Set(ScriptNameParam, ScriptList.Join(group.Select(s => s.Name)));
+            input.Set(SettingsParam, ScriptList.Join(group.Select(s => s.Settings)));
+        }
+        return runs;
+    }
+
+    /// <summary>The text of the saved script of the given name, for a script the parameters name without its text, or null.</summary>
+    public static string SavedScriptText(T2IParamInput input, string written)
+    {
+        if (FlyPatchAPI.CleanName(written) is not string name)
         {
             return null;
         }
@@ -154,12 +213,10 @@ public class FlyPatchExtension : Extension
         string path = FlyPatchAPI.FindScript(session, name);
         if (path is null)
         {
-            Logs.Warning($"FlyPatch: the script '{name}' named by FlyPatch Script Name isn't saved on this server, so no script ran.");
+            Logs.Warning($"FlyPatch: the script '{name}' named by FlyPatch Script Name isn't saved on this server, so it didn't run.");
             return null;
         }
-        string text = File.ReadAllText(path);
-        input.Set(ScriptParam, text);
-        return text;
+        return File.ReadAllText(path);
     }
 
     /// <summary>Runs every scheduled block for the given hook, if this generation has patches.</summary>

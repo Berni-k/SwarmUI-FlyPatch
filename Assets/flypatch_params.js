@@ -1,4 +1,58 @@
 /**
+ * Several values in one parameter: the FlyPatch group's scripts are kept in the FlyPatch Script, Script Name and Settings parameters, entry by
+ * entry. Entries are joined by a line holding only ASCII's record separator (U+001E); a record separator or escape (U+001B) inside an entry gets
+ * an escape in front. A single entry is written as it is, so one script looks exactly like a plain value. Same rules as Lang/ScriptList.cs.
+ */
+class FlyPatchList {
+    /** The separator character between entries. */
+    static separator = '\u001E';
+
+    /** The escape character: the character after it is part of the entry. */
+    static escape = '\u001B';
+
+    /** Joins entries (strings) into one value. */
+    static join(entries) {
+        let escaped = [];
+        for (let entry of entries) {
+            escaped.push(`${entry || ''}`.replaceAll(FlyPatchList.escape, FlyPatchList.escape + FlyPatchList.escape).replaceAll(FlyPatchList.separator, FlyPatchList.escape + FlyPatchList.separator));
+        }
+        return escaped.join(`\n${FlyPatchList.separator}\n`);
+    }
+
+    /** Splits a value into its entries (one entry for a plain value). */
+    static split(value) {
+        let text = `${value || ''}`;
+        let entries = [];
+        let current = '';
+        for (let i = 0; i < text.length; i++) {
+            let c = text[i];
+            if (c == FlyPatchList.escape && i + 1 < text.length) {
+                i++;
+                current += text[i];
+            }
+            else if (c == FlyPatchList.separator) {
+                entries.push(current);
+                current = '';
+            }
+            else {
+                current += c;
+            }
+        }
+        entries.push(current);
+        // The separator's own line breaks belong to the joiner, not the entries.
+        for (let i = 0; i < entries.length; i++) {
+            if (i > 0 && entries[i].startsWith('\n')) {
+                entries[i] = entries[i].substring(1);
+            }
+            if (i < entries.length - 1 && entries[i].endsWith('\n')) {
+                entries[i] = entries[i].substring(0, entries[i].length - 1);
+            }
+        }
+        return entries;
+    }
+}
+
+/**
  * Controls for one script's 'param' lines, built with Swarm's own parameter inputs (slider, number, checkbox, dropdown or text, with the usual
  * '?' help). The script text keeps its defaults: the values set with the controls are settings ('name=value', see parseSettings), which the
  * FlyPatch group keeps in the FlyPatch Settings parameter, so they show in image metadata and presets can set them.

@@ -597,6 +597,26 @@ log "done"
     Check("missing node error explains manual install", withoutSource is not null && withoutSource.Contains("ComfyUI-Manager") && withoutSource.Contains("from \"<repository URL>\""), withoutSource);
 }
 
+// ---- Several scripts in one parameter (ScriptList) ----
+{
+    string rs = "\u001E", esc = "\u001B";
+    Check("script list: one script is written as it is", ScriptList.Join(["a = 1\nlog a\n"]) == "a = 1\nlog a\n" && ScriptList.Split("a = 1\nlog a\n").Single() == "a = 1\nlog a\n");
+    Check("script list: a plain value is one entry, null none", ScriptList.Split("x").Count == 1 && ScriptList.Split("").Single() == "" && ScriptList.Split(null).Count == 0);
+    string joined = ScriptList.Join(["first\n", "second", ""]);
+    Check("script list: joined by the separator on its own line", joined == $"first\n\n{rs}\nsecond\n{rs}\n", joined.Replace(rs, "<RS>"));
+    Check("script list: round trip keeps line breaks and empty entries", ScriptList.Split(joined).SequenceEqual(["first\n", "second", ""]), string.Join("|", ScriptList.Split(joined)));
+    string[] tricky = [$"has {rs} a separator", $"has {esc} an escape", $"{rs}{esc}{rs}", "\n", "\n\nboth ends\n\n"];
+    List<string> back = ScriptList.Split(ScriptList.Join(tricky));
+    Check("script list: special characters and edge line breaks survive", back.SequenceEqual(tricky), string.Join(" | ", back.Select(b => b.Replace(rs, "<RS>").Replace(esc, "<ESC>").Replace("\n", "\\n"))));
+    List<FlyPatch.FlyPatchExtension.GroupScript> group = FlyPatch.FlyPatchExtension.GroupScripts(ScriptList.Join(["a", "", "c"]), ScriptList.Join(["A", "", "C"]), ScriptList.Join(["x=1", "", ""]));
+    Check("group scripts: entries line up, empty ones are left out", group.Count == 2 && group[0] == new FlyPatch.FlyPatchExtension.GroupScript("A", "a", "x=1") && group[1] == new FlyPatch.FlyPatchExtension.GroupScript("C", "c", ""), string.Join("; ", group));
+    List<FlyPatch.FlyPatchExtension.GroupScript> uneven = FlyPatch.FlyPatchExtension.GroupScripts(ScriptList.Join(["a", "b"]), "only-first-name", null);
+    Check("group scripts: an entry a parameter lacks counts as empty", uneven.Count == 2 && uneven[0].Name == "only-first-name" && uneven[1].Name == "" && uneven[1].Settings == "", string.Join("; ", uneven));
+    List<FlyPatch.FlyPatchExtension.GroupScript> nameOnly = FlyPatch.FlyPatchExtension.GroupScripts("", ScriptList.Join(["", "saved/one"]), "");
+    Check("group scripts: a name without text is kept (its saved script runs)", nameOnly.Count == 1 && nameOnly[0].Name == "saved/one" && nameOnly[0].Text == "", string.Join("; ", nameOnly));
+    Check("group scripts: nothing at all", FlyPatch.FlyPatchExtension.GroupScripts("", "", "").Count == 0);
+}
+
 // ---- require model_class ----
 {
     RequireStmt rc = (RequireStmt)Parser.ParseSource("require model_class \"minimax-h3\", \"flux-1*\"\nlog 1").Statements[0];

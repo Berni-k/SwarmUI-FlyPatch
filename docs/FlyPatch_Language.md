@@ -294,7 +294,14 @@ param tiled = false
 - Each `param` gets a control with its script in the FlyPatch group (slider, dropdown, checkbox or box). The script keeps its defaults: values you change go into the **FlyPatch Settings** parameter as `name=value`, separated by commas (eg `strength=0.8, method=bilinear`; quote a value that has commas). Only values that differ from the default are kept there, and it shows in image metadata.
 - Picking another script in the group clears the settings. Settings for names the script has no `param` for are ignored with a warning (the group shows them too).
 - Presets can hold FlyPatch Settings on its own. Swarm starts it as `{value} ...` in the preset dialog: `{value}` stands for the current settings, so `{value} strength=0.9` changes only `strength` and keeps the rest; without `{value}` the preset replaces all of them. The FlyPatch Script, its name and the prompt scripts start without `{value}`, so a preset replaces those. A preset that holds only FlyPatch Script Name uses the saved script of that name.
-- The editor's preview uses the current settings too, so it matches what generates.
+- The editor's preview uses the script's current settings too, so it matches what generates.
+
+**Several scripts.** **+ Add script** in the FlyPatch group adds another script, which runs after the ones above it and works on what they did (each with its own settings, and its own name in error messages). **Remove**, or choosing **None**, takes one out.
+
+- They're kept in the same parameters, entry by entry: FlyPatch Script holds the scripts, FlyPatch Script Name their names and FlyPatch Settings their settings, separated by a line holding only an ASCII record separator (U+001E, invisible in most places). A record separator or escape (U+001B) inside a script gets an escape in front. One script is stored exactly as before, so presets and images from before keep working.
+- Image info lists the scripts under their names.
+- With several scripts, a `{value} strength=0.9` settings preset adds to the last script's settings.
+- The editor previews the script you're editing on its own (with its settings), not the ones above it.
 - The control's label is the name made readable (`upscale_factor` and `upscaleFactor` both show as "Upscale factor"), or the text after `as`. The label is only for the control: scripts and prompt tags still use the name.
 - A prompt tag can set them for one run of a saved script: `<flypatch[strength=0.8, method=bilinear]:blend>` (see section 12). Values are checked against the range and choices.
 
@@ -431,7 +438,7 @@ A saved script can also run from the prompt, with Swarm's tag syntax:
 
 How it runs:
 
-- Each tag's script runs on its own (its own names and settings), in prompt order, before the FlyPatch Script, which builds on them. The same script can be tagged twice.
+- Each tag's script runs on its own (its own names and settings), in prompt order, before the FlyPatch group's scripts, which build on them. The same script can be tagged twice.
 - Errors name the script: `FlyPatch 'blend' (from the prompt) line 3: ...`.
 - In the editor, prompt-tag scripts are part of Swarm's workflow: the preview's Original and Patched views both include them.
 

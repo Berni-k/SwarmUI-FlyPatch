@@ -171,7 +171,24 @@
     font-size: 0.8rem;
 }
 /* The only button in the group, so it takes the full width; the gap under it sets the script's settings apart. */
-.flypatch-script-edit.basic-button {
+/* One row per script; with several, a thin line between them. */
+.flypatch-script-row + .flypatch-script-row {
+    border-top: 1px solid var(--light-border);
+    padding-top: 0.6rem;
+}
+/* Edit Script (and Remove, with several scripts) under each script. */
+.flypatch-row-buttons {
+    display: flex;
+    gap: 0.4rem;
+    margin-bottom: 0.9rem;
+}
+.flypatch-row-buttons .flypatch-script-edit.basic-button {
+    flex: 1;
+}
+.flypatch-row-buttons .flypatch-script-remove.basic-button {
+    flex: 0 0 auto;
+}
+.flypatch-script-add.basic-button {
     display: block;
     width: 100%;
     margin-bottom: 0.9rem;
