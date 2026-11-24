@@ -152,10 +152,16 @@
     font-size: 0.8rem;
 }
 /* The only button in the group, so it takes the full width; the gap under it sets the script's settings apart. */
-/* One row per script; with several, a thin line between them. */
-.flypatch-script-row + .flypatch-script-row {
-    border-top: 1px solid var(--light-border);
-    padding-top: 0.6rem;
+/* One row per script. With several, each sits in its own outlined box with an accent edge, so it's clear where one ends; a single script stays plain. */
+.flypatch-several .flypatch-script-row {
+    border: 1px solid var(--light-border);
+    border-left: 3px solid var(--emphasis);
+    border-radius: 0.5rem;
+    padding: 0.4rem 0.6rem 0.1rem;
+    margin-bottom: 0.8rem;
+}
+.flypatch-several .flypatch-script-add.basic-button {
+    margin-top: 0;
 }
 /* Edit Script (and Remove, with several scripts) under each script. */
 .flypatch-row-buttons {

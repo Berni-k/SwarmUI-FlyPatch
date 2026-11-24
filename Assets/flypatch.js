@@ -1917,6 +1917,7 @@ class FlyPatchHelper {
             html += `<button class="basic-button flypatch-script-add" title="Add another script, which runs after the ones above">+ Add script</button>`;
         }
         this.root.innerHTML = html;
+        this.root.classList.toggle('flypatch-several', this.entries.length > 1);
         let rows = this.root.querySelectorAll('.flypatch-script-row');
         for (let i = 0; i < rows.length; i++) {
             this.bindRow(i, rows[i]);
