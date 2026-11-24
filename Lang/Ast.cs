@@ -136,6 +136,19 @@ public class NodeLiteralExpr : Expr
     public List<FieldAssign> Fields = [];
 }
 
+/// <summary>
+/// 'branch value:' with a block, as the value of an assignment: the block's changes to the nodes the value is built from go into copies of
+/// them, and the result is the copy of the value. The workflow itself stays as it was.
+/// </summary>
+public class BranchExpr : Expr
+{
+    /// <summary>The value to branch from.</summary>
+    public Expr Source;
+
+    /// <summary>The statements that change the branch.</summary>
+    public List<Stmt> Body = [];
+}
+
 /// <summary>One 'input: value' pair.</summary>
 public class FieldAssign
 {

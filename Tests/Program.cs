@@ -662,6 +662,95 @@ log "done"
     Check("audio: @audio refuses other types", wrongType is not null && wrongType.Contains("needs an audio latent"), wrongType);
 }
 
+// ---- Build stages shared by a generation's scripts: the main sampler's own model, @sampled ----
+{
+    // Runs the hooks the way FlyPatchExtension.RunHook does, with the stage state around each.
+    (WorkflowGenerator, PatchRun) StagedRun(string source, Action<WorkflowGenerator> setup, params HookKind[] hooks)
+    {
+        WorkflowGenerator g = new() { Workflow = BaseWorkflow() };
+        g.CurrentModel = new WGNodeData(["4", 0], g, WGNodeData.DT_MODEL, null);
+        g.CurrentVae = new WGNodeData(["4", 2], g, WGNodeData.DT_VAE, null);
+        setup?.Invoke(g);
+        PatchRun run = new(g, Parser.ParseSource(source)) { Info = MockInfo(), IsPreview = true };
+        run.Plan();
+        foreach (HookKind hook in hooks)
+        {
+            StageState.BeforeHook(g, hook);
+            run.RunHook(hook);
+            StageState.AfterHook(g, hook);
+        }
+        return (g, run);
+    }
+    (WorkflowGenerator gs, _) = StagedRun("on pre_sample:\n    @model = new FreeU_V2 { model: @model }", null, HookKind.Model, HookKind.PreSample);
+    string samplerModel = $"{gs.CurrentModel.Path[0]}";
+    StageState.BeforeHook(gs, HookKind.PostSample);
+    Check("stages: a model from 'on pre_sample' is the main sampler's only", $"{gs.Workflow[samplerModel]["class_type"]}" == "FreeU_V2" && $"{gs.CurrentModel.Path[0]}" == "4", gs.CurrentModel.Path.ToString(Formatting.None));
+    (WorkflowGenerator gm, _) = StagedRun("on model:\n    @model = new FreeU_V2 { model: @model }", null, HookKind.Model, HookKind.PreSample, HookKind.PostSample);
+    Check("stages: a model from 'on model' stays for everything", $"{gm.Workflow[$"{gm.CurrentModel.Path[0]}"]["class_type"]}" == "FreeU_V2");
+    (WorkflowGenerator gw, _) = StagedRun("on pre_sample:\n    @model = new FreeU_V2 { model: @model }", null, HookKind.PreSample);
+    gw.CurrentModel = gw.CurrentModel.WithPath(["7", 0]);
+    StageState.BeforeHook(gw, HookKind.PostSample);
+    Check("stages: a model Swarm's sampler step changed is left as it is", $"{gw.CurrentModel.Path[0]}" == "7");
+    SwarmUI.Text2Image.T2IModelCompatClass av = new() { ID = "test-av-stages", HasJointAVLatents = true };
+    (WorkflowGenerator ga, PatchRun ra) = StagedRun("on post_sample:\n    log @latent == @sampled\n    @latent = id(5)\non pre_decode:\n    log @latent == @sampled\n    log @sampled",
+        g =>
+        {
+            g.CurrentVae = new WGNodeData(["4", 2], g, WGNodeData.DT_VAE, av);
+            g.CurrentMedia = new WGNodeData(["10", 0], g, WGNodeData.DT_LATENT_AUDIOVIDEO, av);
+        }, HookKind.PostSample, HookKind.PreDecode);
+    List<string> logged = [.. ra.Messages.Select(m => $"{m["text"]}")];
+    Check("stages: @sampled is the main sampler's latent, as @latent reads it", logged.Count == 3 && logged[0] == "true" && logged[1] == "false"
+        && $"{ga.Workflow[logged[2].TrimStart('#').Split('.')[0]]?["class_type"]}" == "LTXVSeparateAVLatent", string.Join(" | ", logged));
+    string notHere = Err("on pre_sample:\n    log @sampled", HookKind.PreSample);
+    Check("stages: @sampled isn't there before the sampler", notHere is not null && notHere.Contains("can't be read"), notHere);
+}
+
+// ---- branch: change copies of what a value is built from ----
+{
+    // Swarm's chain: loader #4 -> LoRA #20 -> the sampler, with the model slot on the LoRA.
+    void LoraChain(JObject workflow)
+    {
+        workflow["20"] = JObject.Parse("""{"class_type": "LoraLoader", "inputs": {"model": ["4", 0], "clip": ["4", 1], "lora_name": "style.safetensors", "strength_model": 1, "strength_clip": 1}}""");
+        workflow["10"]["inputs"]["model"] = new JArray("20", 0);
+    }
+    (WorkflowGenerator, PatchRun) BranchRun(string source)
+    {
+        WorkflowGenerator g = new() { Workflow = BaseWorkflow() };
+        LoraChain(g.Workflow);
+        g.CurrentModel = new WGNodeData(["20", 0], g, WGNodeData.DT_MODEL, null);
+        PatchRun run = new(g, Parser.ParseSource(source)) { Info = MockInfo(), IsPreview = true };
+        run.Plan();
+        run.RunHook(HookKind.PreSample);
+        run.Validate();
+        return (g, run);
+    }
+    (WorkflowGenerator gb, PatchRun rb) = BranchRun("on pre_sample:\n    @model = branch @model:\n        splice after CheckpointLoaderSimple[first].MODEL:\n            new FreeU_V2 { model: $in }");
+    string copy = $"{gb.CurrentModel.Path[0]}";
+    JToken copyModel = gb.Workflow[copy]?["inputs"]?["model"];
+    Check("branch: the result is a copy of the chain with the change", copy != "20" && $"{gb.Workflow[copy]?["class_type"]}" == "LoraLoader" && copyModel is JArray
+        && $"{gb.Workflow[$"{copyModel[0]}"]?["class_type"]}" == "FreeU_V2" && Link(gb.Workflow[$"{copyModel[0]}"]["inputs"]["model"]) == "4:0", gb.Workflow.ToString(Formatting.None));
+    Check("branch: Swarm's chain stays as it was", Link(In(gb, "20", "model")) == "4:0" && Link(In(gb, "10", "model")) == "20:0" && Link(In(gb, "6", "clip")) == "4:1");
+    Check("branch: the loader is shared, not copied", gb.Workflow.Properties().Count(p => $"{p.Value["class_type"]}" == "CheckpointLoaderSimple") == 1);
+    Check("branch: the copy counts as the patch's node", rb.Created.Contains(copy) && rb.Touched.ContainsKey(copy) && !rb.Touched.ContainsKey("20") && !rb.RewiredInputs.ContainsKey("20"));
+    (WorkflowGenerator ge, _) = BranchRun("on pre_sample:\n    @model = branch @model:\n        splice after LoraLoader[first].MODEL:\n            new FreeU_V2 { model: $in }");
+    string end = $"{ge.CurrentModel.Path[0]}";
+    Check("branch: splicing after the value itself moves the result", $"{ge.Workflow[end]?["class_type"]}" == "FreeU_V2" && Link(ge.Workflow[end]["inputs"]["model"]) == "20:0" && Link(In(ge, "10", "model")) == "20:0");
+    (WorkflowGenerator gn, PatchRun rn) = BranchRun("on pre_sample:\n    x = branch @model:\n        log 1\n    log x");
+    Check("branch: nothing changed is the value itself", rn.Messages.Any(m => $"{m["text"]}" == "#20.0") && gn.Workflow.Properties().Count() == BaseWorkflow().Properties().Count() + 1,
+        string.Join(" | ", rn.Messages.Select(m => $"{m["text"]}")));
+    string slotInBranch = null;
+    try
+    {
+        BranchRun("on pre_sample:\n    x = branch @model:\n        @model = id(4).MODEL");
+    }
+    catch (Exception ex)
+    {
+        slotInBranch = ex.Message;
+    }
+    Check("branch: slots can't be written inside", slotInBranch is not null && slotInBranch.Contains("inside a 'branch' block"), slotInBranch);
+    Check("branch: a variable named branch still works", Parser.ParseSource("branch = 1\nx = branch + 1\ny = branch").Statements.Count == 3);
+}
+
 // ---- require model_class ----
 {
     RequireStmt rc = (RequireStmt)Parser.ParseSource("require model_class \"minimax-h3\", \"flux-1*\"\nlog 1").Statements[0];

@@ -282,8 +282,7 @@ public class Parser
         {
             Next();
             Next();
-            Expr value = ParseExpr();
-            ExpectStatementEnd();
+            Expr value = ParseAssignedValue();
             return new SlotAssignStmt() { Line = line, Slot = tok.Text, Value = value };
         }
         if (tok.Type == TokenType.Ident && PeekNext.IsOp("="))
@@ -294,8 +293,7 @@ public class Parser
             }
             Next();
             Next();
-            Expr value = ParseExpr();
-            ExpectStatementEnd();
+            Expr value = ParseAssignedValue();
             return new AssignStmt() { Line = line, Name = tok.Text, Value = value };
         }
         if (tok.Type == TokenType.Ident)
@@ -459,6 +457,25 @@ public class Parser
         }
         ExpectStatementEnd();
         return new ExprStmt() { Line = line, Value = expr };
+    }
+
+    /// <summary>
+    /// Parses the value of an assignment, through the end of the statement: an expression, or 'branch value:' with its block. 'branch' is only
+    /// special there and followed by a value, so a variable named 'branch' still works.
+    /// </summary>
+    public Expr ParseAssignedValue()
+    {
+        Token start = Peek;
+        if (start.IsIdent("branch") && PeekNext.Type is TokenType.At or TokenType.Ident or TokenType.String)
+        {
+            Next();
+            Expr source = ParseExpr();
+            List<Stmt> body = ParseBlock("branch");
+            return new BranchExpr() { Line = start.Line, Col = start.Col, Source = source, Body = body };
+        }
+        Expr value = ParseExpr();
+        ExpectStatementEnd();
+        return value;
     }
 
     /// <summary>Parses 'on hook:'.</summary>

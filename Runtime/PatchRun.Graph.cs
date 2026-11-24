@@ -246,14 +246,18 @@ public partial class PatchRun
         G.LoadingModel = FixPath(G.LoadingModel);
         G.LoadingClip = FixPath(G.LoadingClip);
         G.LoadingVAE = FixPath(G.LoadingVAE);
+        for (int i = 0; i < BranchResults.Count; i++)
+        {
+            BranchResults[i] = FixPath(BranchResults[i]);
+        }
         return changed;
     }
 
-    /// <summary>The outputs Swarm's trackers currently point at (the same trackers <see cref="ReplaceInTrackers"/> updates), as [id, index] links.</summary>
+    /// <summary>The outputs Swarm's trackers (and running 'branch' blocks) currently point at (the same ones <see cref="ReplaceInTrackers"/> updates), as [id, index] links.</summary>
     public IEnumerable<JArray> TrackedPaths()
     {
         JArray[] paths = [G.CurrentModel?.Path, G.CurrentTextEnc?.Path, G.CurrentVae?.Path, G.CurrentAudioVae?.Path, G.CurrentMedia?.Path, G.BasicInputImage?.Path,
-            G.FinalPrompt, G.FinalNegativePrompt, G.FinalMask, G.LoadingModel, G.LoadingClip, G.LoadingVAE];
+            G.FinalPrompt, G.FinalNegativePrompt, G.FinalMask, G.LoadingModel, G.LoadingClip, G.LoadingVAE, .. BranchResults];
         return paths.Where(p => FlyValue.IsLinkArray(p, null));
     }
 
@@ -342,7 +346,18 @@ public partial class PatchRun
                 }
             }
         }
-        if (CurrentHook is not HookKind.Raw)
+        if (BranchResults.Count > 0)
+        {
+            // Inside a branch, Swarm's own data is put back afterwards; only the branch's result has to stay.
+            foreach (string id in removing)
+            {
+                if (BranchResults.Any(p => $"{p[0]}" == id))
+                {
+                    throw new FlyPatchException($"can't remove #{id} ({ClassOf(id)}): the branch's result comes from it; use 'bypass' to take it out of the chain");
+                }
+            }
+        }
+        else if (CurrentHook is not HookKind.Raw)
         {
             HashSet<string> tracked = TrackedNodeIds();
             foreach (string id in removing)
@@ -513,6 +528,193 @@ public partial class PatchRun
 
     #endregion
 
+    #region Branches
+
+    /// <summary>The results of the 'branch' blocks running, innermost last. Reroutes and bypasses move them like Swarm's trackers.</summary>
+    public List<JArray> BranchResults = [];
+
+    /// <summary>Remembers Swarm's tracked data (what <see cref="ReplaceInTrackers"/> updates); calling the result puts it back.</summary>
+    public Action SaveTrackers()
+    {
+        WGNodeData model = G.CurrentModel, textEnc = G.CurrentTextEnc, vae = G.CurrentVae, audioVae = G.CurrentAudioVae, media = G.CurrentMedia, initImage = G.BasicInputImage;
+        JArray prompt = G.FinalPrompt, negative = G.FinalNegativePrompt, mask = G.FinalMask, loadingModel = G.LoadingModel, loadingClip = G.LoadingClip, loadingVae = G.LoadingVAE;
+        return () =>
+        {
+            G.CurrentModel = model;
+            G.CurrentTextEnc = textEnc;
+            G.CurrentVae = vae;
+            G.CurrentAudioVae = audioVae;
+            G.CurrentMedia = media;
+            G.BasicInputImage = initImage;
+            G.FinalPrompt = prompt;
+            G.FinalNegativePrompt = negative;
+            G.FinalMask = mask;
+            G.LoadingModel = loadingModel;
+            G.LoadingClip = loadingClip;
+            G.LoadingVAE = loadingVae;
+        };
+    }
+
+    /// <summary>A copy of a map of sets, with the sets copied too.</summary>
+    public static Dictionary<TKey, HashSet<string>> CopySets<TKey>(Dictionary<TKey, HashSet<string>> map)
+    {
+        return map.ToDictionary(p => p.Key, p => new HashSet<string>(p.Value));
+    }
+
+    /// <summary>
+    /// Runs a 'branch value:' block. Its statements run on the workflow as usual; afterwards, each node the result is built from that the block
+    /// changed, or that is built on a node it changed or created, becomes a copy with the changes, and the original goes back to how it was.
+    /// Nodes the block left alone (eg the model loader) stay shared, so nothing loads twice. Anything else the block changed is undone, Swarm's
+    /// tracked data included, so the workflow outside the branch is as it was.
+    /// </summary>
+    public FlyValue EvalBranch(BranchExpr branch, Env env)
+    {
+        RequireGraph();
+        int line = CurrentLine;
+        FlyValue source = AsOutput(Eval(branch.Source, env), "branch");
+        JObject before = (JObject)G.Workflow.DeepClone();
+        Action restoreTrackers = SaveTrackers();
+        Dictionary<string, int> touchedBefore = new(Touched);
+        HashSet<string> removedInputsBefore = [.. RemovedInputs];
+        Dictionary<string, HashSet<string>> changedBefore = CopySets(ChangedInputs), rewiredBefore = CopySets(RewiredInputs);
+        Dictionary<int, HashSet<string>> affectedBefore = CopySets(LineAffected);
+        BranchResults.Add(source.ToPath());
+        JArray result;
+        try
+        {
+            WithContext("branch", () => ExecBlock(branch.Body, env));
+        }
+        finally
+        {
+            result = BranchResults[^1];
+            BranchResults.RemoveAt(BranchResults.Count - 1);
+        }
+        CurrentLine = line;
+        string resultId = $"{result[0]}";
+        if (!G.Workflow.ContainsKey(resultId))
+        {
+            throw new FlyPatchException($"the branch's result #{resultId} was removed in the branch");
+        }
+        // The nodes of the result's chain that need copies: ones the block changed, and ones built on a node it changed or created.
+        HashSet<string> chain = AncestorsOf(G.Workflow, resultId);
+        Dictionary<string, bool> differs = [];
+        bool Differs(string id)
+        {
+            if (differs.TryGetValue(id, out bool known))
+            {
+                return known;
+            }
+            differs[id] = false;
+            bool changed = before[id] is not JObject old || !JToken.DeepEquals(old, G.Workflow[id]);
+            if (!changed && G.Workflow[id]?["inputs"] is JObject inputs)
+            {
+                changed = inputs.Properties().Any(input => FlyValue.IsLinkArray(input.Value, G.Workflow) && Differs($"{input.Value[0]}"));
+            }
+            differs[id] = changed;
+            return changed;
+        }
+        Dictionary<string, string> copies = [];
+        foreach (string id in OrderNodeIds(chain.Where(id => before.ContainsKey(id) && Differs(id)), CreatedOrder))
+        {
+            JObject changedNode = (JObject)G.Workflow[id].DeepClone();
+            copies[id] = G.CreateNode(ClassOf(id), (_, obj) =>
+            {
+                foreach (JProperty prop in changedNode.Properties())
+                {
+                    obj[prop.Name] = prop.Value;
+                }
+            });
+        }
+        // Put back every node the block changed or removed.
+        foreach (JProperty prop in before.Properties())
+        {
+            if (G.Workflow[prop.Name] is not JObject now || !JToken.DeepEquals(now, prop.Value))
+            {
+                G.Workflow[prop.Name] = prop.Value.DeepClone();
+            }
+        }
+        // The branch's own nodes (the copies, and nodes the block made for it) link to the copies.
+        foreach (string id in copies.Values.Concat(chain.Where(id => !before.ContainsKey(id))))
+        {
+            if (G.Workflow[id]?["inputs"] is not JObject inputs)
+            {
+                continue;
+            }
+            foreach (JProperty input in inputs.Properties().ToList())
+            {
+                if (input.Value is JArray link && link.Count == 2 && copies.TryGetValue($"{link[0]}", out string linkCopy))
+                {
+                    inputs[input.Name] = new JArray(linkCopy, link[1]);
+                }
+            }
+        }
+        restoreTrackers();
+        // The bookkeeping follows: the originals are as they were, the copies are this patch's new nodes.
+        Dictionary<string, int> touchedAfter = Touched;
+        Touched = touchedBefore;
+        foreach ((string id, int touchLine) in touchedAfter)
+        {
+            if (!before.ContainsKey(id) && G.Workflow.ContainsKey(id))
+            {
+                Touched[id] = touchLine;
+            }
+        }
+        foreach ((string original, string copyId) in copies)
+        {
+            Created.Add(copyId);
+            CreatedOrder[copyId] = CreatedOrder.Count;
+            Touched[copyId] = touchedAfter.TryGetValue(original, out int touchLine) ? touchLine : line;
+        }
+        foreach (string id in Removed.Keys.Where(before.ContainsKey).ToList())
+        {
+            Removed.Remove(id);
+            RemovedNodes.Remove(id);
+        }
+        HashSet<string> removedInputsAfter = RemovedInputs;
+        RemovedInputs = removedInputsBefore;
+        foreach (string entry in removedInputsAfter.Except(removedInputsBefore))
+        {
+            string id = entry[..entry.IndexOf('/')];
+            if (copies.TryGetValue(id, out string copyId))
+            {
+                RemovedInputs.Add($"{copyId}{entry[id.Length..]}");
+            }
+            else if (!before.ContainsKey(id))
+            {
+                RemovedInputs.Add(entry);
+            }
+        }
+        ChangedInputs = changedBefore;
+        RewiredInputs = rewiredBefore;
+        if (IsPreview)
+        {
+            foreach ((int affectedLine, HashSet<string> ids) in LineAffected)
+            {
+                affectedBefore.TryGetValue(affectedLine, out HashSet<string> old);
+                foreach (string id in ids.ToList())
+                {
+                    if (old is not null && old.Contains(id))
+                    {
+                        continue;
+                    }
+                    if (copies.TryGetValue(id, out string copyId))
+                    {
+                        ids.Remove(id);
+                        ids.Add(copyId);
+                    }
+                    else if (before.ContainsKey(id))
+                    {
+                        ids.Remove(id);
+                    }
+                }
+            }
+        }
+        G.UsedInputs = null;
+        return FlyValue.FromOutput(copies.TryGetValue(resultId, out string resultCopy) ? resultCopy : resultId, result[1].Value<int>());
+    }
+
+    #endregion
+
     #region Slots
 
     /// <summary>Slots readable in each hook.</summary>
@@ -521,10 +723,10 @@ public partial class PatchRun
         [HookKind.Model] = ["model", "clip", "vae"],
         [HookKind.EveryModel] = ["model", "clip", "vae"],
         [HookKind.PreSample] = ["model", "clip", "vae", "positive", "negative", "latent", "init_image", "mask"],
-        [HookKind.PostSample] = ["latent", "audio", "model", "vae", "positive", "negative"],
-        [HookKind.PreDecode] = ["latent", "audio", "vae"],
-        [HookKind.Image] = ["image", "audio", "vae", "init_image", "mask"],
-        [HookKind.FinalImage] = ["media", "image", "audio", "vae"],
+        [HookKind.PostSample] = ["latent", "audio", "sampled", "model", "vae", "positive", "negative"],
+        [HookKind.PreDecode] = ["latent", "audio", "sampled", "vae"],
+        [HookKind.Image] = ["image", "audio", "sampled", "vae", "init_image", "mask"],
+        [HookKind.FinalImage] = ["media", "image", "audio", "sampled", "vae"],
         [HookKind.Raw] = []
     };
 
@@ -566,7 +768,7 @@ public partial class PatchRun
         bool known = ReadableSlots.Values.Any(s => s.Contains(name));
         if (!known)
         {
-            throw new FlyPatchException($"unknown slot '@{name}'. Slots: @model, @clip, @vae, @positive, @negative, @latent, @image, @audio, @media, @init_image, @mask");
+            throw new FlyPatchException($"unknown slot '@{name}'. Slots: @model, @clip, @vae, @positive, @negative, @latent, @image, @audio, @sampled, @media, @init_image, @mask");
         }
         string list = allowed.Count == 0 ? "none" : string.Join(", ", allowed.Select(s => $"@{s}"));
         throw new FlyPatchException($"'@{name}' can't be {(write ? "written" : "read")} in 'on {HookInfo.Name(hook)}' ({(write ? "writable" : "readable")} there: {list})");
@@ -634,6 +836,16 @@ public partial class PatchRun
                 return FlyValue.FromPath(G.CurrentMedia?.Path);
             case "audio":
                 return FlyValue.FromPath(SeparatedMedia()?.AttachedAudio?.Path);
+            case "sampled":
+                {
+                    // The video part of a joint audio-video latent, the way @latent reads it (Swarm reuses the same split node, so the two compare equal).
+                    WGNodeData sampled = StageState.For(G).Sampled;
+                    if (sampled is null)
+                    {
+                        return FlyValue.Null;
+                    }
+                    return FlyValue.FromPath(sampled.DataType == WGNodeData.DT_LATENT_AUDIOVIDEO ? sampled.AsLatentImage(G.CurrentVae).Path : sampled.Path);
+                }
             case "init_image":
                 return FlyValue.FromPath(G.BasicInputImage?.Path);
             case "mask":
@@ -646,6 +858,10 @@ public partial class PatchRun
     public void SetSlot(string name, FlyValue value)
     {
         CheckSlot(name, true);
+        if (BranchResults.Count > 0)
+        {
+            throw new FlyPatchException($"slots can't be written inside a 'branch' block (it only changes copies); write the branch's result to '@{name}' instead");
+        }
         FlyValue output = AsOutput(value, $"'@{name}'");
         if (SlotTypes.TryGetValue(name, out string expected))
         {

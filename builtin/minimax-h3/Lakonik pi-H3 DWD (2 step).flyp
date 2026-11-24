@@ -1,6 +1,6 @@
 # MiniMax H3 in 2 steps with Lakonik's pi-H3 DWD adapter, decoded by DWD Decode instead of the VAE
 # From Lakonik's pi-H3: https://huggingface.co/spaces/Lakonik/pi-H3
-# Uses Swarm's own sampler with the adapter's sigmas. Decodes whatever latents scripts above it left; put image-stage scripts (eg sharpening) below it.
+# Uses Swarm's own sampler with the adapter's sigmas. The adapter is only for that sampler: scripts that refine the latents afterwards (eg the latent upscales) use your model and LoRAs, and then the VAE decodes their result (DWD Decode only works on latents straight from the adapter's sampler).
 require model_class "minimax-h3"
 require node "Load LakonLab Adapter", "DWD Decode" from "https://github.com/Lakonik/ComfyUI-piFlow"
 
@@ -11,17 +11,19 @@ adapter = model([
 	"pi_h3_2step_dwd_adapter*",	# any other copy of it
 ], folder: "loras", from: "https://huggingface.co/Lakonik/pi-H3/resolve/main/pi_h3_2step_dwd_adapter_int8_convrot.safetensors")
 
-# The adapter, right where the model is loaded
-on model:
-	splice after UNETLoader[first]:
-		new "Load LakonLab Adapter" { model: $in, adapter_name: adapter, adapter_strength: 1 }
+# The main sampler's model: a copy of the model chain with the adapter right after the loader, under your LoRAs (it replaces what's under it on the layers it sets)
+on pre_sample:
+	@model = branch @model:
+		splice after UNETLoader[first]:
+			new "Load LakonLab Adapter" { model: $in, adapter_name: adapter, adapter_strength: 1 }
 
 # The adapter's sigmas, on Swarm's main sampler
 on post_sample:
 	set SwarmKSampler[first] { sampler_name: "euler", scheduler: "exponential", sigma_max: 0.993767, sigma_min: 0.865340 }
 
-# DWD Decode instead of the VAE decode: decodes the latents going into the decode (Swarm's VAE decode is left unused, so ComfyUI skips it)
+# DWD Decode instead of the VAE decode, if the latents going into the decode are still the sampler's (Swarm's VAE decode is then left unused, so ComfyUI skips it)
 on pre_decode:
-	dwd_input = @latent
+	use_dwd = @latent == @sampled
 on image:
-	@image = new "DWD Decode" { samples: dwd_input }
+	if use_dwd:
+		@image = new "DWD Decode" { samples: @sampled }

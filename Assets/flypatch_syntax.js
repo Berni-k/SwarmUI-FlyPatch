@@ -4,7 +4,7 @@ class FlyPatchSyntax {
         /** Keywords that only count at the start of a statement. */
         this.statementKeywords = ['on', 'set', 'reroute', 'splice', 'remove', 'bypass', 'save', 'if', 'elif', 'else', 'for', 'require', 'log', 'fail', 'param'];
         /** Keywords that count anywhere. */
-        this.wordKeywords = ['and', 'or', 'not', 'in', 'after', 'before', 'as', 'first', 'last', 'new', 'has', 'from', 'to', 'between'];
+        this.wordKeywords = ['and', 'or', 'not', 'in', 'after', 'before', 'as', 'first', 'last', 'new', 'has', 'from', 'to', 'between', 'branch'];
         /** Literal constants. */
         this.constants = ['true', 'false', 'null'];
         /** Hook names, as written after 'on'. */
@@ -21,7 +21,7 @@ class FlyPatchSyntax {
             raw: 'The finished workflow (top-level code runs here)'
         };
         /** Slot names, without '@'. */
-        this.slots = ['model', 'clip', 'vae', 'positive', 'negative', 'latent', 'image', 'audio', 'media', 'init_image', 'mask'];
+        this.slots = ['model', 'clip', 'vae', 'positive', 'negative', 'latent', 'image', 'audio', 'sampled', 'media', 'init_image', 'mask'];
         /** Built-in variable names, without '$'. */
         this.builtins = ['seed', 'steps', 'cfg', 'width', 'height', 'prompt', 'negative', 'features', 'model.name', 'model.class', 'model.compat', 'load.type', 'param.', 'in', 'prev'];
         /** Built-in function names. */
@@ -30,11 +30,11 @@ class FlyPatchSyntax {
         this.hookSlotDocs = {
             model: 'read/write: @model @clip @vae (the base model, after its LoRAs)',
             every_model: 'read/write: @model @clip @vae for each model load; $load.type says which ("Base", "Refiner", ...)',
-            pre_sample: 'read: @model @clip @vae @positive @negative @latent @init_image @mask\nwrite: @model @positive @negative @latent',
-            post_sample: 'read: @latent @audio @model @vae @positive @negative\nwrite: @latent @audio',
-            pre_decode: 'read/write: @latent @audio @vae',
-            image: 'read: @image @audio @vae @init_image @mask\nwrite: @image @audio',
-            final_image: 'read: @media @image @audio @vae\nwrite: @media @image @audio',
+            pre_sample: 'read: @model @clip @vae @positive @negative @latent @init_image @mask\nwrite: @model @positive @negative @latent\n(a @model written here is for the main sampler only)',
+            post_sample: 'read: @latent @audio @sampled @model @vae @positive @negative\nwrite: @latent @audio',
+            pre_decode: 'read: @latent @audio @sampled @vae\nwrite: @latent @audio @vae',
+            image: 'read: @image @audio @sampled @vae @init_image @mask\nwrite: @image @audio',
+            final_image: 'read: @media @image @audio @sampled @vae\nwrite: @media @image @audio',
             raw: 'No slots: works on the finished workflow, after all of Swarm\'s steps (top-level statements also run here)'
         };
         /** Autocomplete descriptions for keywords. */
@@ -55,6 +55,7 @@ class FlyPatchSyntax {
             fail: 'fail "message"\nStops the generation with that error.',
             param: 'param name = default   (optionally: between low and high, or in [choice, ...])\nA setting for this script, shown as a control with the script in the FlyPatch group. A comment at the end of the line becomes its description. Top level only.',
             between: 'param name = 0.5 between 0 and 1:  the allowed range (shown as a slider)',
+            branch: 'name = branch value:   or   @slot = branch value:\nThe block changes copies of the nodes the value is built from; the result is the value\'s copy. The workflow itself stays as it was (nodes the block leaves alone, like loaders, are shared).',
             and: 'both sides true', or: 'either side true', not: 'negates the value',
             in: 'for name in Node:',
             after: 'splice after Node.output:  replace everything that used that output',
@@ -70,7 +71,7 @@ class FlyPatchSyntax {
         };
         /** Autocomplete descriptions for slots. */
         this.slotDocs = {
-            model: 'The current model (MODEL). Write it in "on model"/"on every_model"/"on pre_sample" to patch what the sampler uses.',
+            model: 'The current model (MODEL). Write it in "on model"/"on every_model" to patch it for everything, or in "on pre_sample" for the main sampler only.',
             clip: 'The current text encoder (CLIP). Writable in "on model"/"on every_model".',
             vae: 'The current VAE. Writable in "on model", "on every_model", "on pre_decode".',
             positive: 'Positive prompt conditioning going into the main sampler (CONDITIONING). Writable in "on pre_sample".',
@@ -78,6 +79,7 @@ class FlyPatchSyntax {
             latent: 'The current media as a LATENT (an image is encoded with @vae). Writable in pre_sample, post_sample, pre_decode.',
             image: 'The current media as an IMAGE (a latent is decoded with @vae). Writable in "on image", "on final_image".',
             audio: 'The audio that goes with the current video (an audio latent before the decode, audio after it), or null. For joint audio-video latents (eg MiniMax H3) it\'s the audio part, @latent the video part; writing one keeps the other. Readable and writable from post_sample on.',
+            sampled: 'The latent the main sampler returned, read like @latent (read-only). @latent == @sampled tells whether a script changed the latents since. Readable from post_sample on.',
             media: 'The current media as-is, never converted (image, video, latent, ...). Writable in "on final_image".',
             init_image: 'The user\'s init image (read-only, null if none). Readable in pre_sample and image.',
             mask: 'The user\'s mask (read-only, null if none). Readable in pre_sample and image.'

@@ -25,6 +25,6 @@ These make sure someone who just picks the script gets told what's missing, with
   - Link `from:` straight to the `.safetensors` or `.gguf` file (eg a Hugging Face `/resolve/` link) to get a **Download** button.
   - A list of names is tried in order: put the recommended file first and a `*` fallback last, so other versions of the same model work too.
 - **Use `param` for anything people may want to tune**, with a range or choices, so it shows as a control in the FlyPatch group.
-- **Make it stack** if it changes the model, the latents or the output: work through the build stage's slots (`@model`, `@latent`, `@audio`, `@image`) instead of looking up Swarm's nodes by class, and replace by writing the slot instead of removing nodes. See [Writing scripts that stack](../docs/FlyPatch_Language.md#14-writing-scripts-that-stack).
+- **Make it stack** if it changes the model, the latents or the output: work through the build stage's slots (`@model`, `@latent`, `@audio`, `@image`) instead of looking up Swarm's nodes by class, and replace by writing the slot instead of removing nodes. A change only your script needs (eg a LoRA right after the loader for your own sampler) goes into a `branch`, not Swarm's chain. See [Writing scripts that stack](../docs/FlyPatch_Language.md#14-writing-scripts-that-stack).
 
 See the [language reference](../docs/FlyPatch_Language.md) for everything a script can do.

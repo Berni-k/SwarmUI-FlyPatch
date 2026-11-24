@@ -69,6 +69,8 @@ public partial class PatchRun
                 return EvalSelector(sel, env, false);
             case NodeLiteralExpr nodeLit:
                 return CreateNodeFromLiteral(nodeLit, env);
+            case BranchExpr branch:
+                return EvalBranch(branch, env);
             case MemberExpr member:
                 return EvalMember(member, env);
             case CallExpr call:

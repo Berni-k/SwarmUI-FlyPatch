@@ -1,0 +1,63 @@
+using System.Runtime.CompilerServices;
+using FlyPatch.Lang;
+using Newtonsoft.Json.Linq;
+using SwarmUI.Builtin_ComfyUIBackend;
+
+namespace FlyPatch.Runtime;
+
+/// <summary>
+/// What a generation's scripts share between build stages, apart from the workflow: the model before 'on pre_sample' changed it (those changes
+/// are for the main sampler only, so the model is put back after it), and the main sampler's output (@sampled).
+/// </summary>
+public class StageState
+{
+    /// <summary>Swarm's current model when 'on pre_sample' started.</summary>
+    public WGNodeData ModelBeforeSampler;
+
+    /// <summary>The model 'on pre_sample' blocks gave the main sampler, or null if they left it as it was.</summary>
+    public WGNodeData SamplerModel;
+
+    /// <summary>The current media when 'on post_sample' started: what the main sampler returned.</summary>
+    public WGNodeData Sampled;
+
+    /// <summary>The state of each generation, by its workflow generator.</summary>
+    public static ConditionalWeakTable<WorkflowGenerator, StageState> All = new();
+
+    /// <summary>The state of a generation, created on first use.</summary>
+    public static StageState For(WorkflowGenerator g)
+    {
+        return All.GetValue(g, _ => new());
+    }
+
+    /// <summary>Before any script's blocks for a hook run.</summary>
+    public static void BeforeHook(WorkflowGenerator g, HookKind hook)
+    {
+        StageState state = For(g);
+        if (hook == HookKind.PreSample)
+        {
+            state.ModelBeforeSampler = g.CurrentModel;
+            state.SamplerModel = null;
+        }
+        else if (hook == HookKind.PostSample)
+        {
+            state.Sampled = g.CurrentMedia;
+            // Put the model back as it was before 'on pre_sample', unless Swarm's sampler step changed it meanwhile (then it built on it).
+            if (state.SamplerModel is not null && g.CurrentModel is not null && JToken.DeepEquals(g.CurrentModel.Path, state.SamplerModel.Path))
+            {
+                g.CurrentModel = state.ModelBeforeSampler;
+            }
+            state.SamplerModel = null;
+        }
+    }
+
+    /// <summary>After every script's blocks for a hook ran.</summary>
+    public static void AfterHook(WorkflowGenerator g, HookKind hook)
+    {
+        StageState state = For(g);
+        if (hook == HookKind.PreSample && state.ModelBeforeSampler is not null && g.CurrentModel is not null
+            && !JToken.DeepEquals(g.CurrentModel.Path, state.ModelBeforeSampler.Path))
+        {
+            state.SamplerModel = g.CurrentModel;
+        }
+    }
+}

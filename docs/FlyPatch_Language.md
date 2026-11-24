@@ -138,6 +138,7 @@ A bare input name in a filter is its value; a linked input compared to a value i
 | `set Sel { a: 1, b: 2 }` | set several inputs |
 | `reroute old -> new` | move users of output `old` to `new` |
 | `splice [after\|before] X:` | insert a node chain after an output / before an input |
+| `name = branch value:` | change copies of what `value` is built from, leaving the workflow as it is (section 5.9) |
 | `remove Sel` | delete nodes nothing uses |
 | `bypass Sel[.input]` | delete nodes, wiring users to an input |
 | `save value [as "label"]` | add an extra output |
@@ -305,6 +306,22 @@ param tiled = false
 - The control's label is the name made readable (`upscale_factor` and `upscaleFactor` both show as "Upscale factor"), or the text after `as`. The label is only for the control: scripts and prompt tags still use the name.
 - A prompt tag can set them for one run of a saved script: `<flypatch[strength=0.8, method=bilinear]:blend>` (see section 12). Values are checked against the range and choices.
 
+### 5.9 `branch`
+
+```
+on pre_sample:
+    @model = branch @model:
+        splice after UNETLoader[first]:
+            new LoraLoaderModelOnly { model: $in, lora_name: model("turbo"), strength_model: 1 }
+```
+
+Changes a copy of what a value is built from, for one use, without changing it for the rest of the workflow. Above, the main sampler gets the model with a LoRA right after the loader (under the user's LoRAs), while everything else keeps the model as Swarm built it.
+
+- The block runs like any other: selectors, `set`, `splice`, `bypass`, ... all work. Afterwards, every node the value is built from that the block changed, or that is built on one it changed or created, becomes a copy with the change, and the original goes back to how it was. The result is the value's copy (or, after `splice after` the value itself, the end of the splice).
+- Nodes the block didn't change stay shared, eg the model loader, so nothing loads twice.
+- Everything else the block changed is undone, so it only affects the branch. Slots can't be written inside it: write the result to the slot instead.
+- Only as the value of `name =` or `@slot =`. A variable named `branch` still works elsewhere.
+
 
 ## 6. Hooks
 
@@ -315,13 +332,14 @@ Run in this order:
 | `model` | base model and LoRAs loaded | `@model @clip @vae` | same |
 | `every_model` | inside every model load (base, refiner, video, ...) | `@model @clip @vae` | same |
 | `pre_sample` | before the main sampler | `@model @clip @vae @positive @negative @latent @init_image @mask` | `@model @positive @negative @latent` |
-| `post_sample` | after the main sampler, before the refiner | `@latent @audio @model @vae @positive @negative` | `@latent @audio` |
-| `pre_decode` | before the main VAE decode | `@latent @audio @vae` | `@latent @audio @vae` |
-| `image` | after the main decode | `@image @audio @vae @init_image @mask` | `@image @audio` |
-| `final_image` | before the final save | `@media @image @audio @vae` | `@media @image @audio` |
+| `post_sample` | after the main sampler, before the refiner | `@latent @audio @sampled @model @vae @positive @negative` | `@latent @audio` |
+| `pre_decode` | before the main VAE decode | `@latent @audio @sampled @vae` | `@latent @audio @vae` |
+| `image` | after the main decode | `@image @audio @sampled @vae @init_image @mask` | `@image @audio` |
+| `final_image` | before the final save | `@media @image @audio @sampled @vae` | `@media @image @audio` |
 | `raw` | the finished workflow, after all of Swarm's steps (where top-level code runs) | none | none |
 
 - Any number of `on` blocks, same hook repeatable. Same-hook blocks run in source order.
+- A model written to `@model` in `pre_sample` is for the main sampler only: from `post_sample` on, `@model` is the model as it was before `pre_sample` again, so refines and the refiner use the user's model. Patch the model for everything in `model`.
 - `every_model` runs once per distinct load (Swarm caches loads). `$load.type` tells which.
 - `model` patches only the base model's trackers. A refiner reusing the base model reloads it from cache unpatched; use `every_model` for that.
 - If Swarm stops early (eg "just load model"), later hooks don't run.
@@ -340,6 +358,7 @@ Run in this order:
 | `@positive`, `@negative` | conditioning into the main sampler |
 | `@latent`, `@image` | current media as latent / image, converted with the VAE as needed |
 | `@audio` | the audio that goes with the current video (an audio latent before the decode, audio after it), or `null` |
+| `@sampled` | the latent the main sampler returned, read like `@latent`; read-only. `@latent == @sampled` tells whether a script changed the latents since |
 | `@media` | current media as-is (image, video, latent, ...) |
 | `@init_image`, `@mask` | user's init image and mask; read-only |
 
@@ -533,11 +552,12 @@ log "nodes: " + count(*)
 The FlyPatch group can run several scripts in a row (after any prompt-tag scripts). At each build stage, every script runs its part for that stage, top to bottom, all on the same workflow. Each script keeps its own names and settings. A script that adds processing to the model, the latents or the output works with whatever the scripts above it made if it follows these rules:
 
 1. **Change things at the stage where they belong, through its slot, building on the current value.** Read the slot, add your nodes, write the slot:
-   - model patches: `on model:` with `@model`;
+   - model patches for everything: `on model:` with `@model`;
+   - model patches for the main sampler only (eg a distillation LoRA for few steps): `on pre_sample:` with `@model`, so scripts that refine afterwards get the user's model. Use a `branch` when the patch has to go into the chain rather than on top of it (eg right after the loader);
    - latent work after sampling (upscale, refine): `on post_sample:` with `@latent` (and `@audio` for video with sound);
-   - swapping the decoder or processing the image: `on image:` / `on final_image:` with `@image`.
+   - swapping the decoder or processing the image: `on image:` / `on final_image:` with `@image`. A decoder that only works on its own sampler's output checks `@latent == @sampled` first, and otherwise leaves Swarm's decode in place.
 2. **Don't look up Swarm's nodes by class when a slot exists.** A line like `VAEDecodeTiled[last].samples = ...` at the end sees whatever earlier scripts left, and fails when one of them replaced that node. When there's no slot (eg a sampler setting), do it in that stage's `on` block, and use `?` if another script might have replaced the node.
-3. **Replace by writing the slot (or rerouting), not by removing nodes.** ComfyUI skips nodes whose output isn't used, so a replaced decoder or sampler can simply stay. Removing it breaks the scripts after you that look for it.
+3. **Replace by writing the slot (or rerouting), not by removing nodes.** ComfyUI skips nodes whose output isn't used, so a replaced decoder or sampler can simply stay. Removing it breaks the scripts after you that look for it. Don't splice into Swarm's own chains for a change only you need: that changes them for every script after you too. Change a `branch` instead.
 4. **Build on current values**, eg multiply the existing size, instead of assuming Swarm's defaults.
 5. **Keep the audio with the video.** For models with joint audio and video latents, split and join them around your nodes and write back both `@latent` and `@audio`.
 6. **One job per script. If where it goes in the list matters, say so in the description**, eg "put image-stage scripts below it".

@@ -225,6 +225,7 @@ public class FlyPatchExtension : Extension
         {
             return;
         }
+        StageState.BeforeHook(g, hook);
         foreach (PatchRun run in runs)
         {
             run.RunHook(hook);
@@ -233,5 +234,6 @@ public class FlyPatchExtension : Extension
                 run.Validate();
             }
         }
+        StageState.AfterHook(g, hook);
     }
 }
