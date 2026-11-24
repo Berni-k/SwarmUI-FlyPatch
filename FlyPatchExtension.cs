@@ -139,7 +139,10 @@ public class FlyPatchExtension : Extension
     /// <summary>One of the FlyPatch group's scripts: the same entry of the FlyPatch Script, Script Name and Settings parameters (see <see cref="ScriptList"/>).</summary>
     public record GroupScript(string Name, string Text, string Settings);
 
-    /// <summary>The FlyPatch group's scripts from the three parameters' values, entry by entry (an entry a parameter lacks counts as empty). Entries with neither text nor name are left out.</summary>
+    /// <summary>
+    /// The FlyPatch group's scripts from the three parameters' values, entry by entry (an entry a parameter lacks counts as empty), one per row
+    /// of the group. A row set to 'None' is an empty entry, which runs nothing but keeps its place, so later scripts keep their numbers.
+    /// </summary>
     public static List<GroupScript> GroupScripts(string scripts, string names, string settings)
     {
         List<string> texts = ScriptList.Split(scripts ?? ""), nameList = ScriptList.Split(names ?? ""), settingList = ScriptList.Split(settings ?? "");
@@ -147,11 +150,7 @@ public class FlyPatchExtension : Extension
         List<GroupScript> result = [];
         for (int i = 0; i < count; i++)
         {
-            GroupScript script = new(i < nameList.Count ? nameList[i].Trim() : "", i < texts.Count ? texts[i] : "", i < settingList.Count ? settingList[i] : "");
-            if (!string.IsNullOrWhiteSpace(script.Text) || script.Name.Length > 0)
-            {
-                result.Add(script);
-            }
+            result.Add(new(i < nameList.Count ? nameList[i].Trim() : "", i < texts.Count ? texts[i] : "", i < settingList.Count ? settingList[i] : ""));
         }
         return result;
     }
@@ -172,7 +171,7 @@ public class FlyPatchExtension : Extension
         for (int i = 0; i < group.Count; i++)
         {
             GroupScript script = group[i];
-            if (string.IsNullOrWhiteSpace(script.Text) && SavedScriptText(input, script.Name) is string saved)
+            if (string.IsNullOrWhiteSpace(script.Text) && script.Name.Length > 0 && SavedScriptText(input, script.Name) is string saved)
             {
                 script = script with { Text = saved };
                 group[i] = script;
@@ -182,7 +181,7 @@ public class FlyPatchExtension : Extension
             {
                 continue;
             }
-            // With several scripts, errors say which one (with one, they read as before).
+            // With several rows, errors say which script, numbered like the group's rows (with one, they read as before).
             string label = group.Count < 2 ? null : script.Name.Length > 0 ? $"'{script.Name}' (script {i + 1})" : $"script {i + 1}";
             PatchRun run = new(g, ScriptCache.Get(script.Text, label)) { Label = label };
             run.Settings = FlyPatchPromptTags.ParseSettings(script.Settings, out run.BadSettings);

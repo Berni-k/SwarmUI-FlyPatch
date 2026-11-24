@@ -1072,7 +1072,8 @@ class FlyPatchHelper {
      */
     groupOffWithoutScript() {
         let groupToggle = document.getElementById('input_group_content_flypatch_toggle');
-        let empty = input => !input || input.value.trim().length == 0;
+        // Empty when every entry is (rows set to 'None' are empty entries).
+        let empty = input => !input || FlyPatchList.split(input.value).every(part => part.trim().length == 0);
         if (!groupToggle || !groupToggle.checked || !empty(this.scriptInput) || !empty(this.nameInput) || !empty(this.promptScriptsInput)) {
             return;
         }
@@ -1177,8 +1178,10 @@ class FlyPatchHelper {
                     for (let entry of result.entries) {
                         if (entry.id == 'flypatchscript') {
                             // Several scripts show under their names; a single one as before (its first comment line as the summary).
+                            // Rows set to 'None' are empty entries: left out, while the others keep their row numbers.
                             let texts = FlyPatchList.split(`${entry.compareValue}`);
-                            entry.valueHtml = this.collapsedScriptsHtml(entry, texts.map((text, i) => ({ name: texts.length > 1 ? (names[i] || `script ${i + 1}`) : null, text: text })));
+                            let scripts = texts.map((text, i) => ({ name: texts.length > 1 ? (names[i] || `script ${i + 1}`) : null, text: text })).filter(s => s.text.trim().length > 0);
+                            entry.valueHtml = this.collapsedScriptsHtml(entry, scripts);
                         }
                         else if ((entry.id == 'flypatchscriptname' || entry.id == 'flypatchsettings') && `${entry.compareValue}`.includes(FlyPatchList.separator)) {
                             // One entry per script: shown side by side instead of with the invisible separator.
@@ -1271,9 +1274,6 @@ class FlyPatchHelper {
             let name = (names[i] || '').trim();
             let before = previous[i] || this.emptyEntry();
             let onlyName = name.length > 0 && (text.trim().length == 0 || (text == before.text && name != before.name));
-            if (text.trim().length == 0 && !name) {
-                continue;
-            }
             let entry = { name: text.trim().length > 0 || onlyName ? name : '', text: text, settings: settings[i] || '' };
             if (onlyName) {
                 nameOnly.push(entry);
@@ -1357,18 +1357,18 @@ class FlyPatchHelper {
 
     /**
      * Writes the scripts with their names and settings into the parameters, entry by entry (FlyPatchList: a single script is written as it
-     * is). Rows without a script yet aren't written; a name without text (a saved script this server doesn't have) is kept. With enableGroup
+     * is). Rows set to 'None' are written as empty entries, so the rows (and their numbers) stay as the user arranged them. With enableGroup
      * (the user picked or edited a script), turns the FlyPatch group on when there's a script; without it (filling in what the parameters
      * already said), the group stays as it was.
      */
     write(enableGroup = true) {
-        let kept = this.entries.filter(e => e.text.trim().length > 0 || e.name);
-        this.scriptInput.value = FlyPatchList.join(kept.map(e => e.text));
+        let kept = this.entries.filter(e => e.text.trim().length > 0);
+        this.scriptInput.value = FlyPatchList.join(this.entries.map(e => e.text));
         if (this.nameInput) {
-            this.nameInput.value = FlyPatchList.join(kept.map(e => e.name));
+            this.nameInput.value = FlyPatchList.join(this.entries.map(e => e.name));
         }
         if (this.settingsInput) {
-            this.settingsInput.value = FlyPatchList.join(kept.map(e => e.settings));
+            this.settingsInput.value = FlyPatchList.join(this.entries.map(e => e.settings));
         }
         this.written = this.paramState();
         this.remember();
@@ -1759,7 +1759,7 @@ class FlyPatchHelper {
 
     /**
      * Opens the editor on script i. 'Apply & Close' puts the edited text back (with the saved script it now matches, if any); applying an
-     * empty text to one of several scripts removes it. The editor previews with this script's own settings.
+     * empty text leaves the row as 'None'. The editor previews with this script's own settings.
      */
     edit(i) {
         let entry = this.entries[i];
@@ -1774,12 +1774,7 @@ class FlyPatchHelper {
                 if (index < 0) {
                     return;
                 }
-                if (text.trim().length == 0 && this.entries.length > 1) {
-                    this.entries.splice(index, 1);
-                }
-                else {
-                    this.entries[index] = { name: text.trim().length > 0 ? (name || '') : '', text: text, settings: this.settingsFor(entry.settings, text) };
-                }
+                this.entries[index] = { name: text.trim().length > 0 ? (name || '') : '', text: text, settings: this.settingsFor(entry.settings, text) };
                 this.write();
                 this.render();
             }
@@ -1827,7 +1822,7 @@ class FlyPatchHelper {
         let several = this.entries.length > 1;
         let hasScript = entry.text.trim().length > 0;
         let names = this.savedNames || [];
-        // 'None' clears the script (or removes it, when there are several). A script that isn't a saved one gets its own 'Custom script' entry,
+        // 'None' empties the row (only Remove takes it out). A script that isn't a saved one gets its own 'Custom script' entry,
         // which just shows it. The chosen entry says where the script that runs comes from: the saved script as it is, an edited copy of it, or
         // a copy that came with the parameters (a preset, an image's metadata) of a script this server doesn't have.
         // An edited copy gets its own entry at the top ('Edited: name'), so the plain name below stays the saved script: picking it goes back to that.
@@ -1890,7 +1885,13 @@ class FlyPatchHelper {
                 return;
             }
             if (!name) {
-                this.removeEntry(i);
+                // 'None' just empties the row: it does nothing until a script is picked, and only Remove takes it out.
+                let index = this.entries.indexOf(entry);
+                if (index >= 0) {
+                    this.entries[index] = this.emptyEntry();
+                }
+                this.write();
+                this.render();
                 return;
             }
             // Another script starts from its own defaults.
@@ -1933,10 +1934,7 @@ class FlyPatchHelper {
             html += `<div class="flypatch-group-info flypatch-prompt-scripts">Prompt tags use the copies kept in these parameters: ${escapeHtmlNoBr(labels.join(', '))}
                 <button class="basic-button flypatch-prompt-scripts-clear" title="Forget the kept copies, so prompt tags use the saved scripts">Use saved scripts</button></div>`;
         }
-        // Another row only once the last one has a script, so there's never more than one empty row.
-        if (this.entries[this.entries.length - 1].text.trim().length > 0) {
-            html += `<button class="basic-button flypatch-script-add" title="Add another script, which runs after the ones above">+ Add script</button>`;
-        }
+        html += `<button class="basic-button flypatch-script-add" title="Add another script, which runs after the ones above">+ Add script</button>`;
         this.root.innerHTML = html;
         this.root.classList.toggle('flypatch-several', this.entries.length > 1);
         let rows = this.root.querySelectorAll('.flypatch-script-row');
@@ -1947,6 +1945,8 @@ class FlyPatchHelper {
         if (add) {
             add.addEventListener('click', () => {
                 this.entries.push(this.emptyEntry());
+                // Stored right away, so the new row stays (eg over a page reload) until Remove takes it out.
+                this.write(false);
                 this.render();
             });
         }

@@ -613,12 +613,13 @@ log "done"
     List<string> back = ScriptList.Split(ScriptList.Join(tricky));
     Check("script list: special characters and edge line breaks survive", back.SequenceEqual(tricky), string.Join(" | ", back.Select(b => b.Replace(rs, "<RS>").Replace(esc, "<ESC>").Replace("\n", "\\n"))));
     List<FlyPatch.FlyPatchExtension.GroupScript> group = FlyPatch.FlyPatchExtension.GroupScripts(ScriptList.Join(["a", "", "c"]), ScriptList.Join(["A", "", "C"]), ScriptList.Join(["x=1", "", ""]));
-    Check("group scripts: entries line up, empty ones are left out", group.Count == 2 && group[0] == new FlyPatch.FlyPatchExtension.GroupScript("A", "a", "x=1") && group[1] == new FlyPatch.FlyPatchExtension.GroupScript("C", "c", ""), string.Join("; ", group));
+    Check("group scripts: entries line up, a 'None' row keeps its place", group.Count == 3 && group[0] == new FlyPatch.FlyPatchExtension.GroupScript("A", "a", "x=1") && group[1] == new FlyPatch.FlyPatchExtension.GroupScript("", "", "")
+        && group[2] == new FlyPatch.FlyPatchExtension.GroupScript("C", "c", ""), string.Join("; ", group));
     List<FlyPatch.FlyPatchExtension.GroupScript> uneven = FlyPatch.FlyPatchExtension.GroupScripts(ScriptList.Join(["a", "b"]), "only-first-name", null);
     Check("group scripts: an entry a parameter lacks counts as empty", uneven.Count == 2 && uneven[0].Name == "only-first-name" && uneven[1].Name == "" && uneven[1].Settings == "", string.Join("; ", uneven));
     List<FlyPatch.FlyPatchExtension.GroupScript> nameOnly = FlyPatch.FlyPatchExtension.GroupScripts("", ScriptList.Join(["", "saved/one"]), "");
-    Check("group scripts: a name without text is kept (its saved script runs)", nameOnly.Count == 1 && nameOnly[0].Name == "saved/one" && nameOnly[0].Text == "", string.Join("; ", nameOnly));
-    Check("group scripts: nothing at all", FlyPatch.FlyPatchExtension.GroupScripts("", "", "").Count == 0);
+    Check("group scripts: a name without text is kept (its saved script runs)", nameOnly.Count == 2 && nameOnly[1].Name == "saved/one" && nameOnly[1].Text == "", string.Join("; ", nameOnly));
+    Check("group scripts: nothing at all is one empty row", FlyPatch.FlyPatchExtension.GroupScripts("", "", "").Single() == new FlyPatch.FlyPatchExtension.GroupScript("", "", ""));
 }
 
 // ---- require model_class ----

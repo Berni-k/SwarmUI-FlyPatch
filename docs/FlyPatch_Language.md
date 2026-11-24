@@ -296,7 +296,7 @@ param tiled = false
 - Presets can hold FlyPatch Settings on its own. Swarm starts it as `{value} ...` in the preset dialog: `{value}` stands for the current settings, so `{value} strength=0.9` changes only `strength` and keeps the rest; without `{value}` the preset replaces all of them. The FlyPatch Script, its name and the prompt scripts start without `{value}`, so a preset replaces those. A preset that holds only FlyPatch Script Name uses the saved script of that name.
 - The editor's preview uses the script's current settings too, so it matches what generates.
 
-**Several scripts.** **+ Add script** in the FlyPatch group adds another script, which runs after the ones above it and works on what they did (each with its own settings, and its own name in error messages). **Remove**, or choosing **None**, takes one out.
+**Several scripts.** **+ Add script** in the FlyPatch group adds another script, which runs after the ones above it and works on what they did (each with its own settings, and its own name in error messages). **Remove** takes one out; a script set to **None** stays in the list and does nothing. The small arrows next to Remove change the order.
 
 - They're kept in the same parameters, entry by entry: FlyPatch Script holds the scripts, FlyPatch Script Name their names and FlyPatch Settings their settings, separated by a line holding only an ASCII record separator (U+001E, invisible in most places). A record separator or escape (U+001B) inside a script gets an escape in front. One script is stored exactly as before, so presets and images from before keep working.
 - Image info lists the scripts under their names.

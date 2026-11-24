@@ -90,7 +90,7 @@ https://github.com/user-attachments/assets/a69b0a86-36dc-47d4-998b-000d26128586
 - Patches are checked before anything generates. Errors name the line, and the editor highlights it.
 - A script can name the node pack its custom nodes come from (`require node "X" from "https://github.com/owner/repo"`). If they're missing, FlyPatch offers an **Install** button that uses Swarm's own node installer (admins only).
 - A script can also say which models it needs and where to get them (`model(["name_bf16", "name*"], folder: "loras", from: "https://...")`). Missing ones are listed before you generate, with the link and a **Download** button.
-- Choosing **None** in the script dropdown switches the FlyPatch group off.
+- A script set to **None** does nothing (it stays in the group until you remove it). With no script left, the FlyPatch group switches off.
 - Over page reloads, the browser remembers the FlyPatch values together in its local storage, for as long as Swarm's *Parameter Memory Duration* setting says. Swarm's usual per-value cookies can't hold long scripts. Generation, image metadata, presets and reuse work as for any other parameter.
 - The script that runs is the copy kept in the parameters. The dropdown shows where it stands: just the name when it matches the saved script, an **Edited: name** entry at the top when it differs (picking the plain name below goes back to the saved version), **(not saved here)** when it came with a preset or image whose script this server doesn't have, and **Custom script (not saved)** for one without a name.
 
