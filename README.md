@@ -63,7 +63,7 @@ https://github.com/user-attachments/assets/779bf612-ff92-4ce2-bf94-720b890a042e
 
 **The FlyPatch group** on the Generate tab: the chosen script with its description, and its settings as normal Swarm controls.
 
-<img src="docs/image/Screenshot_GenerateGroup.png" alt="The FlyPatch group on the Generate tab, with a sharpen script and its settings" width="374">
+<img src="docs/image/Screenshot_GenerateGroup.png" alt="The FlyPatch group on the Generate tab, with the Latent Upscale LBH script and its settings" width="446">
 
 **Patch snippets:** the wrench on a node offers ready-made lines, like patching a slot in a build stage, inserting a node after it, setting its values, or bypassing it.
 
