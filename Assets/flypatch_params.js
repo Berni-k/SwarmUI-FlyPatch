@@ -323,11 +323,12 @@ class FlyPatchParamControls {
         }
         this.host.innerHTML = html;
         this.host.style.display = html.length > 0 ? '' : 'none';
+        // Swarm's slider setup: keeps the slider and its number box in step. Before listening to the inputs, since it sends an input event from
+        // each number box, which isn't a change by the user (it would turn the FlyPatch group on at every redraw).
+        enableSlidersIn(this.host);
         for (let row of this.host.querySelectorAll('.flypatch-pc-row')) {
             this.bindRow(row);
         }
-        // Swarm's slider setup: keeps the slider and its number box in step.
-        enableSlidersIn(this.host);
     }
 
     /** HTML for one param's control, showing the value: Swarm's input for its kind of value, with the description as its '?' help. */
