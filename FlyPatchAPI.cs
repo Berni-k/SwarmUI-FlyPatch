@@ -250,28 +250,42 @@ public static class FlyPatchAPI
         {
             return new JObject() { ["error"] = "That isn't a node pack repository URL FlyPatch can install (expected https://host/owner/repo)." };
         }
-        string[] parts = clean.Split('/');
         // Swarm's installer clones into DLNodes/<repo name>, and skips the clone when that folder is already there.
-        string target = Path.GetFullPath(Path.Combine(ComfyUIBackendExtension.Folder, "DLNodes", parts[^1]));
-        if (Directory.Exists(target))
+        string target = Path.GetFullPath(Path.Combine(ComfyUIBackendExtension.Folder, "DLNodes", clean.AfterLast('/')));
+        // The same steps and lock as Swarm's ComfyInstallFeatures, which only takes packs from Swarm's list of installable features: a script's
+        // packs don't belong in that list.
+        await ComfyUIWebAPI.MultiInstallLock.WaitAsync(Program.GlobalProgramCancel);
+        try
         {
-            Logs.Warning($"FlyPatch: user {session.User.UserID} asked to install {clean}, but '{target}' is already there and ComfyUI doesn't have its nodes.");
-            return new JObject() { ["error"] = $"The node pack is already downloaded (in {target}), but ComfyUI didn't load its nodes. ComfyUI's log (Server -> Logs, or the console window) says why, often a missing Python package. Fix that, or delete that folder and press Install again." };
+            ComfyUISelfStartBackend backend = Program.Backends.RunningBackendsOfType<ComfyUISelfStartBackend>().FirstOrDefault();
+            if (backend is null)
+            {
+                Logs.Warning($"FlyPatch: user {session.User.UserID} asked to install {clean}, but there are no running ComfyUI Self-Start backends.");
+                return new JObject() { ["error"] = "Can't install node packs: this Swarm server has no running ComfyUI Self-Start backend." };
+            }
+            if (Directory.Exists(target))
+            {
+                Logs.Warning($"FlyPatch: user {session.User.UserID} asked to install {clean}, but '{target}' is already there and ComfyUI doesn't have its nodes.");
+                return new JObject() { ["error"] = $"The node pack is already downloaded (in {target}), but ComfyUI didn't load its nodes. ComfyUI's log (Server -> Logs, or the console window) says why, often a missing Python package. Fix that, or delete that folder and press Install again." };
+            }
+            Logs.Info($"User {session.User.UserID} is installing the ComfyUI node pack {clean} for a FlyPatch script.");
+            // Null if it didn't restart the backends itself, which it only does around installing a pack's requirements.
+            ComfyUISelfStartBackend[] restarted = await backend.EnsureNodeRepo(clean);
+            if (!Directory.Exists(target))
+            {
+                Logs.Warning($"FlyPatch: installing {clean} didn't create '{target}': the git clone failed. The ComfyUI backend's load status in the debug log has git's message.");
+                return new JObject() { ["error"] = $"Swarm couldn't download the node pack: cloning {clean} failed. Check that git is installed and works from the command line, and that the server can reach that site. Or clone it yourself into {Path.GetDirectoryName(target)} and restart." };
+            }
+            if (restarted is null)
+            {
+                _ = Utilities.RunCheckedTask(ComfyUIBackendExtension.RestartAllComfyBackends);
+            }
+            return new JObject() { ["success"] = true };
         }
-        string id = "flypatch_" + Regex.Replace(clean["https://".Length..].ToLowerFast(), "[^a-z0-9]+", "_");
-        InstallableFeatures.RegisterInstallableFeature(new(parts[^1], id, clean, parts[^2]));
-        Logs.Info($"User {session.User.UserID} is installing the ComfyUI node pack {clean} for a FlyPatch script.");
-        JObject result = await ComfyUIWebAPI.ComfyInstallFeatures(session, id);
-        if (result.ContainsKey("error"))
+        finally
         {
-            return result;
+            ComfyUIWebAPI.MultiInstallLock.Release();
         }
-        if (!Directory.Exists(target))
-        {
-            Logs.Warning($"FlyPatch: installing {clean} didn't create '{target}': the git clone failed. The ComfyUI backend's load status in the debug log has git's message.");
-            return new JObject() { ["error"] = $"Swarm couldn't download the node pack: cloning {clean} failed. Check that git is installed and works from the command line, and that the server can reach that site. Or clone it yourself into {Path.GetDirectoryName(target)} and restart." };
-        }
-        return result;
     }
 
     /// <summary>Cleans a script name into a safe relative path (no extension), or returns null if nothing is left.</summary>
