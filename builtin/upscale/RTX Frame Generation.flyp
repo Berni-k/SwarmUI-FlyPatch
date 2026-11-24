@@ -1,0 +1,21 @@
+# Multiplies the frame rate of the final video with NVIDIA RTX Video Frame Generation (the video stays as long as it was)
+# Needs an NVIDIA RTX 40 series GPU or newer. Put it above RTX HDR.
+param multiplier = 2 between 2 and 16	# Multiply the frame rate by this factor
+param quality = "MEDIUM" in ["LOW", "MEDIUM", "HIGH"]	# Quality of the generated frames
+param detectCuts = true as "Detect shot changes"	# Don't blend frames across cuts
+require node "RTXVideoFrameGeneration" from "https://github.com/Comfy-Org/ComfyUI_Nvidia_VFX_Nodes"
+
+# On what Swarm's video save gets, so it's only for videos (not batches of images) and can set the new frame rate there
+on raw:
+	if not exists(SwarmSaveAnimationWS):
+		fail "RTX Frame Generation needs a video to work on (with RTX HDR, put it above that script)"
+	output = SwarmSaveAnimationWS[first]
+	output.images = new RTXVideoFrameGeneration {
+		images: output.images,
+		generation_type: "frame rate multiplier",
+		"generation_type.multiplier": multiplier,
+		mode: quality,
+		automatic_shot_change_detection: detectCuts,
+	}
+	# A math node, since the frame rate can come from another node (eg a loaded video's)
+	output.fps = new ComfyMathExpression { expression: "a * " + multiplier, "values.a": output.fps }

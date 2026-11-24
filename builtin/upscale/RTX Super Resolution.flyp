@@ -1,0 +1,17 @@
+# Upscales the final image or video with NVIDIA RTX Video Super Resolution
+# Fast, and works with any model. Needs an NVIDIA RTX GPU. The output size is rounded to a multiple of 8.
+param upscale = 2.0 between 1 and 4		# Multiply the output resolution by this factor
+param quality = "HIGHBITRATE_ULTRA" in ["HIGHBITRATE_ULTRA", "HIGHBITRATE_HIGH", "HIGHBITRATE_MEDIUM", "HIGHBITRATE_LOW", "ULTRA", "HIGH", "MEDIUM", "LOW"]	# HIGHBITRATE is for clean sources, like fresh generations; the others also remove compression artifacts
+param strength = 1.0 between 0 and 1	# How strong the effect is
+param colorDepth = "8-bit RGB" in ["8-bit RGB", "10-bit RGB (RGB10A2)"]	# 10-bit keeps more precision while upscaling
+require node "RTXVideoSuperResolution" from "https://github.com/Comfy-Org/ComfyUI_Nvidia_VFX_Nodes"
+
+on final_image:
+	@image = new RTXVideoSuperResolution {
+		images: @image,
+		resize_type: "scale by multiplier",
+		"resize_type.scale": upscale,
+		quality: quality,
+		strength: strength,
+		image_encoding: colorDepth,
+	}

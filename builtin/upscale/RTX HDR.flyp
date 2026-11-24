@@ -1,0 +1,38 @@
+# Converts the final video or image to HDR with NVIDIA RTX Video HDR
+# Needs an NVIDIA RTX GPU. Put it last, below the other scripts.
+# Videos are saved as 10-bit HDR by ComfyUI's Save Video (which also keeps a copy in ComfyUI's own output folder), since Swarm's video formats are SDR.
+# Images are saved by Swarm as 16-bit, with Swarm's image format set to PNG. A PNG isn't marked as HDR, so viewers show it with the wrong colors: it's for editing.
+param colorSpace = "HDR" in ["HDR", "HDR PQ"] as "HDR type"	# HDR is HLG, HDR PQ is what HDR10 uses
+param contrast = 100 between 0 and 200	# Contrast
+param saturation = 100 between 0 and 200	# Saturation
+param middleGray = 50 between 10 and 100	# Brightness of middle gray
+param luminance = 650 between 400 and 2000 as "Peak brightness (nits)"	# Peak brightness of the display it's for
+param debanding = true	# Smooth out color banding
+param format = "webm" in ["webm", "mp4"] as "Video format"	# webm is AV1, mp4 is 10-bit H.264 (which fewer players support)
+param keepSDR = false as "Also save SDR video"	# Save Swarm's normal video too
+require node "RTXTrueHDR" from "https://github.com/Comfy-Org/ComfyUI_Nvidia_VFX_Nodes"
+
+# On what Swarm's save gets: after everything else, and the save has to change with it
+on raw:
+	is_video = exists(SwarmSaveAnimationWS)
+	if is_video:
+		output = SwarmSaveAnimationWS[first]
+	else:
+		output = SwarmSaveImageWS[first]
+	hdr = new RTXTrueHDR {
+		images: output.images,
+		contrast: contrast,
+		saturation: saturation,
+		middle_gray: middleGray,
+		luminance: luminance,
+		debanding: debanding,
+		output_colorspace: colorSpace,
+	}
+	if is_video:
+		video = new CreateVideo { images: hdr, fps: output.fps, audio: output.audio, color_space: colorSpace }
+		new SaveVideo { video: video, filename_prefix: "SwarmUI/HDR", format: format }
+		if not keepSDR:
+			remove output
+	else:
+		output.images = hdr
+		output.bit_depth = "16bit"
