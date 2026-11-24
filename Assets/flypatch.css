@@ -169,10 +169,13 @@
 .flypatch-row-buttons .flypatch-script-remove.basic-button {
     flex: 0 0 auto;
 }
+/* Small and to the side, so it isn't mistaken for a script's Edit Script button. */
 .flypatch-script-add.basic-button {
-    display: block;
-    width: 100%;
-    margin-bottom: 0.9rem;
+    display: inline-block;
+    width: auto;
+    padding: 0.1rem 0.6rem;
+    font-size: 0.8rem;
+    margin: -0.4rem 0 0.9rem;
 }
 /* The settings are nested in the group's own container, so they don't get the spacing Swarm gives a group's parameters; this adds it back. */
 .flypatch-param-controls > .flypatch-pc-row > .auto-input {
