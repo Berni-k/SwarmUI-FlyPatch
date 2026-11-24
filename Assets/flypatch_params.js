@@ -64,13 +64,15 @@ class FlyPatchParamControls {
      * @param getText Returns the script's current text.
      * @param getSettings Returns the current settings ({name: text}, from parseSettings).
      * @param setValue Called with (param, value) after a control changed.
+     * @param getChoices Returns the known choices of the script's params that list a node input's ({name: [choices]}).
      */
-    constructor(host, idPrefix, getText, getSettings, setValue) {
+    constructor(host, idPrefix, getText, getSettings, setValue, getChoices) {
         this.host = host;
         this.idPrefix = idPrefix;
         this.getText = getText;
         this.getSettings = getSettings;
         this.setValue = setValue;
+        this.getChoices = getChoices;
         /** The parsed params, by line index. */
         this.params = {};
         this.render();
@@ -84,9 +86,9 @@ class FlyPatchParamControls {
         return Number(((scaled <= 1 ? 1 : (scaled <= 2 ? 2 : (scaled <= 5 ? 5 : 10))) * power).toPrecision(6));
     }
 
-    /** Splits text into simple tokens: strings, numbers, names, brackets, commas, '=', a trailing comment. Returns [{text, start, end}] or null. */
+    /** Splits text into simple tokens: strings, numbers, names, brackets, commas, '=', '.', a trailing comment. Returns [{text, start, end}] or null. */
     static tokenize(text) {
-        let regex = /\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?|-?\.\d+|[A-Za-z_]\w*|[\[\],=]|#.*)/y;
+        let regex = /\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?|-?\.\d+|[A-Za-z_]\w*|[\[\],=.]|#.*)/y;
         let tokens = [];
         regex.lastIndex = 0;
         while (regex.lastIndex < text.length) {
@@ -136,7 +138,8 @@ class FlyPatchParamControls {
     }
 
     /**
-     * Parses a 'param' line: {name, value, isFloat, min, max, choices, description, valueStart, valueEnd}, or null.
+     * Parses a 'param' line: {name, value, isFloat, min, max, choices, fromNode, description, valueStart, valueEnd}, or null. fromNode is true
+     * for choices from a node's input ('in Node.input'): the server looks those up (see getChoices in the constructor).
      * Only single-line, top-level params with literal values are understood (which is all the language allows).
      */
     static parseParam(line) {
@@ -169,6 +172,10 @@ class FlyPatchParamControls {
                 }
             }
             i++;
+        }
+        else if (tokens[i] && tokens[i].text == 'in' && tokens[i + 2] && tokens[i + 2].text == '.') {
+            param.fromNode = true;
+            i += 4;
         }
         if (tokens[i] && tokens[i].text == 'as' && tokens[i + 1]) {
             let label = FlyPatchParamControls.literal(tokens[i + 1]);
@@ -312,13 +319,20 @@ class FlyPatchParamControls {
     render() {
         let lines = this.getText().split('\n');
         let settings = this.getSettings();
+        let nodeChoices = this.getChoices();
         let html = '';
         this.params = {};
         for (let i = 0; i < lines.length; i++) {
             let param = FlyPatchParamControls.parseParam(lines[i]);
             if (param) {
                 this.params[i] = param;
-                html += this.controlHtml(param, i, FlyPatchParamControls.settingValue(param, settings[param.name]));
+                let value = FlyPatchParamControls.settingValue(param, settings[param.name]);
+                let choices = param.fromNode ? nodeChoices[param.name] : null;
+                if (choices) {
+                    // The value can be missing from the list (eg part of a name, or a file newer than the list): it stays selected, at the top.
+                    param.choices = choices.includes(value) ? choices : [value, ...choices];
+                }
+                html += this.controlHtml(param, i, value);
             }
         }
         this.host.innerHTML = html;

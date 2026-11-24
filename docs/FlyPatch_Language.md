@@ -288,10 +288,12 @@ require model_class "flux-1", "flux-2"
 param strength = 0.6 between 0 and 1          # Blend strength
 param method = "lanczos" in ["lanczos", "bilinear"] as "Upscale method"
 param tiled = false
+param upscaler = "" in UpscaleModelLoader.model_name
 ```
 
 - Declares a setting, read as a plain name (`strength`). Top level only.
 - Default: a number, string or boolean literal. `between low and high` gives a range (numbers only); `in [...]` a list of choices. A trailing comment is its description.
+- `in Node.input` offers the choices of that node input's dropdown, eg the installed models (text default only; quote names with spaces: `in "Some Node"."some input"`). The list comes from Swarm's copy of ComfyUI's lists, so new files show up after Swarm's refresh. It's only an offer: any other value given in a prompt tag, a preset or the settings works too, and is up to the script. Without the node (or the permission to see ComfyUI's node info), the control is a text box.
 - Each `param` gets a control with its script in the FlyPatch group (slider, dropdown, checkbox or box). The script keeps its defaults: values you change go into the **FlyPatch Settings** parameter as `name=value`, separated by commas (eg `strength=0.8, method=bilinear`; quote a value that has commas). Only values that differ from the default are kept there, and it shows in image metadata.
 - Picking another script in the group clears the settings. Settings for names the script has no `param` for are ignored with a warning (the group shows them too).
 - Presets can hold FlyPatch Settings on its own. Swarm starts it as `{value} ...` in the preset dialog: `{value}` stands for the current settings, so `{value} strength=0.9` changes only `strength` and keeps the rest; without `{value}` the preset replaces all of them. The FlyPatch Script, its name and the prompt scripts start without `{value}`, so a preset replaces those. A preset that holds only FlyPatch Script Name uses the saved script of that name.

@@ -968,6 +968,8 @@ class FlyPatchHelper {
         this.entries = [this.emptyEntry()];
         /** Results of the requirements check (missing nodes and models, wrong kind of model), by selected model and script text. */
         this.requirements = {};
+        /** The last known choices of 'param ... in Node.input' settings by script text (see requirementsFor). */
+        this.knownChoices = {};
         /** Saved script names, or null until listed. */
         this.savedNames = null;
         /** Saved scripts' texts by name (null while loading, false if missing). */
@@ -981,6 +983,11 @@ class FlyPatchHelper {
         /** True once the preset dialog's open event is hooked (see hookPresetDialog). */
         this.presetDialogHooked = false;
         postParamBuildSteps.push(() => this.attach());
+        // Swarm's refresh also reloads ComfyUI's lists, so check again what scripts need and what their dropdowns offer.
+        refreshParamsExtra.push(() => {
+            this.requirements = {};
+            this.render();
+        });
         // Resetting parameters (also done when reusing an image's parameters) sets values in toggled groups without change events, which
         // would leave the group showing a script the parameter no longer has. Swarm runs these callbacks after every reset and reuse.
         hideParamCallbacks.push(() => this.syncFromParams());
@@ -1491,7 +1498,7 @@ class FlyPatchHelper {
 
     /**
      * What a script needs that isn't there, for the selected model: {missing: [{node, source}], models: [{names, folder, from, download}],
-     * modelClass: what's wrong with the model kind or null, nodeFolder}. missing and models are null while it's being checked. Checked once per
+     * modelClass: what's wrong with the model kind or null, nodeFolder, choices: {param: [choices]}}. missing and models are null while it's being checked. Checked once per
      * script text and selected model, and only for users who may see ComfyUI's node info (the check needs it).
      */
     requirementsFor(text) {
@@ -1505,8 +1512,10 @@ class FlyPatchHelper {
         }
         if (Object.keys(this.requirements).length > 50) {
             this.requirements = {};
+            this.knownChoices = {};
         }
-        let current = { missing: null, models: null, modelClass: null, nodeFolder: null };
+        // The choices known so far stay while they're checked again, so the dropdowns don't turn into text boxes meanwhile.
+        let current = { missing: null, models: null, modelClass: null, nodeFolder: null, choices: this.knownChoices[text] || {} };
         this.requirements[key] = current;
         if (!permissions.hasPermission('comfy_direct_calls')) {
             current.missing = [];
@@ -1519,7 +1528,11 @@ class FlyPatchHelper {
                 current.models = data.missing_models || [];
                 current.modelClass = data.model_class || null;
                 current.nodeFolder = data.node_folder || null;
-                if (!data.available) {
+                if (data.available) {
+                    current.choices = data.param_choices || {};
+                    this.knownChoices[text] = current.choices;
+                }
+                else {
                     current.unknownAt = Date.now();
                 }
                 this.render();
@@ -1915,7 +1928,7 @@ class FlyPatchHelper {
         for (let move of row.querySelectorAll('.flypatch-script-move')) {
             move.addEventListener('click', () => this.moveEntry(i, parseInt(move.dataset.move)));
         }
-        new FlyPatchParamControls(row.querySelector('.flypatch-param-controls'), `flypatch_param_${i}`, () => this.entries[i].text, () => this.currentSettings(i), (param, value) => this.setSetting(i, param, value));
+        new FlyPatchParamControls(row.querySelector('.flypatch-param-controls'), `flypatch_param_${i}`, () => this.entries[i].text, () => this.currentSettings(i), (param, value) => this.setSetting(i, param, value), () => entry.text.trim() ? this.requirementsFor(entry.text).choices : {});
     }
 
     /** Draws the group with Swarm's own inputs: a row per script (see rowHtml), then '+ Add script' for another one to run after them. */

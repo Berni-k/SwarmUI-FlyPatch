@@ -189,7 +189,19 @@ public class Parser
         throw Error(tok, $"expected {what} (a number, string, true or false), got {tok.Describe()}");
     }
 
-    /// <summary>Parses 'param name = default [between min and max | in [choices]]'.</summary>
+    /// <summary>Parses a node class or input name in 'in Node.input' of a 'param': a bare name, or any name in quotes.</summary>
+    public string ParseParamChoicesName(string what)
+    {
+        Token tok = Next();
+        bool isName = tok.Type == TokenType.Ident && !Reserved.Contains(tok.Text);
+        if (!isName && (tok.Type != TokenType.String || string.IsNullOrWhiteSpace(tok.Text)))
+        {
+            throw Error(tok, $"expected {what}, eg in [\"a\", \"b\"] or in LoraLoader.lora_name, got {tok.Describe()}");
+        }
+        return tok.Text;
+    }
+
+    /// <summary>Parses 'param name = default [between min and max | in [choices] | in Node.input]'.</summary>
     public ParamStmt ParseParam()
     {
         Token paramTok = Next();
@@ -217,6 +229,17 @@ public class Parser
             if (param.Min.AsDouble > param.Max.AsDouble || param.Default.AsDouble < param.Min.AsDouble || param.Default.AsDouble > param.Max.AsDouble)
             {
                 throw Error(between, $"the default {param.Default.ToDisplay()} must be between {param.Min.ToDisplay()} and {param.Max.ToDisplay()}");
+            }
+        }
+        else if (Peek.IsIdent("in") && !PeekNext.IsOp("["))
+        {
+            Token inTok = Next();
+            param.ChoicesClass = ParseParamChoicesName("a list of choices, or a node input to list the choices of");
+            ExpectOp(".", $"and an input name after '{param.ChoicesClass}'");
+            param.ChoicesInput = ParseParamChoicesName("an input name");
+            if (param.Default.Kind != ValueKind.String)
+            {
+                throw Error(inTok, $"choices from a node's input need a text default, in quotes, not {param.Default.ToDisplay()}");
             }
         }
         else if (Peek.IsIdent("in"))

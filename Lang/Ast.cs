@@ -385,7 +385,7 @@ public class RequireStmt : Stmt
     public string Source;
 }
 
-/// <summary>'param name = default [between min and max | in [choices]]': a script setting, shown as a control under the FlyPatch Script parameter. Top level only.</summary>
+/// <summary>'param name = default [between min and max | in [choices] | in Node.input]': a script setting, shown as a control under the FlyPatch Script parameter. Top level only.</summary>
 public class ParamStmt : Stmt
 {
     /// <summary>The variable name it sets.</summary>
@@ -399,6 +399,12 @@ public class ParamStmt : Stmt
 
     /// <summary>The allowed values, or null for any value of the default's type.</summary>
     public List<FlyValue> Choices;
+
+    /// <summary>
+    /// For 'in Node.input': the node class and input whose dropdown list the control offers, or null. The list is only an offer, the value isn't
+    /// checked against it: a file can be newer than Swarm's copy of the list.
+    /// </summary>
+    public string ChoicesClass, ChoicesInput;
 
     /// <summary>The label its control shows ('as "Label"'), or null to show a readable form of the name.</summary>
     public string Label;

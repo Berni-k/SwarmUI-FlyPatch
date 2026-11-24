@@ -1344,6 +1344,22 @@ on raw:
     Check("param: default must be in range", e9 is not null && e9.Contains("must be between"), e9);
     string e10 = Err("param x = \"a\" in [\"b\", \"c\"]");
     Check("param: default must be a choice", e10 is not null && e10.Contains("one of the choices"), e10);
+    string fromNode = "param up = \"none\" in ImageScaleBy.upscale_method as \"Method\"  # how\nparam q = \"\" in \"CheckpointLoaderSimple\".\"ckpt_name\"\nparam u = \"\" in NoSuchNode.x\nparam n = \"\" in SwarmKSampler.cfg\nparam plain = \"a\" in [\"a\"]\n";
+    ParamStmt nodeParam = (ParamStmt)Parser.ParseSource(fromNode).Statements[0];
+    Check("param in Node.input: parsed, with its label", nodeParam.ChoicesClass == "ImageScaleBy" && nodeParam.ChoicesInput == "upscale_method" && nodeParam.Choices is null && nodeParam.Label == "Method");
+    JObject paramChoices = FlyPatch.FlyPatchAPI.ParamChoices(fromNode, MockInfo());
+    Check("param in Node.input: lists the input's choices, for known dropdowns only", string.Join(",", paramChoices.Properties().Select(p => p.Name)) == "up,q" && paramChoices["up"].Any(o => $"{o}" == "lanczos") && $"{paramChoices["q"][0]}" == "x.safetensors", $"{paramChoices}");
+    Check("param in Node.input: none for a script that doesn't parse", FlyPatch.FlyPatchAPI.ParamChoices("param x = \"\" in A.", MockInfo()).Count == 0);
+    (WorkflowGenerator g3, _) = Run("param method = \"lanczos\" in ImageScaleBy.upscale_method\nsplice VAEDecode:\n    new ImageScaleBy { image: $in, upscale_method: method, scale_by: 1.5 }");
+    Check("param in Node.input: default value", g3.Workflow.Properties().Any(p => $"{p.Value["inputs"]?["upscale_method"]}" == "lanczos"));
+    PatchRun runOther = new(g3, Parser.ParseSource("param up = \"none\" in ImageScaleBy.upscale_method")) { Info = MockInfo(), IsPreview = true, Settings = new() { ["up"] = "brand new" } };
+    Check("param in Node.input: values outside the list are fine", runOther.ParamValue((ParamStmt)runOther.Script.Statements[0]).StringValue == "brand new");
+    string e11 = Err("param x = 1 in ImageScaleBy.upscale_method");
+    Check("param in Node.input: needs a text default", e11 is not null && e11.Contains("text default"), e11);
+    string e12 = Err("param x = \"\" in ImageScaleBy");
+    Check("param in Node.input: needs an input", e12 is not null && e12.Contains("input name"), e12);
+    string e13 = Err("param x = \"\" in 5");
+    Check("param in: needs a list or a node input", e13 is not null && e13.Contains("expected a list of choices"), e13);
     Check("param: 'param' and 'use' still work as names", In(Run("param = 2\nuse = param + 1\nSwarmKSampler.cfg = use").Item1, "10", "cfg").Value<double>() == 3);
 }
 

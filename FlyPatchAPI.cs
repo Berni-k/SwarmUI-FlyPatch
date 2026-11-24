@@ -80,6 +80,30 @@ public static class FlyPatchAPI
         return missing;
     }
 
+    /// <summary>The choices of a script's 'param name = default in Node.input' lines, as {name: [choices]}, read from the running ComfyUI backends' node info. Params whose node or list isn't known are left out (as is everything, for a script that doesn't parse).</summary>
+    public static JObject ParamChoices(string script, ObjectInfo info)
+    {
+        JObject result = [];
+        Lang.Script parsed;
+        try
+        {
+            parsed = Lang.Parser.ParseSource(script ?? "");
+        }
+        catch (Lang.FlyPatchException)
+        {
+            return result;
+        }
+        foreach (Lang.ParamStmt param in parsed.Statements.OfType<Lang.ParamStmt>())
+        {
+            List<string> options = param.ChoicesClass is null ? null : info.Get(param.ChoicesClass)?.Inputs.GetValueOrDefault(param.ChoicesInput)?.Options;
+            if (options is not null && options.Count > 0)
+            {
+                result[param.Name] = new JArray(options.ToArray());
+            }
+        }
+        return result;
+    }
+
     /// <summary>
     /// The models a script asks for with model(...) (names written out) that aren't installed, as [{names, folder, from, download}]. 'download' is
     /// {url, type, name} for Swarm's model downloader, when 'from' links straight to a .safetensors or .gguf file and the folder is one Swarm
@@ -199,8 +223,8 @@ public static class FlyPatchAPI
         return ModelClassCheck.Mismatch(wanted, Program.MainSDModels.GetModel(modelName.Trim()));
     }
 
-    [API.APIDescription("Lists what a FlyPatch script needs that isn't there: node classes the running ComfyUI backends don't have (with the repository its 'require node ... from' lines name for each), models its model(...) calls ask for that aren't installed, and whether the selected model fits its 'require model_class' lines.",
-        "\"available\": true, \"missing\": [{\"node\": \"Class\", \"source\": \"https://github.com/owner/repo or null\"}], \"missing_models\": [{\"names\": [\"name\"], \"folder\": \"loras or null\", \"from\": \"https://... or null\", \"download\": {\"url\", \"type\", \"name\"} or null}], \"model_class\": \"what's wrong, or null\", \"node_folder\": \"... or null\"")]
+    [API.APIDescription("Lists what a FlyPatch script needs that isn't there: node classes the running ComfyUI backends don't have (with the repository its 'require node ... from' lines name for each), models its model(...) calls ask for that aren't installed, and whether the selected model fits its 'require model_class' lines. Also gives the choices of its 'param ... in Node.input' settings.",
+        "\"available\": true, \"missing\": [{\"node\": \"Class\", \"source\": \"https://github.com/owner/repo or null\"}], \"missing_models\": [{\"names\": [\"name\"], \"folder\": \"loras or null\", \"from\": \"https://... or null\", \"download\": {\"url\", \"type\", \"name\"} or null}], \"model_class\": \"what's wrong, or null\", \"param_choices\": {\"param\": [\"choice\"]}, \"node_folder\": \"... or null\"")]
     public static async Task<JObject> FlyPatchMissingNodes(Session session,
         [API.APIParameter("The script text.")] string script,
         [API.APIParameter("The selected model (the Generate tab's Model parameter), to check against the script's 'require model_class' lines. Optional.")] string model = "")
@@ -211,6 +235,7 @@ public static class FlyPatchAPI
             ["missing"] = MissingNodes(script),
             ["missing_models"] = MissingModels(script),
             ["model_class"] = ModelClassMismatch(script, model),
+            ["param_choices"] = ParamChoices(script, ObjectInfo.Current()),
             ["node_folder"] = NodeFolder()
         };
     }
