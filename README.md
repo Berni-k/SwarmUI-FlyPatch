@@ -61,7 +61,7 @@ The scripts a prompt ran are kept in the image's parameters too, so reusing them
 
 https://github.com/user-attachments/assets/779bf612-ff92-4ce2-bf94-720b890a042e
 
-**The FlyPatch group** on the Generate tab: the chosen script, its description and code, and its settings as normal Swarm controls.
+**The FlyPatch group** on the Generate tab: the chosen script with its description, and its settings as normal Swarm controls.
 
 <img src="docs/image/Screenshot_GenerateGroup.png" alt="The FlyPatch group on the Generate tab, with a sharpen script and its settings" width="374">
 

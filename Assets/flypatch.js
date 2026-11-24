@@ -1798,27 +1798,15 @@ class FlyPatchHelper {
         this.render();
     }
 
-    /**
-     * A read-only view of the script: its first comment line as a description, then its code (without comment and blank lines), highlighted.
-     * Editing happens in the editor (the Edit Script button).
-     */
-    scriptBoxHtml(entry) {
-        let lines = entry.text.split('\n');
-        let first = lines.find(l => l.trim().length > 0) || '';
+    /** The script's description (its first line, when that's a comment) under its dropdown, or nothing. The code itself is in the editor. */
+    descriptionHtml(entry) {
+        let first = entry.text.split('\n').find(l => l.trim().length > 0) || '';
         let description = first.trim().startsWith('#') ? first.trim().replace(/^#+\s*/, '') : '';
-        let code = lines.filter(l => l.trim().length > 0 && !l.trim().startsWith('#')).join('\n');
-        let html = '<div class="flypatch-script-box">';
-        if (description) {
-            html += `<div class="flypatch-script-desc">${escapeHtmlNoBr(description)}</div>`;
-        }
-        if (code) {
-            html += `<pre class="flypatch-script-code">${flyPatchSyntax.toHtml(code)}</pre>`;
-        }
-        return html + '</div>';
+        return description ? `<div class="flypatch-script-desc">${escapeHtmlNoBr(description)}</div>` : '';
     }
 
     /**
-     * HTML for script i's row: its dropdown, a view of the script, notes and what it needs that isn't there, the Edit button (and a remove
+     * HTML for script i's row: its dropdown, its description, notes and what it needs that isn't there, the Edit button (and a remove
      * button when there are several), then a place for its settings controls.
      */
     rowHtml(i) {
@@ -1853,7 +1841,7 @@ class FlyPatchHelper {
         let html = `<div class="flypatch-script-row" data-index="${i}">`;
         html += makeGenericPopover(id, label, 'dropdown', description, '') + makeDropdownInput(null, id, '', label, description, values, current, false, true, labels, true);
         if (hasScript) {
-            html += this.scriptBoxHtml(entry);
+            html += this.descriptionHtml(entry);
         }
         let notes = hasScript ? this.notes(entry).map(n => n.text) : [];
         if (notes.length > 0) {

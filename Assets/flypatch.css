@@ -69,36 +69,17 @@
 .flypatch-hidden-param {
     display: none !important;
 }
-/* The rest of the group is Swarm's own inputs; these place them, and style the read-only script view and the notes above Edit Script. */
-/* A full-width item of Swarm's (wrapping, flex) group content, like its wide parameters; min-width 0 so long code lines scroll inside
-   the script view instead of stretching the group. */
+/* The rest of the group is Swarm's own inputs; these place them, and style each script's description and the notes above Edit Script. */
+/* A full-width item of Swarm's (wrapping, flex) group content, like its wide parameters; min-width 0 so long text wraps instead of
+   stretching the group. */
 .flypatch-group {
     flex-basis: 100%;
     min-width: 0;
     box-sizing: border-box;
 }
-.flypatch-script-box {
-    margin: 0.2rem 0 0.3rem;
-}
 .flypatch-script-desc {
     font-size: 0.85rem;
-    margin-bottom: 0.15rem;
-}
-/* Just a preview: tiny text, and long lines are cut off at the edge rather than scrolled. */
-.flypatch-script-code {
-    margin: 0;
-    padding: 0.3rem 0.45rem;
-    max-height: 12rem;
-    overflow-x: hidden;
-    overflow-y: auto;
-    border-radius: 0.5rem;
-    background: var(--background);
-    color: var(--text);
-    font-family: var(--font-monospace), monospace;
-    font-size: 0.6rem;
-    line-height: 1.3;
-    white-space: pre;
-    tab-size: 4;
+    margin: 0.2rem 0 0.3rem;
 }
 /* FlyPatch scripts in an image's info: a clickable one-line summary, opening to the code (scrolling inside, so it can't stretch the info). */
 .flypatch-meta-script {
