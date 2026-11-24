@@ -179,7 +179,7 @@ batch = new BatchImagesNode { "images.image0": first, "images.image1": second }
 loras = new LoadLoraModel { model: @model, "loras.0.lora_name": model("detail"), "loras.0.strength": 0.6 }
 ```
 
-- A dropdown whose choice brings its own inputs (`mode` above): only the chosen option's inputs (`mode.width`, ...) apply, and their defaults are filled in.
+- A dropdown whose choice brings its own inputs (`mode` above): only the chosen option's inputs (`mode.width`, ...) apply, and their defaults are filled in. When another option is chosen later, a dropdown value it doesn't have goes back to the default, with a warning.
 - A growing list of inputs (`images.image0`, `images.image1`, ...): connect as many as needed; the first ones are usually required.
 - Repeated rows (`loras.0.lora_name`, `loras.1.lora_name`, ...): fill in rows from `0`.
 

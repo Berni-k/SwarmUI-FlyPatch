@@ -1042,6 +1042,16 @@ public partial class PatchRun
                 {
                     foreach (InputDef inputDef in def.InputList)
                     {
+                        // A value left over from another option of a dynamic dropdown that the chosen one doesn't have (eg SaveVideo's codec after its
+                        // format changed). Only values another option does have: anything else isn't a leftover.
+                        if (inputDef.Parent is not null && inputDef.Options is not null && inputDef.Default is not null && inputs[inputDef.Name] is JValue { Type: JTokenType.String } left
+                            && inputDef.AppliesTo(inputs) && !inputDef.Options.Contains($"{left}") && def.Inputs[inputDef.Name].Options?.Contains($"{left}") == true)
+                        {
+                            CurrentLine = touchLine;
+                            Warn($"'{inputDef.Name}' of #{id} ({def.ClassName}) was '{left}', which {inputDef.ParentInput} '{inputDef.ParentChoice}' doesn't have; using '{inputDef.Default}'");
+                            inputs[inputDef.Name] = inputDef.Default.DeepClone();
+                            MarkChanged(id, inputDef.Name, false);
+                        }
                         if (inputDef.Required && !inputs.ContainsKey(inputDef.Name) && inputDef.AppliesTo(inputs))
                         {
                             CurrentLine = touchLine;

@@ -8,9 +8,17 @@ param saturation = 100 between 0 and 200	# Saturation
 param middleGray = 50 between 10 and 100	# Brightness of middle gray
 param luminance = 650 between 400 and 2000 as "Peak brightness (nits)"	# Peak brightness of the display it's for
 param debanding = true	# Smooth out color banding
-param format = "webm" in ["webm", "mp4"] as "Video format"	# webm is AV1, mp4 is 10-bit H.264 (which fewer players support)
+param format = "webm (AV1)" in ["webm (AV1)", "mp4 (AV1)", "mp4 (H.264)"] as "Video format"	# 10-bit H.264 plays in fewer players than AV1
 param keepSDR = false as "Also save SDR video"	# Save Swarm's normal video too
 require node "RTXTrueHDR" from "https://github.com/Comfy-Org/ComfyUI_Nvidia_VFX_Nodes"
+
+# Save Video's container and codec
+container = "webm"
+codec = "av1"
+if format ~ "mp4":
+	container = "mp4"
+if format ~ "H.264":
+	codec = "h264"
 
 # On what Swarm's save gets: after everything else, and the save has to change with it
 on raw:
@@ -30,7 +38,7 @@ on raw:
 	}
 	if is_video:
 		video = new CreateVideo { images: hdr, fps: output.fps, audio: output.audio, color_space: colorSpace }
-		new SaveVideo { video: video, filename_prefix: "SwarmUI/HDR", format: format }
+		new SaveVideo { video: video, filename_prefix: "SwarmUI/HDR", format: container, "format.codec": codec }
 		if not keepSDR:
 			remove output
 	else:

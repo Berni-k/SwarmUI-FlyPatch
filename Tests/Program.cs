@@ -838,6 +838,18 @@ log "done"
     (WorkflowGenerator setG, PatchRun setRun) = Run("x = new SaveVideo { video: new CreateVideo { images: VAEDecode }, format: \"mov\" }\nset x { \"format.codec\": \"av1\", format: \"mp4\" }");
     JObject setInputs = (JObject)setG.Workflow.Properties().Single(p => $"{p.Value["class_type"]}" == "SaveVideo").Value["inputs"];
     Check("dynamic combo: 'set' changes the dropdown before its sub-inputs", $"{setInputs["format"]}" == "mp4" && $"{setInputs["format.codec"]}" == "av1", setInputs.ToString(Formatting.None));
+    (JObject, List<string>) Changed(string then)
+    {
+        (WorkflowGenerator g, PatchRun run) = Run($"x = new SaveVideo {{ video: new CreateVideo {{ images: VAEDecode }}, format: \"mp4\", \"format.codec\": \"av1\" }}\n{then}");
+        return ((JObject)g.Workflow.Properties().Single(p => $"{p.Value["class_type"]}" == "SaveVideo").Value["inputs"], [.. run.Messages.Where(m => $"{m["kind"]}" == "warning").Select(m => $"{m["text"]}")]);
+    }
+    (JObject leftover, List<string> leftoverWarnings) = Changed("x.format = \"mov\"");
+    Check("dynamic combo: a leftover value the new choice doesn't have goes back to its default, with a warning", $"{leftover["format.codec"]}" == "prores" && leftoverWarnings.Count == 1 && leftoverWarnings[0].Contains("was 'av1'"),
+        leftover.ToString(Formatting.None) + string.Join(" | ", leftoverWarnings));
+    (JObject changedBoth, List<string> bothWarnings) = Changed("x.format = \"mov\"\nx.\"format.codec\" = \"prores\"");
+    Check("dynamic combo: changing the choice and its sub-input on separate lines doesn't warn", $"{changedBoth["format.codec"]}" == "prores" && bothWarnings.Count == 0, string.Join(" | ", bothWarnings));
+    (JObject stillFits, List<string> fitsWarnings) = Changed("x.format = \"auto\"");
+    Check("dynamic combo: a value the new choice also has stays", $"{stillFits["format.codec"]}" == "av1" && fitsWarnings.Count == 0, string.Join(" | ", fitsWarnings));
     // A saved (UI-format) workflow lists only the chosen option's sub-widgets, by position.
     JObject ui = JObject.Parse("""
     {"nodes": [{"id": 5, "type": "MinimaxH3LatentUpscaler3D", "mode": 0, "inputs": [],
