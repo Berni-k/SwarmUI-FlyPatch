@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using FlyPatch.Lang;
 using FreneticUtilities.FreneticExtensions;
+using SwarmUI.Accounts;
 using SwarmUI.Builtin_ComfyUIBackend;
 using SwarmUI.Core;
 using SwarmUI.Text2Image;
@@ -81,12 +82,32 @@ public static class ModelResolver
     public static readonly Regex FolderNameMatcher = new(@"^[A-Za-z0-9_\- ]+(/[A-Za-z0-9_\- ]+)*$", RegexOptions.Compiled);
 
     /// <summary>
-    /// Lists the models in a Comfy model folder, with the given folder separator. The folder may go on into a subfolder ('loras/Civit/H3'):
+    /// The given names (a node input's dropdown choices, or a model folder's files) without the models the user's role doesn't allow (its model
+    /// whitelist and blacklist), like Swarm's own model lists. Only models Swarm lists can be restricted, so other choices (eg sampler names) and
+    /// files (eg upscale models) always stay. With no session, or no restrictions, that's all of them.
+    /// </summary>
+    public static List<string> AllowedFor(Session session, List<string> names)
+    {
+        if (names is null || session is null || session.User.IsAllowedAllModels)
+        {
+            return names;
+        }
+        bool allowed(string name)
+        {
+            name = name.Replace('\\', '/');
+            return session.User.IsAllowedModel(name) || !Program.T2IModelSets.Values.Any(set => set.Models.ContainsKey(name));
+        }
+        return [.. names.Where(allowed)];
+    }
+
+    /// <summary>
+    /// Lists the models in a Comfy model folder that the user may use, with the given folder separator. The folder may go on into a subfolder ('loras/Civit/H3'):
     /// then only the models in there (and deeper) are listed, still as their paths from the model folder (what ComfyUI expects).
     /// </summary>
     /// <param name="folder">Comfy folder name, eg 'loras' or 'upscale_models', optionally with a subfolder.</param>
     /// <param name="separator">The separator the backend expects.</param>
-    public static List<string> ListFolder(string folder, string separator)
+    /// <param name="session">The user's session (see <see cref="AllowedFor"/>), or null for all models.</param>
+    public static List<string> ListFolder(string folder, string separator, Session session)
     {
         folder = folder.Replace('\\', '/').Trim().TrimEnd('/');
         if (!FolderNameMatcher.IsMatch(folder))
@@ -108,7 +129,7 @@ public static class ModelResolver
         {
             names = names.Where(n => Norm(n).StartsWith(sub));
         }
-        return [.. names.Select(n => n.Replace("/", separator)).Distinct().Order()];
+        return AllowedFor(session, [.. names.Select(n => n.Replace("/", separator)).Distinct().Order()]);
     }
 
     /// <summary>Converts a simple glob ('*' any characters, '?' one character) into a case-insensitive regex for a whole path, or for its end starting at a folder boundary.</summary>

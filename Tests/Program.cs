@@ -565,7 +565,7 @@ log "done"
     {
         try
         {
-            ModelResolver.ListFolder(folder, "/");
+            ModelResolver.ListFolder(folder, "/", null);
             return false;
         }
         catch (FlyPatchException)
@@ -804,6 +804,66 @@ log "done"
     Check("model_class: an unknown model isn't refused", ModelClassCheck.Mismatch(["minimax-h3"], Fake("x", null, null, null)) is null && ModelClassCheck.Mismatch(["minimax-h3"], null) is null);
     (_, PatchRun noModel) = Run("require model_class \"minimax-h3\"\nSwarmKSampler.cfg = 2");
     Check("model_class: without a known model it warns instead of stopping", noModel.Messages.Any(m => $"{m["kind"]}" == "warning" && $"{m["text"]}".Contains("require model_class")));
+}
+
+// ---- Models the user's role doesn't allow ----
+{
+    T New<T>() => (T)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(T));
+    SwarmUI.Accounts.Session SessionWith(string whitelist, string blacklist)
+    {
+        SwarmUI.Accounts.Session session = New<SwarmUI.Accounts.Session>();
+        session.User = New<SwarmUI.Accounts.User>();
+        session.User.CalculatedRole = new SwarmUI.Accounts.Role("test");
+        session.User.CalculatedRole.Data.ModelWhitelist = whitelist is null ? [] : [whitelist];
+        session.User.CalculatedRole.Data.ModelBlacklist = blacklist is null ? [] : [blacklist];
+        return session;
+    }
+    SwarmUI.Text2Image.T2IModelHandler loraSet = New<SwarmUI.Text2Image.T2IModelHandler>();
+    loraSet.Models = new() { ["detail/add-detail-xl.safetensors"] = null, ["style.safetensors"] = null };
+    SwarmUI.Text2Image.T2IModelHandler mainSet = New<SwarmUI.Text2Image.T2IModelHandler>();
+    SwarmUI.Text2Image.T2IModel hiddenFlux = New<SwarmUI.Text2Image.T2IModel>();
+    hiddenFlux.Name = "detail/flux.safetensors";
+    hiddenFlux.ModelClass = new SwarmUI.Text2Image.T2IModelClass() { ID = "flux-1-dev", Name = "Flux.1 Dev", CompatClass = new SwarmUI.Text2Image.T2IModelCompatClass() { ID = "flux-1" } };
+    mainSet.Models = new() { ["detail/flux.safetensors"] = hiddenFlux };
+    SwarmUI.Core.Program.T2IModelSets["LoRA"] = loraSet;
+    SwarmUI.Core.Program.T2IModelSets["Stable-Diffusion"] = mainSet;
+    SwarmUI.Accounts.Session free = SessionWith(null, null), noDetail = SessionWith(null, "detail/"), onlyDetail = SessionWith("detail/", null);
+    string List(List<string> names) => string.Join(",", names);
+    Check("allowed: without restrictions, everything", List(ModelResolver.ListFolder("loras", "/", free)) == "detail/add-detail-xl.safetensors,style.safetensors" && List(ModelResolver.ListFolder("loras", "/", null)) == List(ModelResolver.ListFolder("loras", "/", free)));
+    Check("allowed: a blacklisted folder isn't listed, whichever separator the backend uses", List(ModelResolver.ListFolder("loras", "/", noDetail)) == "style.safetensors" && List(ModelResolver.ListFolder("loras", "\\", noDetail)) == "style.safetensors" && ModelResolver.ListFolder("loras/detail", "/", noDetail).Count == 0);
+    Check("allowed: with a whitelist, only those", List(ModelResolver.ListFolder("loras", "\\", onlyDetail)) == "detail\\add-detail-xl.safetensors");
+    Check("allowed: choices that aren't Swarm's models always stay", List(ModelResolver.AllowedFor(onlyDetail, ["euler", "4x-UltraSharp.pth", "style.safetensors"])) == "euler,4x-UltraSharp.pth");
+    string RunAs(SwarmUI.Accounts.Session session, string source)
+    {
+        WorkflowGenerator g = new() { Workflow = BaseWorkflow() };
+        SwarmUI.Text2Image.T2IParamInput input = New<SwarmUI.Text2Image.T2IParamInput>();
+        input.SourceSession = session;
+        PatchRun run = new(g, Parser.ParseSource(source)) { Info = MockInfo(), IsPreview = true };
+        g.UserInput = input;
+        try
+        {
+            run.Plan();
+            run.RunHook(HookKind.Raw);
+            return run.Globals.Vars.TryGetValue("x", out FlyValue x) ? x.ToDisplay() : "done";
+        }
+        catch (Exception ex)
+        {
+            return ex.Message;
+        }
+    }
+    Check("allowed: model() finds models the user may use", RunAs(free, "x = model(\"add-detail\", folder: \"loras\")").EndsWith("add-detail-xl.safetensors") && RunAs(noDetail, "x = model(\"*\", folder: \"loras\")") == "style.safetensors");
+    string hidden = RunAs(noDetail, "x = model(\"add-detail\", folder: \"loras\")");
+    Check("allowed: model() doesn't find or name others", hidden.Contains("no match") && !hidden.Contains("add-detail-xl"), hidden);
+    Check("allowed: has_model() doesn't either", RunAs(noDetail, "x = has_model(\"add-detail\", folder: \"loras\")") == "false" && RunAs(free, "x = has_model(\"add-detail\", folder: \"loras\")") != "false");
+    string inInput = RunAs(noDetail, "on raw:\n    l = new LoraLoader { model: CheckpointLoaderSimple.MODEL, clip: CheckpointLoaderSimple.CLIP, lora_name: model(\"add-detail\"), strength_model: 1.0, strength_clip: 1.0 }");
+    Check("allowed: nor in a node input's list", inInput.Contains("no match") && !inInput.Contains("add-detail-xl"), inInput);
+    string misspelled = RunAs(noDetail, "on raw:\n    l = new LoraLoader { model: CheckpointLoaderSimple.MODEL, clip: CheckpointLoaderSimple.CLIP, lora_name: \"detail/add-detail-xl.safetensor\", strength_model: 1.0, strength_clip: 1.0 }");
+    Check("allowed: suggestions for a wrong choice don't name others", misspelled.Contains("not a valid choice") && !misspelled.Contains("detail\\add"), misspelled);
+    string askLora = "param l = \"\" in LoraLoader.lora_name";
+    Check("allowed: param in Node.input leaves them out", List([.. FlyPatch.FlyPatchAPI.ParamChoices(noDetail, askLora, MockInfo())["l"].Select(o => $"{o}")]) == "style.safetensors" && FlyPatch.FlyPatchAPI.ParamChoices(free, askLora, MockInfo())["l"].Count() == 2);
+    string needsH3 = "require model_class \"minimax-h3\"";
+    Check("allowed: the model class check doesn't tell about them", FlyPatch.FlyPatchAPI.ModelClassMismatch(noDetail, needsH3, "detail/flux") is null && FlyPatch.FlyPatchAPI.ModelClassMismatch(free, needsH3, "detail/flux") is not null);
+    SwarmUI.Core.Program.T2IModelSets.Clear();
 }
 
 // ---- Dynamic dropdowns (ComfyUI's DynamicCombo) ----
@@ -1438,9 +1498,9 @@ on raw:
     string fromNode = "param up = \"none\" in ImageScaleBy.upscale_method as \"Method\"  # how\nparam q = \"\" in \"CheckpointLoaderSimple\".\"ckpt_name\"\nparam u = \"\" in NoSuchNode.x\nparam n = \"\" in SwarmKSampler.cfg\nparam plain = \"a\" in [\"a\"]\n";
     ParamStmt nodeParam = (ParamStmt)Parser.ParseSource(fromNode).Statements[0];
     Check("param in Node.input: parsed, with its label", nodeParam.ChoicesClass == "ImageScaleBy" && nodeParam.ChoicesInput == "upscale_method" && nodeParam.Choices is null && nodeParam.Label == "Method");
-    JObject paramChoices = FlyPatch.FlyPatchAPI.ParamChoices(fromNode, MockInfo());
+    JObject paramChoices = FlyPatch.FlyPatchAPI.ParamChoices(null, fromNode, MockInfo());
     Check("param in Node.input: lists the input's choices, for known dropdowns only", string.Join(",", paramChoices.Properties().Select(p => p.Name)) == "up,q" && paramChoices["up"].Any(o => $"{o}" == "lanczos") && $"{paramChoices["q"][0]}" == "x.safetensors", $"{paramChoices}");
-    Check("param in Node.input: none for a script that doesn't parse", FlyPatch.FlyPatchAPI.ParamChoices("param x = \"\" in A.", MockInfo()).Count == 0);
+    Check("param in Node.input: none for a script that doesn't parse", FlyPatch.FlyPatchAPI.ParamChoices(null, "param x = \"\" in A.", MockInfo()).Count == 0);
     (WorkflowGenerator g3, _) = Run("param method = \"lanczos\" in ImageScaleBy.upscale_method\nsplice VAEDecode:\n    new ImageScaleBy { image: $in, upscale_method: method, scale_by: 1.5 }");
     Check("param in Node.input: default value", g3.Workflow.Properties().Any(p => $"{p.Value["inputs"]?["upscale_method"]}" == "lanczos"));
     PatchRun runOther = new(g3, Parser.ParseSource("param up = \"none\" in ImageScaleBy.upscale_method")) { Info = MockInfo(), IsPreview = true, Settings = new() { ["up"] = "brand new" } };
@@ -1562,7 +1622,7 @@ on raw:
         lengthError = ex.Message;
     }
     TooMuch("a script too long", lengthError, "too long");
-    Check("limits: a script too long isn't cached or searched", ScriptCache.Cache.Count == cached && NodeSources.Find(tooLong).Count == 0 && ModelSources.Find(tooLong).Count == 0 && FlyPatch.FlyPatchAPI.ParamChoices(tooLong, MockInfo()).Count == 0);
+    Check("limits: a script too long isn't cached or searched", ScriptCache.Cache.Count == cached && NodeSources.Find(tooLong).Count == 0 && ModelSources.Find(tooLong).Count == 0 && FlyPatch.FlyPatchAPI.ParamChoices(null, tooLong, MockInfo()).Count == 0);
     // Scripts that do a lot, but nothing pathological, are far from the time limit.
     string heavy = Limited(Repeat("for a in ImageSharpen:\n\ta.sigma = a.sigma + 0.1\n\ty = ImageSharpen[last].image\n", 5) + "for a in ImageSharpen:\n\tfor b in ImageSharpen(from a)?:\n\t\tb.alpha = 0.2", Sharpens(150), 10);
     Check("limits: a heavy but ordinary script works", heavy is null, heavy);

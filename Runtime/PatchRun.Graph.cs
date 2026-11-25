@@ -182,7 +182,7 @@ public partial class PatchRun
             }
             if (inputDef.Type == "COMBO" && value.Kind == ValueKind.String && inputDef.Options is not null && inputDef.Options.Count > 0 && !inputDef.Options.Contains(value.StringValue))
             {
-                List<string> close = Fuzzy.Closest(value.StringValue, inputDef.Options, 3);
+                List<string> close = Fuzzy.Closest(value.StringValue, ModelResolver.AllowedFor(G.UserInput?.SourceSession, inputDef.Options), 3);
                 throw new FlyPatchException($"'{value.StringValue}' is not a valid choice for input '{inputName}' of {className}{Fuzzy.DidYouMean(close)}. For model files, use model(\"...\") to find the right name");
             }
         }

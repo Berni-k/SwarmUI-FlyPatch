@@ -424,6 +424,7 @@ has_model("4x-UltraSharp", folder: "upscale_models")
 - First rule with a hit wins: exact path; path without extension; file name (or the folders and file name you gave); glob; file name contains; path contains. Ignores case and slash direction.
 - Wildcards: `*` stands for any run of characters (including none, and including `/`), `?` for exactly one character. A glob matches the whole path, or its end starting at any folder: `pi_h3*`, `speedup/pi_h3*` and `Civit/*/pi_h3*` all find `Civit/MiniMax_H3/speedup/pi_h3_2step_dwd_adapter_int8_convrot.safetensors`. Without a `*` at the end, the extension has to be matched too (`pi_h3*.safetensors`), so most globs end in `*`.
 - Several matches: error listing them, unless `any: true` (shortest path). None: error with close names. `has_model` returns `false` instead.
+- Models the user's role doesn't allow (Swarm's model whitelist and blacklist) are treated as not installed.
 
 A list of names is tried in order, so a script can prefer one variant and still take any other. `from:` says where to get the model:
 

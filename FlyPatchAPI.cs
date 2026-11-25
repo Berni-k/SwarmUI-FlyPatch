@@ -73,8 +73,8 @@ public static class FlyPatchAPI
         return missing;
     }
 
-    /// <summary>The choices of a script's 'param name = default in Node.input' lines, as {name: [choices]}, read from the running ComfyUI backends' node info. Params whose node or list isn't known are left out (as is everything, for a script that doesn't parse).</summary>
-    public static JObject ParamChoices(string script, ObjectInfo info)
+    /// <summary>The choices of a script's 'param name = default in Node.input' lines, as {name: [choices]}, read from the running ComfyUI backends' node info, without models the user's role doesn't allow. Params whose node or list isn't known are left out (as is everything, for a script that doesn't parse).</summary>
+    public static JObject ParamChoices(Session session, string script, ObjectInfo info)
     {
         JObject result = [];
         Lang.Script parsed;
@@ -88,7 +88,7 @@ public static class FlyPatchAPI
         }
         foreach (Lang.ParamStmt param in parsed.Statements.OfType<Lang.ParamStmt>())
         {
-            List<string> options = param.ChoicesClass is null ? null : info.Get(param.ChoicesClass)?.Inputs.GetValueOrDefault(param.ChoicesInput)?.Options;
+            List<string> options = param.ChoicesClass is null ? null : ModelResolver.AllowedFor(session, info.Get(param.ChoicesClass)?.Inputs.GetValueOrDefault(param.ChoicesInput)?.Options);
             if (options is not null && options.Count > 0)
             {
                 result[param.Name] = new JArray(options.ToArray());
@@ -98,11 +98,11 @@ public static class FlyPatchAPI
     }
 
     /// <summary>
-    /// The models a script asks for with model(...) (names written out) that aren't installed, as [{names, folder, from, download}]. 'download' is
+    /// The models a script asks for with model(...) (names written out) that aren't installed (or that the user's role doesn't allow), as [{names, folder, from, download}]. 'download' is
     /// {url, type, name} for Swarm's model downloader, when 'from' links straight to a .safetensors or .gguf file and the folder is one Swarm
     /// downloads into (eg loras), else null. Calls whose list can't be told without running (no folder:, and not the value of a known node input) are skipped.
     /// </summary>
-    public static JArray MissingModels(string script)
+    public static JArray MissingModels(Session session, string script)
     {
         ObjectInfo info = ObjectInfo.Current();
         JArray missing = [];
@@ -115,13 +115,13 @@ public static class FlyPatchAPI
             if (options is not null && options.Count > 0)
             {
                 known = true;
-                found = ModelResolver.AnyMatch(use.Names, options);
+                found = ModelResolver.AnyMatch(use.Names, ModelResolver.AllowedFor(session, options));
             }
             if (!found && use.Folder is not null)
             {
                 try
                 {
-                    found = ModelResolver.AnyMatch(use.Names, ModelResolver.ListFolder(use.Folder, "/"));
+                    found = ModelResolver.AnyMatch(use.Names, ModelResolver.ListFolder(use.Folder, "/", session));
                     known = true;
                 }
                 catch (Lang.FlyPatchException)
@@ -186,15 +186,16 @@ public static class FlyPatchAPI
         return new JObject() { ["url"] = url, ["type"] = type, ["name"] = subfolder + file.BeforeLast('.') };
     }
 
-    /// <summary>What's wrong with running a script on the given model (by name, as the Generate tab's Model parameter holds it), per its 'require model_class' lines, or null when it fits or can't be told.</summary>
-    public static string ModelClassMismatch(string script, string modelName)
+    /// <summary>What's wrong with running a script on the given model (by name, as the Generate tab's Model parameter holds it), per its 'require model_class' lines, or null when it fits or can't be told (also for a model the user's role doesn't allow).</summary>
+    public static string ModelClassMismatch(Session session, string script, string modelName)
     {
         List<string> wanted = Lang.NodeSources.FindModelClasses(script);
         if (wanted.Count == 0 || string.IsNullOrWhiteSpace(modelName))
         {
             return null;
         }
-        return ModelClassCheck.Mismatch(wanted, Program.MainSDModels.GetModel(modelName.Trim()));
+        T2IModel model = Program.MainSDModels.GetModel(modelName.Trim());
+        return model is null || !session.User.IsAllowedModel(model.Name) ? null : ModelClassCheck.Mismatch(wanted, model);
     }
 
     [API.APIDescription("Lists what a FlyPatch script needs that isn't there: node classes the running ComfyUI backends don't have (with the repository its 'require node ... from' lines name for each), models its model(...) calls ask for that aren't installed, and whether the selected model fits its 'require model_class' lines. Also gives the choices of its 'param ... in Node.input' settings.",
@@ -207,9 +208,9 @@ public static class FlyPatchAPI
         {
             ["available"] = ObjectInfo.Current().Available,
             ["missing"] = MissingNodes(script),
-            ["missing_models"] = MissingModels(script),
-            ["model_class"] = ModelClassMismatch(script, model),
-            ["param_choices"] = ParamChoices(script, ObjectInfo.Current())
+            ["missing_models"] = MissingModels(session, script),
+            ["model_class"] = ModelClassMismatch(session, script, model),
+            ["param_choices"] = ParamChoices(session, script, ObjectInfo.Current())
         };
     }
 
@@ -499,7 +500,7 @@ public static class FlyPatchAPI
             result["spans"] = spans;
         }
         result["missing_nodes"] = MissingNodes(script);
-        result["missing_models"] = MissingModels(script);
+        result["missing_models"] = MissingModels(session, script);
         return result;
     }
 
@@ -799,8 +800,10 @@ public static class FlyPatchAPI
                 InputDef input = def.Inputs[listed.Name];
                 // A dynamic dropdown's sub-inputs count as optional here: which ones are needed depends on the choice (FlyPatch fills them in).
                 JArray entry = [input.Name, input.Type, input.Required && listed.Parent is null ? 1 : 0];
-                entry.Add(input.Options is not null && input.Options.Count > 0 ? new JArray(input.Options.Take(MaxOptions).ToArray()) : null);
-                if (input.Default is not null && !input.IsLinkType)
+                List<string> options = ModelResolver.AllowedFor(session, input.Options);
+                entry.Add(options is not null && options.Count > 0 ? new JArray(options.Take(MaxOptions).ToArray()) : null);
+                // A dropdown's default can be its first choice, which may be one left out above.
+                if (input.Default is not null && !input.IsLinkType && (input.DefaultDeclared || options is null || options.Contains($"{input.Default}")))
                 {
                     entry.Add(input.Default.DeepClone());
                 }

@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using FlyPatch.Lang;
 using Newtonsoft.Json.Linq;
+using SwarmUI.Accounts;
 using SwarmUI.Text2Image;
 
 namespace FlyPatch.Runtime;
@@ -1040,25 +1041,29 @@ public partial class PatchRun
         }
     }
 
-    /// <summary>Resolves model queries (a priority list, see <see cref="ModelResolver.ResolveFirst"/>) using the current input context's dropdown list, falling back to the folder listing.</summary>
+    /// <summary>
+    /// Resolves model queries (a priority list, see <see cref="ModelResolver.ResolveFirst"/>) using the current input context's dropdown list, falling back
+    /// to the folder listing. Models the user's role doesn't allow are never found or named.
+    /// </summary>
     public string ResolveModel(List<string> queries, string folder, bool any)
     {
+        Session session = G.UserInput?.SourceSession;
         string separator = G.ModelFolderFormat ?? $"{Path.DirectorySeparatorChar}";
         InputDef inputDef = ContextClass is null ? null : Info.Get(ContextClass)?.Inputs.GetValueOrDefault(ContextInput);
         if (inputDef?.Options is not null && inputDef.Options.Count > 0)
         {
             try
             {
-                return ModelResolver.ResolveFirst(queries, inputDef.Options, any, $"the '{ContextInput}' list of {ContextClass}");
+                return ModelResolver.ResolveFirst(queries, ModelResolver.AllowedFor(session, inputDef.Options), any, $"the '{ContextInput}' list of {ContextClass}");
             }
             catch (FlyPatchException) when (folder is not null)
             {
-                return ModelResolver.ResolveFirst(queries, ModelResolver.ListFolder(folder, separator), any, $"model folder '{folder}'");
+                return ModelResolver.ResolveFirst(queries, ModelResolver.ListFolder(folder, separator, session), any, $"model folder '{folder}'");
             }
         }
         if (folder is not null)
         {
-            return ModelResolver.ResolveFirst(queries, ModelResolver.ListFolder(folder, separator), any, $"model folder '{folder}'");
+            return ModelResolver.ResolveFirst(queries, ModelResolver.ListFolder(folder, separator, session), any, $"model folder '{folder}'");
         }
         string described = ModelResolver.Describe(queries);
         if (ContextClass is not null && inputDef is not null)
