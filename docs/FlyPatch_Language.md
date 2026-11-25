@@ -390,7 +390,11 @@ Read-only.
 - Comparison `== != < <= > >=`; `a ~ b` contains (ignores case); `a ~= "regex"`.
 - Logic `and or not`, grouping `( )`.
 - Precedence, high to low: unary `- not`, `* / // %`, `+ -`, comparisons, `and`, `or`.
-- Limits: an expression evaluates at most 200 levels deep (a chain like `a + b + c` counts one per operator; split longer ones up with names), and lists and objects nest at most 50 deep.
+- Limits, far above what scripts normally need. Going past one stops the generation with an error:
+  - an expression evaluates at most 200 levels deep (a chain like `a + b + c` counts one per operator; split longer ones up with names), and lists and objects nest at most 50 deep;
+  - a generation's scripts run at most 10 seconds, all together;
+  - a script is at most 1 million characters long and creates at most 2,000 nodes;
+  - a text or list a script builds holds about 10 million characters at most (a list item counts 40 and its text), and all that a generation's scripts build, write into nodes and log about 100 million.
 
 | Function | Result |
 |---|---|

@@ -472,12 +472,75 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
         return new SwarmUserErrorException(new FlyPatchException($"internal error: {ex.Message}", CurrentLine, 0).Format(Script.SourceLines, Label));
     }
 
+    #region Limits
+
+    // Far above what any real script needs: they only keep a pathological one from running forever or using up the server's memory.
+
+    /// <summary>Most nodes a script may create.</summary>
+    public const int MaxCreatedNodes = 2000;
+
+    /// <summary>The biggest text, list or object a script may build (see <see cref="FlyValue.Size"/>). Existing values, eg an embedded image, can be bigger.</summary>
+    public const long MaxBuiltSize = 10_000_000;
+
+    /// <summary>Most text and data a generation's scripts may build, write into nodes and log, all together.</summary>
+    public const long MaxTotalSize = 100_000_000;
+
+    /// <summary>What the generation's scripts share, such as how much of the limits they used.</summary>
+    public StageState Stage = StageState.For(g);
+
+    /// <summary>Stops the script when the generation's scripts used up their time, or the user interrupted the generation. Called all along while it runs.</summary>
+    public void CheckTime()
+    {
+        if (Stage.ScriptTime.Elapsed > Stage.ScriptTimeLimit)
+        {
+            throw new FlyPatchException($"the scripts took longer than {Stage.ScriptTimeLimit.TotalSeconds.ToString(CultureInfo.InvariantCulture)} seconds; look for loops or filters inside each other");
+        }
+        if (!IsPreview && G.UserInput is not null && G.UserInput.InterruptToken.IsCancellationRequested)
+        {
+            // Swarm ends an interrupted generation quietly on this one.
+            throw new TaskCanceledException();
+        }
+    }
+
+    /// <summary>Checks that the script may create another node.</summary>
+    /// <param name="pending">Nodes created that aren't in <see cref="Created"/> yet.</param>
+    public void CheckNodeCount(int pending = 0)
+    {
+        if (Created.Count + pending >= MaxCreatedNodes)
+        {
+            throw new FlyPatchException($"the script creates too many nodes (more than {MaxCreatedNodes})");
+        }
+    }
+
+    /// <summary>Counts text or data of the given size (see <see cref="FlyValue.Size"/>) towards what the generation's scripts may use.</summary>
+    public void CountSize(long size)
+    {
+        Stage.TotalSize += size;
+        if (Stage.TotalSize > MaxTotalSize)
+        {
+            throw new FlyPatchException($"the scripts build, write or log too much text or data (more than {MaxTotalSize / 1_000_000} million characters)");
+        }
+    }
+
+    /// <summary>Checks (and counts) a text, list or object of the given size that the script is about to build.</summary>
+    public void CountBuilt(long size)
+    {
+        if (size > MaxBuiltSize)
+        {
+            throw new FlyPatchException($"a text, list or object this big can't be built (more than {MaxBuiltSize / 1_000_000} million characters)");
+        }
+        CountSize(size);
+    }
+
+    #endregion
+
     #region Planning
 
     /// <summary>Runs the plan pass: evaluates top-level conditions and constants, and schedules everything else into hooks.</summary>
     public void Plan()
     {
         Planning = true;
+        Stage.ScriptTime.Start();
         try
         {
             // 'require model_class' first: running a script on the wrong model is the error to report, not whatever else breaks there.
@@ -491,12 +554,13 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                 PlanStmt(stmt);
             }
         }
-        catch (Exception ex) when (ex is not SwarmUserErrorException)
+        catch (Exception ex) when (ex is not SwarmUserErrorException and not TaskCanceledException)
         {
             throw WrapError(ex);
         }
         finally
         {
+            Stage.ScriptTime.Stop();
             Planning = false;
         }
         CurrentLine = 0;
@@ -643,6 +707,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
             RecordHookSlots(hook);
         }
         IndexBase = [.. OrderedNodeIds().Where(id => !Created.Contains(id)).Select(id => (id, ClassOf(id)))];
+        Stage.ScriptTime.Start();
         try
         {
             foreach (ScheduledBlock block in Schedule)
@@ -655,12 +720,13 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                 WithContext(block.FromOn ? $"on {HookInfo.Name(hook)}" : null, () => ExecBlock(block.Body, env));
             }
         }
-        catch (Exception ex) when (ex is not SwarmUserErrorException)
+        catch (Exception ex) when (ex is not SwarmUserErrorException and not TaskCanceledException)
         {
             throw WrapError(ex);
         }
         finally
         {
+            Stage.ScriptTime.Stop();
             CurrentHook = null;
             IndexBase = null;
         }
@@ -683,6 +749,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     public void ExecStmt(Stmt stmt, Env env)
     {
         CurrentLine = stmt.Line;
+        CheckTime();
         switch (stmt)
         {
             case OnStmt:
@@ -792,6 +859,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                         }
                         return;
                     }
+                    CountSize(value.Size);
                     string text = value.ToDisplay();
                     LogInfo($"FlyPatch: {text}");
                     AddMessage("log", text);

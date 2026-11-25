@@ -54,7 +54,7 @@ public partial class PatchRun
     /// <summary>How deep the evaluation currently is.</summary>
     public int EvalDepth = 0;
 
-    /// <summary>Evaluates an expression, failing past <see cref="MaxEvalDepth"/> (or when the thread's stack runs low before that).</summary>
+    /// <summary>Evaluates an expression, failing past <see cref="MaxEvalDepth"/> (or when the thread's stack runs low before that), or when the time is up (see <see cref="CheckTime"/>).</summary>
     public FlyValue Eval(Expr expr, Env env)
     {
         EvalDepth++;
@@ -64,6 +64,7 @@ public partial class PatchRun
             {
                 throw new FlyPatchException("this expression is too long or too deeply nested; split it up with names");
             }
+            CheckTime();
             return EvalExpr(expr, env);
         }
         finally
@@ -80,9 +81,17 @@ public partial class PatchRun
             case LiteralExpr lit:
                 return lit.Value;
             case ListExpr list:
-                return FlyValue.FromList([.. list.Items.Select(i => Eval(i, env))]);
+                {
+                    FlyValue built = FlyValue.FromList([.. list.Items.Select(i => Eval(i, env))]);
+                    CountBuilt(built.Size);
+                    return built;
+                }
             case ObjectExpr obj:
-                return FlyValue.FromObject([.. obj.Fields.Select(f => (f.Name, Eval(f.Value, env)))]);
+                {
+                    FlyValue built = FlyValue.FromObject([.. obj.Fields.Select(f => (f.Name, Eval(f.Value, env)))]);
+                    CountBuilt(built.Size);
+                    return built;
+                }
             case NameExpr name:
                 return EvalName(name, env, false);
             case BuiltinExpr builtin:
@@ -689,10 +698,12 @@ public partial class PatchRun
             case "+":
                 if (a.Kind == ValueKind.String || b.Kind == ValueKind.String)
                 {
+                    CountBuilt(a.Size + b.Size);
                     return FlyValue.FromString(a.ToDisplay() + b.ToDisplay());
                 }
                 if (a.Kind == ValueKind.List && b.Kind == ValueKind.List)
                 {
+                    CountBuilt(a.Size + b.Size);
                     return FlyValue.FromList([.. a.ListValue, .. b.ListValue]);
                 }
                 return Arithmetic(a, b, "+");
@@ -956,10 +967,13 @@ public partial class PatchRun
                     throw new FlyPatchException($"float() can't convert {v.ToDisplay()}");
                 }
             case "str":
+                CountSize(Arg(0).Size);
                 return FlyValue.FromString(Arg(0).ToDisplay());
             case "lower":
+                CountSize(Arg(0).Size);
                 return FlyValue.FromString(Arg(0).ToDisplay().ToLowerInvariant());
             case "upper":
+                CountSize(Arg(0).Size);
                 return FlyValue.FromString(Arg(0).ToDisplay().ToUpperInvariant());
             case "has_node":
                 {

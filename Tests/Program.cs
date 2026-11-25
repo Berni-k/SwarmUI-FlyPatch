@@ -1463,6 +1463,111 @@ on raw:
     Check("spans: variable", Span("3:5") == "8:8", Span("3:5"));
 }
 
+// ---- Time and size limits: a script can't run forever or use up the server's memory ----
+{
+    string Repeat(string text, int count) => string.Concat(Enumerable.Repeat(text, count));
+    // A chain of nodes of one class after the base workflow's decode.
+    JObject Sharpens(int nodes)
+    {
+        JObject workflow = BaseWorkflow();
+        for (int i = 0; i < nodes; i++)
+        {
+            workflow[$"{1000 + i}"] = new JObject() { ["class_type"] = "ImageSharpen", ["inputs"] = new JObject() { ["image"] = new JArray(i == 0 ? "8" : $"{999 + i}", 0), ["sharpen_radius"] = 1, ["sigma"] = 1.0, ["alpha"] = 0.5 } };
+        }
+        return workflow;
+    }
+    // Runs a script with a short time limit (or a given one), and returns the error, if any.
+    string Limited(string source, JObject workflow = null, double seconds = 0.3, SwarmUI.Text2Image.T2IParamInput input = null)
+    {
+        WorkflowGenerator g = new() { Workflow = workflow ?? BaseWorkflow(), LastID = 5000, UserInput = input };
+        StageState.For(g).ScriptTimeLimit = TimeSpan.FromSeconds(seconds);
+        try
+        {
+            PatchRun run = new(g, Parser.ParseSource(source)) { Info = MockInfo() };
+            run.Plan();
+            run.RunHook(HookKind.Raw);
+            run.Validate();
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return ex is TaskCanceledException ? "canceled" : ex.Message;
+        }
+    }
+    void TooMuch(string name, string error, string expected) => Check($"limits: {name}", error is not null && error.Contains(expected), error);
+    System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+    TooMuch("loops inside each other stop after the time limit", Limited("on raw:\n\tx = 0\n\tfor a in ImageSharpen:\n\t\tfor b in ImageSharpen:\n\t\t\tfor c in ImageSharpen:\n\t\t\t\tx = x + 1", Sharpens(300)), "took longer than 0.3 seconds");
+    TooMuch("filters inside each other stop after the time limit", Limited("x = " + Repeat("ImageSharpen(from ", 20) + "ImageSharpen" + Repeat(")", 20), Sharpens(20)), "took longer than 0.3 seconds");
+    TooMuch("branches in loops stop after the time limit", Limited("on raw:\n\tfor a in ImageSharpen:\n\t\tfor b in ImageSharpen:\n\t\t\tx = branch VAEDecode[last]:\n\t\t\t\ty = 1", Sharpens(300)), "took longer than 0.3 seconds");
+    Check("limits: the time limit stops them in time", watch.Elapsed.TotalSeconds < 5, $"{watch.Elapsed}");
+    // The time is shared by a generation's scripts, and only counts while they run.
+    WorkflowGenerator shared = new() { Workflow = Sharpens(300) };
+    StageState.For(shared).ScriptTimeLimit = TimeSpan.FromSeconds(0.3);
+    PatchRun first = new(shared, Parser.ParseSource("on raw:\n\tx = 1")) { Info = MockInfo() };
+    first.Plan();
+    Thread.Sleep(400);
+    first.RunHook(HookKind.Raw);
+    Check("limits: time between the scripts' parts doesn't count", StageState.For(shared).ScriptTime.Elapsed.TotalSeconds < 0.3 && !StageState.For(shared).ScriptTime.IsRunning);
+    StageState.For(shared).ScriptTimeLimit = TimeSpan.Zero;
+    string second = null;
+    try
+    {
+        new PatchRun(shared, Parser.ParseSource("x = 1")) { Info = MockInfo() }.Plan();
+    }
+    catch (Exception ex)
+    {
+        second = ex.Message;
+    }
+    TooMuch("a later script doesn't get new time", second, "took longer than 0 seconds");
+    using CancellationTokenSource interrupt = new();
+    interrupt.Cancel();
+    Check("limits: an interrupted generation stops quietly", Limited("x = 1", input: new(null) { InterruptToken = interrupt.Token }) == "canceled");
+    Check("limits: an interrupt doesn't matter to previews", OnPreview(interrupt.Token) is null);
+    string OnPreview(CancellationToken token)
+    {
+        try
+        {
+            new PatchRun(new WorkflowGenerator() { Workflow = BaseWorkflow(), UserInput = new(null) { InterruptToken = token } }, Parser.ParseSource("x = 1")) { Info = MockInfo(), IsPreview = true }.Plan();
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return ex.Message;
+        }
+    }
+    TooMuch("doubling a text", Limited("x = \"aaaaaaaaaa\"\n" + Repeat("x = x + x\n", 40), seconds: 10), "this big can't be built");
+    TooMuch("doubling a list", Limited("x = [1]\n" + Repeat("x = x + x\n", 40), seconds: 10), "this big can't be built");
+    TooMuch("lists holding a list twice", Limited("x = [1]\n" + Repeat("x = [x, x]\n", 40) + "y = str(x)", seconds: 10), "this big can't be built");
+    TooMuch("objects holding a list twice", Limited("x = [1]\n" + Repeat("x = { a: x, b: x }\n", 40), seconds: 10), "this big can't be built");
+    string big = "x = \"aaaaaaaaaa\"\n" + Repeat("x = x + x\n", 19);
+    TooMuch("many big texts", Limited(big + string.Concat(Enumerable.Range(0, 40).Select(i => $"y{i} = x + \"{i}\"\n")), seconds: 10), "too much text or data");
+    TooMuch("a big text in many nodes", Limited(big + "for a in ImageSharpen:\n\ta.sharpen_radius = x", Sharpens(100), 10), "too much text or data");
+    TooMuch("a big text converted many times", Limited(big + "on raw:\n\tfor a in ImageSharpen:\n\t\ty = lower(x)", Sharpens(100), 10), "too much text or data");
+    TooMuch("creating nodes in loops", Limited("on raw:\n\tfor a in ImageSharpen:\n\t\tfor b in ImageSharpen:\n\t\t\tn = new ImageSharpen { image: a }", Sharpens(60), 10), "creates too many nodes");
+    TooMuch("copying chains in loops", Limited("on raw:\n\tfor a in ImageSharpen:\n\t\tx = branch ImageSharpen[last]:\n\t\t\tImageSharpen[first].sigma = 2.0", Sharpens(60), 10), "creates too many nodes");
+    // An embedded image is bigger than what a script may build, and can still be read, compared and passed on.
+    JObject embedded = Sharpens(1);
+    embedded["2000"] = new JObject() { ["class_type"] = "SwarmLoadImageB64", ["inputs"] = new JObject() { ["image_base64"] = Repeat("abcdefghij", 2_000_000) } };
+    string passedOn = Limited("on raw:\n\tx = id(2000).image_base64\n\tif x == \"no\":\n\t\tfail \"wrong\"\n\tid(2000).image_base64 = x\n\tfor a in id(2000)(image_base64 ~ \"abc\"):\n\t\ta.image_base64 = a.image_base64", embedded, 10);
+    Check("limits: big existing values can be read and passed on", passedOn is null, passedOn);
+    string tooLong = "# " + Repeat("a", Lexer.MaxLength) + "\nx = new Missing { }";
+    string lengthError = null;
+    int cached = ScriptCache.Cache.Count;
+    try
+    {
+        ScriptCache.Get(tooLong);
+    }
+    catch (Exception ex)
+    {
+        lengthError = ex.Message;
+    }
+    TooMuch("a script too long", lengthError, "too long");
+    Check("limits: a script too long isn't cached or searched", ScriptCache.Cache.Count == cached && NodeSources.Find(tooLong).Count == 0 && ModelSources.Find(tooLong).Count == 0 && FlyPatch.FlyPatchAPI.ParamChoices(tooLong, MockInfo()).Count == 0);
+    // Scripts that do a lot, but nothing pathological, are far from the time limit.
+    string heavy = Limited(Repeat("for a in ImageSharpen:\n\ta.sigma = a.sigma + 0.1\n\ty = ImageSharpen[last].image\n", 5) + "for a in ImageSharpen:\n\tfor b in ImageSharpen(from a)?:\n\t\tb.alpha = 0.2", Sharpens(150), 10);
+    Check("limits: a heavy but ordinary script works", heavy is null, heavy);
+}
+
 // ---- Depth limits: nothing in a script or workflow may overflow the stack (which would end the whole process, these tests included) ----
 {
     // Runs on a thread with a stack of the given size (a server thread has 1536 KB, but other code's frames are on it too). Returns the error, if any.

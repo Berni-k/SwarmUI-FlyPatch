@@ -1079,6 +1079,11 @@ public static class ScriptCache
     /// <param name="label">Which script it is, for error messages (see <see cref="FlyPatchException.Format"/>), or null for the FlyPatch Script parameter.</param>
     public static Script Get(string text, string label = null)
     {
+        if (text.Length > Lexer.MaxLength)
+        {
+            // Not cached: the cache would hold on to the whole text.
+            throw new SwarmUI.Utils.SwarmUserErrorException(Lexer.TooLongError().Format(null, label));
+        }
         if (Cache.Count > 128)
         {
             Cache.Clear();

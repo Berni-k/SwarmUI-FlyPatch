@@ -96,11 +96,26 @@ public class FlyValue
         return depth;
     }
 
+    /// <summary>What a value itself counts towards <see cref="Size"/>, about the memory it takes in a list, in characters.</summary>
+    public const long BaseSize = 40;
+
+    /// <summary>The size of a list's or object's contents (0 for other kinds). Values in it several times count each time, as they do when it's displayed or written.</summary>
+    public long ContentSize = 0;
+
+    /// <summary>Roughly how big the value is, in characters.</summary>
+    public long Size => BaseSize + ContentSize + (StringValue is null ? 0 : StringValue.Length);
+
     /// <summary>Creates a list value.</summary>
-    public static FlyValue FromList(List<FlyValue> items) => new() { Kind = ValueKind.List, ListValue = items, Depth = DepthAround(items) };
+    public static FlyValue FromList(List<FlyValue> items) => new() { Kind = ValueKind.List, ListValue = items, Depth = DepthAround(items), ContentSize = items.Sum(i => i.Size) };
 
     /// <summary>Creates an object value from its entries (keys unique, in order).</summary>
-    public static FlyValue FromObject(List<(string Key, FlyValue Value)> entries) => new() { Kind = ValueKind.Object, ObjectEntries = entries, Depth = DepthAround(entries.Select(e => e.Value)) };
+    public static FlyValue FromObject(List<(string Key, FlyValue Value)> entries) => new()
+    {
+        Kind = ValueKind.Object,
+        ObjectEntries = entries,
+        Depth = DepthAround(entries.Select(e => e.Value)),
+        ContentSize = entries.Sum(e => e.Key.Length + e.Value.Size)
+    };
 
     /// <summary>For an object: the value of a key, or null (not <see cref="Null"/>) if it has no such key.</summary>
     public FlyValue ObjectLookup(string key)

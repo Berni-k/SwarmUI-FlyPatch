@@ -346,6 +346,10 @@ public static class FlyPatchAPI
         {
             return new JObject() { ["error"] = "Please give the script a name." };
         }
+        if (script is not null && script.Length > Lang.Lexer.MaxLength)
+        {
+            return new JObject() { ["error"] = $"Couldn't save: {Lang.Lexer.TooLongError().Message}." };
+        }
         if (!overwrite && FindScript(session, clean) is not null)
         {
             return new JObject() { ["error"] = $"A script named '{clean}' already exists." };
@@ -499,6 +503,9 @@ public static class FlyPatchAPI
         return result;
     }
 
+    /// <summary>Most nodes a workflow to compare with Swarm's may have: far above any real one. The time to compare grows faster than the node count.</summary>
+    public const int MaxDiffNodes = 5000;
+
     [API.APIDescription("Compares a ComfyUI workflow (API or saved UI format) with the workflow Swarm generates for the given input, and writes FlyPatch statements for the differences.",
         "\"format\": \"api|ui\", \"original_count\": 0, \"edited_count\": 0, \"matched_by_id\": 0, \"matched_by_structure\": 0, \"new_nodes\": [\"Class\"], \"removed_nodes\": [\"Class\"], \"statements\": [\"...\"], \"params\": [{\"node\", \"input\", \"param\", \"from\", \"to\", \"code\"}], \"notes\": [\"...\"], \"remaining\": [\"...\"], \"verify_error\": \"...\"")]
     public static async Task<JObject> FlyPatchDiffWorkflow(Session session, JObject rawInput)
@@ -531,6 +538,10 @@ public static class FlyPatchAPI
         catch (Lang.FlyPatchException ex)
         {
             return new JObject() { ["error"] = $"Couldn't read the workflow: {ex.Message}" };
+        }
+        if (edited.Count > MaxDiffNodes)
+        {
+            return new JObject() { ["error"] = $"That workflow is too big to compare ({edited.Count} nodes, the most is {MaxDiffNodes})." };
         }
         (JObject original, string originalError, PatchRun originalRun) = request.Generate("");
         if (original is null)

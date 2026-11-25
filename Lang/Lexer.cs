@@ -94,9 +94,22 @@ public class Lexer(string source)
     /// <summary>How many brackets are currently open (newlines and indentation are ignored inside brackets).</summary>
     public int BracketDepth = 0;
 
+    /// <summary>Longest script allowed, in characters: far above what any real one needs, so a pathological one can't use up the server's time or memory.</summary>
+    public const int MaxLength = 1_000_000;
+
+    /// <summary>The error for a script over <see cref="MaxLength"/>.</summary>
+    public static FlyPatchException TooLongError()
+    {
+        return new FlyPatchException($"the script is too long (more than {MaxLength / 1_000_000} million characters)");
+    }
+
     /// <summary>Lexes the whole source.</summary>
     public List<Token> Lex()
     {
+        if (Source.Length > MaxLength)
+        {
+            throw TooLongError();
+        }
         bool atLineStart = true;
         while (true)
         {
