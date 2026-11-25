@@ -390,6 +390,7 @@ Read-only.
 - Comparison `== != < <= > >=`; `a ~ b` contains (ignores case); `a ~= "regex"`.
 - Logic `and or not`, grouping `( )`.
 - Precedence, high to low: unary `- not`, `* / // %`, `+ -`, comparisons, `and`, `or`.
+- Limits: an expression evaluates at most 200 levels deep (a chain like `a + b + c` counts one per operator; split longer ones up with names), and lists and objects nest at most 50 deep.
 
 | Function | Result |
 |---|---|

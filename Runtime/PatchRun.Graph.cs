@@ -785,25 +785,35 @@ public partial class PatchRun
             throw new FlyPatchException($"the branch's result #{resultId} was removed in the branch");
         }
         // The nodes of the result's chain that need copies: ones the block changed, and ones built on a node it changed or created.
+        // (Spread from the changed nodes to what's built on them, rather than by recursion, which a long enough chain of nodes would overflow.)
         HashSet<string> chain = AncestorsOf(G.Workflow, resultId);
-        Dictionary<string, bool> differs = [];
-        bool Differs(string id)
+        Dictionary<string, List<string>> builtOn = [];
+        foreach (string id in chain)
         {
-            if (differs.TryGetValue(id, out bool known))
+            foreach (string linkSource in LinkSources(id))
             {
-                return known;
+                if (!builtOn.TryGetValue(linkSource, out List<string> users))
+                {
+                    users = [];
+                    builtOn[linkSource] = users;
+                }
+                users.Add(id);
             }
-            differs[id] = false;
-            bool changed = before[id] is not JObject old || !JToken.DeepEquals(old, G.Workflow[id]);
-            if (!changed && G.Workflow[id]?["inputs"] is JObject inputs)
+        }
+        HashSet<string> differs = [.. chain.Where(id => before[id] is not JObject old || !JToken.DeepEquals(old, G.Workflow[id]))];
+        Queue<string> spread = new(differs);
+        while (spread.TryDequeue(out string changedId))
+        {
+            foreach (string user in builtOn.GetValueOrDefault(changedId) ?? [])
             {
-                changed = inputs.Properties().Any(input => FlyValue.IsLinkArray(input.Value, G.Workflow) && Differs($"{input.Value[0]}"));
+                if (differs.Add(user))
+                {
+                    spread.Enqueue(user);
+                }
             }
-            differs[id] = changed;
-            return changed;
         }
         Dictionary<string, string> copies = [];
-        foreach (string id in OrderNodeIds(chain.Where(id => before.ContainsKey(id) && Differs(id)), CreatedOrder))
+        foreach (string id in OrderNodeIds(chain.Where(id => before.ContainsKey(id) && differs.Contains(id)), CreatedOrder))
         {
             JObject changedNode = (JObject)G.Workflow[id].DeepClone();
             copies[id] = G.CreateNode(ClassOf(id), (_, obj) =>

@@ -1463,5 +1463,87 @@ on raw:
     Check("spans: variable", Span("3:5") == "8:8", Span("3:5"));
 }
 
+// ---- Depth limits: nothing in a script or workflow may overflow the stack (which would end the whole process, these tests included) ----
+{
+    // Runs on a thread with a stack of the given size (a server thread has 1536 KB, but other code's frames are on it too). Returns the error, if any.
+    string OnStack(int kilobytes, Action action)
+    {
+        string error = null;
+        Thread thread = new(() =>
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+            }
+        }, kilobytes * 1024);
+        thread.Start();
+        thread.Join();
+        return error;
+    }
+    string Repeat(string text, int count) => string.Concat(Enumerable.Repeat(text, count));
+    string TooDeep(string source) => OnStack(1024, () => Run(source));
+    foreach ((string name, string source) in new[]
+    {
+        ("sum", "x = 1" + Repeat(" + 1", 5000)), ("and", "x = 1" + Repeat(" and 1", 5000)), ("text", "x = \"a\"" + Repeat(" + \"a\"", 5000)),
+        ("members", "x = VAEDecode[last]" + Repeat(".samples", 5000)), ("in a block", "on raw:\n    x = 1" + Repeat(" + 1", 5000)),
+        ("sums in sums", "x = " + Repeat("(", 90) + "1" + Repeat(Repeat(" + 1", 90) + ")", 90))
+    })
+    {
+        string deep = TooDeep(source);
+        Check($"depth: an endless expression is an error ({name})", deep is not null && deep.Contains("too long or too deeply nested"), deep);
+    }
+    string nestedList = TooDeep("on raw:\n    x = [1]\n" + Repeat("    ", 1) + "for a in CLIPTextEncode:\n        for b in CLIPTextEncode:\n            for c in CLIPTextEncode:\n                for d in CLIPTextEncode:\n                    for e in CLIPTextEncode:\n                        for f in CLIPTextEncode:\n                            x = [x]\n    log x");
+    Check("depth: a list nested by loops is an error", nestedList is not null && nestedList.Contains("nested more than 50"), nestedList);
+    string nestedObject = TooDeep("x = " + Repeat("{ a: ", 60) + "1" + Repeat(" }", 60));
+    Check("depth: an object nested too deep is an error", nestedObject is not null && nestedObject.Contains("nested more than 50"), nestedObject);
+    Check("depth: ordinary long expressions and nested values work", TooDeep("x = 1" + Repeat(" + 1", 150) + "\nif x != 151:\n    fail \"wrong\"\ny = " + Repeat("[", 40) + "x" + Repeat("]", 40) + "\nlog y\nz = [x] + [y] + [x]\nlog z") is null);
+    Check("depth: the limit resets after an error (has_model)", TooDeep("a = has_model(\"x\", folder: \"../bad\")\nx = 1" + Repeat(" + 1", 150)) is null);
+    // The worst nested blocks the parser allows, with a long expression inside.
+    string branches = "on raw:\n";
+    for (int i = 0; i < 90; i++)
+    {
+        branches += Repeat("\t", i + 1) + "x = branch VAEDecode[last]:\n";
+    }
+    string branchError = OnStack(1280, () => Run(branches + Repeat("\t", 91) + "y = 1" + Repeat(" + 1", 5000)));
+    Check("depth: nested branches with an endless expression is an error", branchError is not null && branchError.Contains("too long or too deeply nested"), branchError);
+    // A long chain of nodes, changed at its start, in a branch.
+    JObject LongChain(int nodes)
+    {
+        JObject workflow = BaseWorkflow();
+        for (int i = 0; i < nodes; i++)
+        {
+            workflow[$"{1000 + i}"] = new JObject() { ["class_type"] = "ImageSharpen", ["inputs"] = new JObject() { ["image"] = new JArray(i == 0 ? "8" : $"{999 + i}", 0), ["sharpen_radius"] = 1, ["sigma"] = 1.0, ["alpha"] = 0.5 } };
+        }
+        return workflow;
+    }
+    WorkflowGenerator longChain = new() { Workflow = LongChain(2000), LastID = 5000 };
+    string chainError = OnStack(256, () =>
+    {
+        PatchRun run = new(longChain, Parser.ParseSource("on raw:\n    x = branch id(2999):\n        id(1000).sigma = 2.0\n    id(9).images = x")) { Info = MockInfo() };
+        run.Plan();
+        run.RunHook(HookKind.Raw);
+        run.Validate();
+    });
+    Check("depth: a branch of a long chain works", chainError is null && $"{longChain.Workflow["1000"]["inputs"]["sigma"]}" == "1" && Link(longChain.Workflow["9"]["inputs"]["images"]).StartsWith("6")
+        && longChain.Workflow.Properties().Count(p => $"{p.Value["class_type"]}" == "ImageSharpen") == 4000, $"{chainError} {longChain.Workflow.Count}");
+    // A long chain of new nodes whose IDs run against their links, so the first node to write needs all others first.
+    JObject backwards = BaseWorkflow();
+    for (int i = 0; i < 2000; i++)
+    {
+        backwards[$"{1000 + i}"] = new JObject() { ["class_type"] = "ImageSharpen", ["inputs"] = new JObject() { ["image"] = i == 1999 ? new JArray("8", 0) : new JArray($"{1001 + i}", 0), ["sharpen_radius"] = 1, ["sigma"] = 1.0, ["alpha"] = 0.5 } };
+    }
+    FlyPatch.Diff.WorkflowDiff chainDiff = new() { Original = BaseWorkflow(), Edited = backwards, Info = MockInfo() };
+    string diffError = OnStack(256, () =>
+    {
+        chainDiff.Match();
+        chainDiff.Generate();
+    });
+    Check("depth: a diff with a long chain of new nodes works", diffError is null && chainDiff.Statements.Count == 2000 && chainDiff.Statements[0].Contains("VAEDecode") && chainDiff.Statements[1].StartsWith("image_sharpen2 = "), $"{diffError} {chainDiff.Statements.Count} {chainDiff.Statements.FirstOrDefault()}");
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;

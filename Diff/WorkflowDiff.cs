@@ -538,30 +538,42 @@ public class WorkflowDiff
                 unitOf[id] = unit;
             }
         }
-        List<Unit> emitted = [];
-        HashSet<Unit> done = [];
-        void emitUnit(Unit unit, HashSet<Unit> visiting)
+        IEnumerable<Unit> dependenciesOf(Unit unit)
         {
-            if (done.Contains(unit) || !visiting.Add(unit))
-            {
-                return;
-            }
             foreach (string id in unit.Nodes)
             {
                 foreach (JProperty input in InputsOf(Edited, id).Properties())
                 {
                     if (FlyValue.IsLinkArray(input.Value, Edited) && unitOf.TryGetValue($"{input.Value[0]}", out Unit dependency) && dependency != unit)
                     {
-                        emitUnit(dependency, visiting);
+                        yield return dependency;
                     }
                 }
             }
-            done.Add(unit);
-            emitted.Add(unit);
         }
-        foreach (Unit unit in units)
+        List<Unit> emitted = [];
+        HashSet<Unit> seen = [];
+        // Depth first with its own stack rather than recursion, which a long enough chain of nodes would overflow.
+        Stack<(Unit Unit, IEnumerator<Unit> Dependencies)> path = new();
+        foreach (Unit start in units)
         {
-            emitUnit(unit, []);
+            if (seen.Add(start))
+            {
+                path.Push((start, dependenciesOf(start).GetEnumerator()));
+            }
+            while (path.Count > 0)
+            {
+                (Unit unit, IEnumerator<Unit> dependencies) = path.Peek();
+                if (!dependencies.MoveNext())
+                {
+                    path.Pop();
+                    emitted.Add(unit);
+                }
+                else if (seen.Add(dependencies.Current))
+                {
+                    path.Push((dependencies.Current, dependenciesOf(dependencies.Current).GetEnumerator()));
+                }
+            }
         }
         foreach (Unit unit in emitted)
         {

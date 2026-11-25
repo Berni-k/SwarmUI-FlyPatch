@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using FlyPatch.Lang;
 using Newtonsoft.Json.Linq;
@@ -44,8 +45,35 @@ public partial class PatchRun
         }
     }
 
-    /// <summary>Evaluates an expression.</summary>
+    /// <summary>
+    /// How deep the evaluation of an expression may go, so a pathological script can't overflow the stack (which would end the whole server process).
+    /// The parser's <see cref="Parser.MaxNesting"/> only limits nested syntax, not long chains like '1 + 1 + 1 + ...' or 'a.b.c', which also evaluate one inside the other.
+    /// </summary>
+    public const int MaxEvalDepth = 200;
+
+    /// <summary>How deep the evaluation currently is.</summary>
+    public int EvalDepth = 0;
+
+    /// <summary>Evaluates an expression, failing past <see cref="MaxEvalDepth"/> (or when the thread's stack runs low before that).</summary>
     public FlyValue Eval(Expr expr, Env env)
+    {
+        EvalDepth++;
+        try
+        {
+            if (EvalDepth > MaxEvalDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            {
+                throw new FlyPatchException("this expression is too long or too deeply nested; split it up with names");
+            }
+            return EvalExpr(expr, env);
+        }
+        finally
+        {
+            EvalDepth--;
+        }
+    }
+
+    /// <summary>Evaluates an expression by its kind. Only for <see cref="Eval"/>, which checks the depth.</summary>
+    public FlyValue EvalExpr(Expr expr, Env env)
     {
         switch (expr)
         {

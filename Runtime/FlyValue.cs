@@ -76,11 +76,31 @@ public class FlyValue
     /// <summary>Creates a string value (or null for a null string).</summary>
     public static FlyValue FromString(string s) => s is null ? Null : new() { Kind = ValueKind.String, StringValue = s };
 
+    /// <summary>
+    /// How deep lists and objects may nest. Everything that walks a value (display, JSON, comparing) goes as deep as it nests, so a pathological
+    /// script could overflow the stack (which would end the whole server process). JSON deeper than 64 levels can't be read back anyway.
+    /// </summary>
+    public const int MaxDepth = 50;
+
+    /// <summary>How deep lists and objects nest in this value: 0 for other kinds, 1 for a list of plain values.</summary>
+    public int Depth = 0;
+
+    /// <summary>The depth of a list or object holding the given values, failing past <see cref="MaxDepth"/>.</summary>
+    public static int DepthAround(IEnumerable<FlyValue> values)
+    {
+        int depth = 1 + values.Select(v => v.Depth).DefaultIfEmpty(0).Max();
+        if (depth > MaxDepth)
+        {
+            throw new FlyPatchException($"lists and objects can't be nested more than {MaxDepth} levels deep");
+        }
+        return depth;
+    }
+
     /// <summary>Creates a list value.</summary>
-    public static FlyValue FromList(List<FlyValue> items) => new() { Kind = ValueKind.List, ListValue = items };
+    public static FlyValue FromList(List<FlyValue> items) => new() { Kind = ValueKind.List, ListValue = items, Depth = DepthAround(items) };
 
     /// <summary>Creates an object value from its entries (keys unique, in order).</summary>
-    public static FlyValue FromObject(List<(string Key, FlyValue Value)> entries) => new() { Kind = ValueKind.Object, ObjectEntries = entries };
+    public static FlyValue FromObject(List<(string Key, FlyValue Value)> entries) => new() { Kind = ValueKind.Object, ObjectEntries = entries, Depth = DepthAround(entries.Select(e => e.Value)) };
 
     /// <summary>For an object: the value of a key, or null (not <see cref="Null"/>) if it has no such key.</summary>
     public FlyValue ObjectLookup(string key)
