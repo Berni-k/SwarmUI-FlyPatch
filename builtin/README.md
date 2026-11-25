@@ -16,6 +16,8 @@ They're read-only in the editor. Saving one makes your own copy, which is used i
 
 These make sure someone who just picks the script gets told what's missing, with a link or a button to fix it, before anything runs.
 
+- **Make it useful to others.** It should solve something many people need, not just fit one specific setup.
+- **Make it clear how to use.** Someone who just picks it should understand what it does and what each setting changes, without reading the code.
 - **Start with a `#` comment line saying what the script does.** It's shown as the description in the FlyPatch group. More comment lines can follow, eg which models it was tested with.
 - **Say which models it's for, if it only works with some:** `require model_class "minimax-h3"` (a model family like `flux-1`, or an exact architecture). People with another model selected get told before they generate.
 - **Name the node pack of every custom node:** `require node "X", "Y" from "https://github.com/owner/repo"`. Missing nodes are then listed with a link to the pack. To give it an **Install** button, also add the pack to [TrustedNodePacks.cs](../TrustedNodePacks.cs). Nodes that come with ComfyUI itself need no line.

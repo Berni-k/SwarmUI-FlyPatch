@@ -30,6 +30,12 @@ bypass LoraLoader
 
 See the [full language reference](docs/FlyPatch_Language.md) for everything a script can do.
 
+## Requirements
+
+- A ComfyUI backend that Swarm starts itself (Self-Start) or connects to (API). Installing node packs with a button needs Self-Start.
+- On servers with several users: the *ComfyUI Dynamic Custom Workflows* permission to use scripts, and *ComfyUI Direct Calls* for the editor's preview. Power users have both by default.
+- Some scripts might require custom node packs to be installed.
+
 ## Installation
 
 1. Clone this repository into `SwarmUI/src/Extensions/`.
@@ -82,14 +88,27 @@ https://github.com/user-attachments/assets/a69b0a86-36dc-47d4-998b-000d26128586
 - Your scripts are saved in `Data/FlyPatch/Users/<your user>/`.
 - Scripts placed directly in `Data/FlyPatch/` (outside the `Users` folder) are shared: every user can load them. Saving one under the same name makes your own copy.
 - The scripts that come with FlyPatch live in its `builtin/` (ready to use) and `examples/` (teaching the language) folders and can't be changed from the editor. Saving one makes your own copy, which is used instead from then on.
-- Have a useful script? Pull requests into `builtin/` are welcome; [builtin/README.md](builtin/README.md) says how.
+
+## Built-in scripts
+
+FlyPatch comes with ready-to-use scripts, listed under `builtin/` in the script dropdown. Updating FlyPatch updates them and adds new ones.
+
+Have a useful script of your own? Share it with a pull request. It should be generally useful to others, not just for one specific setup, clear how to use, and compatible with other scripts.
+
+1. Put it in a fitting folder under `builtin/`, eg `builtin/upscale/`.
+2. Follow the rules in [builtin/README.md](builtin/README.md), and test it in SwarmUI, also together with other scripts.
+3. Open a pull request.
+
+## Check before you download
+
+Scripts can suggest custom nodes and models to download, including scripts that came with an image or preset. Make sure they're legit first: there are malicious node packs out there, and a node pack can run any code on your machine.
 
 ## Good to know
 
 - FlyPatch patches the workflows Swarm builds from the Generate tab. Custom workflows run from the Comfy Workflow tab are left as they are.
 - Patches are checked before anything generates. Errors name the line, and the editor highlights it.
 - A script can name the node pack its custom nodes come from (`require node "X" from "https://github.com/owner/repo"`). If they're missing, FlyPatch links to it. Trusted packs ([TrustedNodePacks.cs](TrustedNodePacks.cs)) also get an **Install** button, which uses Swarm's own node installer.
-- A script can also say which models it needs and where to get them (`model(["name_bf16", "name*"], folder: "loras", from: "https://...")`). Missing ones are listed before you generate, with the link and a **Download** button.
+- A script can also say which models it needs and where to get them (`model(["name_bf16", "name*"], folder: "loras", from: "https://...")`). Missing ones are listed before you generate, with the link. Some also get a **Download** button.
 - A script set to **None** does nothing (it stays in the group until you remove it). With no script left, the FlyPatch group switches off.
 - Over page reloads, the browser remembers the FlyPatch values together in its local storage, for as long as Swarm's *Parameter Memory Duration* setting says. Swarm's usual per-value cookies can't hold long scripts. Generation, image metadata, presets and reuse work as for any other parameter.
 - The script that runs is the copy kept in the parameters. The dropdown shows where it stands: just the name when it matches the saved script, an **Edited: name** entry at the top when it differs (picking the plain name below goes back to the saved version), **(not saved here)** when it came with a preset or image whose script this server doesn't have, and **Custom script (not saved)** for one without a name.
@@ -100,8 +119,8 @@ The [FlyPatch language reference](docs/FlyPatch_Language.md) covers everything a
 
 ## Updating and uninstalling
 
-- Update from **Server -> Extensions**, or with `git pull` in the extension folder, then restart SwarmUI.
-- To uninstall, delete the `SwarmUI-FlyPatch` folder and restart SwarmUI. Saved scripts stay in `Data/FlyPatch/`.
+- Update, disable or uninstall it in **Server -> Extensions**, then restart SwarmUI. Updating with `git pull` in the extension folder works too.
+- Saved scripts stay in `Data/FlyPatch/` when you uninstall.
 
 ## Changelog
 
@@ -118,6 +137,10 @@ The [FlyPatch language reference](docs/FlyPatch_Language.md) covers everything a
 ### v1.0 (2026-11-14)
 
 First release.
+
+## Problems and ideas
+
+Please open an [issue on GitHub](https://github.com/Berni-k/SwarmUI-FlyPatch/issues).
 
 ## License
 
