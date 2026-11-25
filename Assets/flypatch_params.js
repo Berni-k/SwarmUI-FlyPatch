@@ -156,7 +156,8 @@ class FlyPatchParamControls {
         if (tokens[i] && tokens[i].text == 'between' && tokens[i + 2] && tokens[i + 2].text == 'and') {
             let min = FlyPatchParamControls.literal(tokens[i + 1]);
             let max = FlyPatchParamControls.literal(tokens[i + 3]);
-            if (min && max) {
+            // Numbers only, as on the server (which reports anything else): the bounds go into Swarm's slider HTML as they are.
+            if (min && max && typeof value.value == 'number' && typeof min.value == 'number' && typeof max.value == 'number') {
                 param.min = min.value;
                 param.max = max.value;
                 param.isFloat = param.isFloat || !!min.isFloat || !!max.isFloat;
@@ -349,12 +350,14 @@ class FlyPatchParamControls {
     controlHtml(param, lineIndex, value) {
         let id = `${this.idPrefix}_${param.name}`;
         let label = FlyPatchParamControls.labelFor(param);
-        let description = param.description || `Setting '${param.name}' of this script.`;
+        // Escaped, as Swarm's popover keeps basic HTML (links included), and scripts can come from anyone (eg with an image's parameters).
+        let description = escapeHtmlNoBr(param.description || `Setting '${param.name}' of this script.`);
         let html;
         let type;
         if (param.choices) {
             type = 'dropdown';
-            html = makeDropdownInput(null, id, '', label, description, param.choices.map(c => `${c}`), `${value}`, false, true, null, false);
+            // The last 'true' has Swarm escape the choices where it shows them as HTML.
+            html = makeDropdownInput(null, id, '', label, description, param.choices.map(c => `${c}`), `${value}`, false, true, null, true);
         }
         else if (typeof value == 'boolean') {
             type = 'boolean';
