@@ -18,7 +18,7 @@ These make sure someone who just picks the script gets told what's missing, with
 
 - **Start with a `#` comment line saying what the script does.** It's shown as the description in the FlyPatch group. More comment lines can follow, eg which models it was tested with.
 - **Say which models it's for, if it only works with some:** `require model_class "minimax-h3"` (a model family like `flux-1`, or an exact architecture). People with another model selected get told before they generate.
-- **Name the node pack of every custom node:** `require node "X", "Y" from "https://github.com/owner/repo"`. Missing nodes then get an **Install** button and install-by-hand steps. Nodes that come with ComfyUI itself need no line.
+- **Name the node pack of every custom node:** `require node "X", "Y" from "https://github.com/owner/repo"`. Missing nodes are then listed with a link to the pack. To give it an **Install** button, also add the pack to [TrustedNodePacks.cs](../TrustedNodePacks.cs). Nodes that come with ComfyUI itself need no line.
 - **Say where to get every model:** `model(["name_bf16", "name*"], folder: "loras", from: "https://...")`.
   - Write the names as strings, not variables.
   - Give `folder:` (or use the call as a node input's value), so the model can be checked before running.

@@ -968,9 +968,9 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
         string source = NodeSources.Find(string.Join("\n", Script.SourceLines)).FirstOrDefault(n => n.Node == className).Source;
         if (source is not null)
         {
-            return $". It comes from {source}; the FlyPatch editor and the FlyPatch group offer to install it";
+            return $". It comes from {source}; the FlyPatch editor and the FlyPatch group say how to install it";
         }
-        return ". Install its node pack (eg with ComfyUI-Manager in the Comfy Workflow tab), or add 'from \"<repository URL>\"' to a 'require node' line for it so FlyPatch can offer to install it";
+        return ". Install its node pack (eg with ComfyUI-Manager in the Comfy Workflow tab), or add 'from \"<repository URL>\"' to a 'require node' line for it so FlyPatch can link to it";
     }
 
     /// <summary>Executes a 'require' statement.</summary>

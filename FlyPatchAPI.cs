@@ -52,14 +52,7 @@ public static class FlyPatchAPI
         API.RegisterAPICall(FlyPatchNodeInfo, false, WorkflowPermission);
         API.RegisterAPICall(FlyPatchDiffWorkflow, false, WorkflowPermission);
         API.RegisterAPICall(FlyPatchMissingNodes, false, WorkflowPermission);
-        API.RegisterAPICall(FlyPatchInstallNodes, true, InstallPermission);
     }
-
-    /// <summary>
-    /// The permission needed to install node packs named by scripts. Installing runs third-party code from any repository a script names, so this is
-    /// Swarm's 'Manage Extensions' (admins by default), not 'Install New Features' (which only covers Swarm's own list of known packs).
-    /// </summary>
-    public static PermInfo InstallPermission => Permissions.ManageExtensions;
 
     /// <summary>The node classes a script uses that the running ComfyUI backends don't have, as [{node, source}] (source: the repository a 'require node ... from' line names, or null). Empty while no node info is available.</summary>
     public static JArray MissingNodes(string script)
@@ -151,25 +144,6 @@ public static class FlyPatchAPI
         return missing;
     }
 
-    /// <summary>The custom_nodes folder of the first running ComfyUI that Swarm starts itself (for installing a node pack by hand), or null.</summary>
-    public static string NodeFolder()
-    {
-        try
-        {
-            ComfyUISelfStartBackend backend = Program.Backends.RunningBackendsOfType<ComfyUISelfStartBackend>().FirstOrDefault();
-            if (backend is null || string.IsNullOrWhiteSpace(backend.Settings?.StartScript))
-            {
-                return null;
-            }
-            return Path.GetFullPath(Path.Combine(backend.ComfyPathBase, "custom_nodes"));
-        }
-        catch (Exception ex)
-        {
-            Logs.Debug($"FlyPatch: couldn't tell ComfyUI's custom_nodes folder: {ex.Message}");
-            return null;
-        }
-    }
-
     /// <summary>A from: link to show: an http(s) URL, trimmed, or null.</summary>
     public static string CleanLink(string url)
     {
@@ -224,7 +198,7 @@ public static class FlyPatchAPI
     }
 
     [API.APIDescription("Lists what a FlyPatch script needs that isn't there: node classes the running ComfyUI backends don't have (with the repository its 'require node ... from' lines name for each), models its model(...) calls ask for that aren't installed, and whether the selected model fits its 'require model_class' lines. Also gives the choices of its 'param ... in Node.input' settings.",
-        "\"available\": true, \"missing\": [{\"node\": \"Class\", \"source\": \"https://github.com/owner/repo or null\"}], \"missing_models\": [{\"names\": [\"name\"], \"folder\": \"loras or null\", \"from\": \"https://... or null\", \"download\": {\"url\", \"type\", \"name\"} or null}], \"model_class\": \"what's wrong, or null\", \"param_choices\": {\"param\": [\"choice\"]}, \"node_folder\": \"... or null\"")]
+        "\"available\": true, \"missing\": [{\"node\": \"Class\", \"source\": \"https://github.com/owner/repo or null\"}], \"missing_models\": [{\"names\": [\"name\"], \"folder\": \"loras or null\", \"from\": \"https://... or null\", \"download\": {\"url\", \"type\", \"name\"} or null}], \"model_class\": \"what's wrong, or null\", \"param_choices\": {\"param\": [\"choice\"]}")]
     public static async Task<JObject> FlyPatchMissingNodes(Session session,
         [API.APIParameter("The script text.")] string script,
         [API.APIParameter("The selected model (the Generate tab's Model parameter), to check against the script's 'require model_class' lines. Optional.")] string model = "")
@@ -235,57 +209,8 @@ public static class FlyPatchAPI
             ["missing"] = MissingNodes(script),
             ["missing_models"] = MissingModels(script),
             ["model_class"] = ModelClassMismatch(script, model),
-            ["param_choices"] = ParamChoices(script, ObjectInfo.Current()),
-            ["node_folder"] = NodeFolder()
+            ["param_choices"] = ParamChoices(script, ObjectInfo.Current())
         };
-    }
-
-    [API.APIDescription("Installs the ComfyUI node pack at the given repository (as named by a script's 'require node ... from' line) with Swarm's node installer, which clones it, installs its requirements and restarts the ComfyUI backends. Needs a ComfyUI Self-Start backend.",
-        "\"success\": true")]
-    public static async Task<JObject> FlyPatchInstallNodes(Session session,
-        [API.APIParameter("The node pack's repository: an https://host/owner/repo URL.")] string url)
-    {
-        string clean = Lang.NodeSources.CleanRepoUrl(url);
-        if (clean is null)
-        {
-            return new JObject() { ["error"] = "That isn't a node pack repository URL FlyPatch can install (expected https://host/owner/repo)." };
-        }
-        // Swarm's installer clones into DLNodes/<repo name>, and skips the clone when that folder is already there.
-        string target = Path.GetFullPath(Path.Combine(ComfyUIBackendExtension.Folder, "DLNodes", clean.AfterLast('/')));
-        // The same steps and lock as Swarm's ComfyInstallFeatures, which only takes packs from Swarm's list of installable features: a script's
-        // packs don't belong in that list.
-        await ComfyUIWebAPI.MultiInstallLock.WaitAsync(Program.GlobalProgramCancel);
-        try
-        {
-            ComfyUISelfStartBackend backend = Program.Backends.RunningBackendsOfType<ComfyUISelfStartBackend>().FirstOrDefault();
-            if (backend is null)
-            {
-                Logs.Warning($"FlyPatch: user {session.User.UserID} asked to install {clean}, but there are no running ComfyUI Self-Start backends.");
-                return new JObject() { ["error"] = "Can't install node packs: this Swarm server has no running ComfyUI Self-Start backend." };
-            }
-            if (Directory.Exists(target))
-            {
-                Logs.Warning($"FlyPatch: user {session.User.UserID} asked to install {clean}, but '{target}' is already there and ComfyUI doesn't have its nodes.");
-                return new JObject() { ["error"] = $"The node pack is already downloaded (in {target}), but ComfyUI didn't load its nodes. ComfyUI's log (Server -> Logs, or the console window) says why, often a missing Python package. Fix that, or delete that folder and press Install again." };
-            }
-            Logs.Info($"User {session.User.UserID} is installing the ComfyUI node pack {clean} for a FlyPatch script.");
-            // Null if it didn't restart the backends itself, which it only does around installing a pack's requirements.
-            ComfyUISelfStartBackend[] restarted = await backend.EnsureNodeRepo(clean);
-            if (!Directory.Exists(target))
-            {
-                Logs.Warning($"FlyPatch: installing {clean} didn't create '{target}': the git clone failed. The ComfyUI backend's load status in the debug log has git's message.");
-                return new JObject() { ["error"] = $"Swarm couldn't download the node pack: cloning {clean} failed. Check that git is installed and works from the command line, and that the server can reach that site. Or clone it yourself into {Path.GetDirectoryName(target)} and restart." };
-            }
-            if (restarted is null)
-            {
-                _ = Utilities.RunCheckedTask(ComfyUIBackendExtension.RestartAllComfyBackends);
-            }
-            return new JObject() { ["success"] = true };
-        }
-        finally
-        {
-            ComfyUIWebAPI.MultiInstallLock.Release();
-        }
     }
 
     /// <summary>Cleans a script name into a safe relative path (no extension), or returns null if nothing is left.</summary>
@@ -571,7 +496,6 @@ public static class FlyPatchAPI
         }
         result["missing_nodes"] = MissingNodes(script);
         result["missing_models"] = MissingModels(script);
-        result["node_folder"] = NodeFolder();
         return result;
     }
 

@@ -925,7 +925,7 @@ class FlyPatchEditor {
         if (data.original_error) {
             html += `<div class="flypatch-msg flypatch-msg-error">Swarm couldn't build the workflow for the current parameters: ${escapeHtmlNoBr(data.original_error)}</div>`;
         }
-        let missingHtml = flyPatchHelper.missingHtml(data.missing_nodes, data.missing_models, data.node_folder);
+        let missingHtml = flyPatchHelper.missingHtml(data.missing_nodes, data.missing_models);
         if (missingHtml) {
             html += `<div class="flypatch-msg flypatch-msg-warning">${missingHtml}</div>`;
         }
@@ -942,7 +942,7 @@ class FlyPatchEditor {
             html = `<div class="flypatch-msg flypatch-msg-ok">Patch OK.</div>`;
         }
         this.messages.innerHTML = html;
-        // After an install (once ComfyUI is back) or a model download, preview again.
+        // After a model download, preview again (after a node pack install, Swarm's refresh does that).
         flyPatchHelper.bindInstallButtons(this.messages, () => this.runPreview());
         this.updateGutter();
     }
@@ -982,11 +982,18 @@ class FlyPatchHelper {
         this.readPending = false;
         /** True once the preset dialog's open event is hooked (see hookPresetDialog). */
         this.presetDialogHooked = false;
+        /** How many Install buttons were made so far, for their unique element IDs. */
+        this.installButtonCount = 0;
         postParamBuildSteps.push(() => this.attach());
-        // Swarm's refresh also reloads ComfyUI's lists, so check again what scripts need and what their dropdowns offer.
+        // Swarm's refresh also reloads ComfyUI's lists, so check again what scripts need and what their dropdowns offer. Swarm also refreshes
+        // by itself once ComfyUI is back after installing a node pack.
         refreshParamsExtra.push(() => {
             this.requirements = {};
             this.render();
+            if (flyPatchEditor.isOpen()) {
+                flyPatchEditor.loadNodeInfo();
+                flyPatchEditor.runPreview(false);
+            }
         });
         // Resetting parameters (also done when reusing an image's parameters) sets values in toggled groups without change events, which
         // would leave the group showing a script the parameter no longer has. Swarm runs these callbacks after every reset and reuse.
@@ -1413,7 +1420,7 @@ class FlyPatchHelper {
 
     /**
      * What a script needs that isn't there, for the selected model: {missing: [{node, source}], models: [{names, folder, from, download}],
-     * modelClass: what's wrong with the model kind or null, nodeFolder, choices: {param: [choices]}}. missing and models are null while it's being checked. Checked once per
+     * modelClass: what's wrong with the model kind or null, choices: {param: [choices]}}. missing and models are null while it's being checked. Checked once per
      * script text and selected model, and only for users who may see ComfyUI's node info (the check needs it).
      */
     requirementsFor(text) {
@@ -1430,7 +1437,7 @@ class FlyPatchHelper {
             this.knownChoices = {};
         }
         // The choices known so far stay while they're checked again, so the dropdowns don't turn into text boxes meanwhile.
-        let current = { missing: null, models: null, modelClass: null, nodeFolder: null, choices: this.knownChoices[text] || {} };
+        let current = { missing: null, models: null, modelClass: null, choices: this.knownChoices[text] || {} };
         this.requirements[key] = current;
         if (!permissions.hasPermission('comfy_direct_calls')) {
             current.missing = [];
@@ -1442,7 +1449,6 @@ class FlyPatchHelper {
                 current.missing = data.missing || [];
                 current.models = data.missing_models || [];
                 current.modelClass = data.model_class || null;
-                current.nodeFolder = data.node_folder || null;
                 if (data.available) {
                     current.choices = data.param_choices || {};
                     this.knownChoices[text] = current.choices;
@@ -1492,20 +1498,30 @@ class FlyPatchHelper {
     }
 
     /** HTML for everything a script needs that isn't there: the right kind of model (modelClass: what's wrong, or null), then nodes (missingNodesHtml), then models (missingModelsHtml). */
-    missingHtml(nodes, models, nodeFolder = null, modelClass = null) {
+    missingHtml(nodes, models, modelClass = null) {
         let html = '';
         if (modelClass) {
             html += `<div class="flypatch-missing-line">${escapeHtmlNoBr(modelClass.charAt(0).toUpperCase() + modelClass.substring(1))}.</div>`;
         }
-        return html + (nodes && nodes.length > 0 ? this.missingNodesHtml(nodes, nodeFolder) : '') + (models && models.length > 0 ? this.missingModelsHtml(models) : '');
+        return html + (nodes && nodes.length > 0 ? this.missingNodesHtml(nodes) : '') + (models && models.length > 0 ? this.missingModelsHtml(models) : '');
+    }
+
+    /** The node pack Swarm can install from a repository URL: one of FlyPatch's trusted packs (TrustedNodePacks.cs), or one that core or another extension registered. Null for any other. */
+    installableFor(source) {
+        for (let feature of Object.values(comfy_features)) {
+            if (feature.url.toLowerCase() == source.toLowerCase()) {
+                return feature;
+            }
+        }
+        return null;
     }
 
     /**
-     * HTML for a script's missing nodes ([{node, source}]): one line per node pack, with an Install button when the script names the pack's
-     * repository ('require node ... from') and the user may install node packs, plus how to install it by hand (into nodeFolder, ComfyUI's
-     * custom_nodes folder, when known). Otherwise how to get it.
+     * HTML for a script's missing nodes ([{node, source}]): one line per node pack, linking the repository the script names for it
+     * ('require node ... from'). Packs Swarm can install (see installableFor) get its Install button, if the user may install them. For others,
+     * how to install them by hand.
      */
-    missingNodesHtml(missing, nodeFolder = null) {
+    missingNodesHtml(missing) {
         let bySource = {};
         let unknown = [];
         for (let entry of missing) {
@@ -1516,16 +1532,22 @@ class FlyPatchHelper {
                 unknown.push(entry.node);
             }
         }
-        let canInstall = permissions.hasPermission('manage_extensions');
+        let canInstall = permissions.hasPermission('install_features');
         let html = '';
         for (let source of Object.keys(bySource)) {
             let nodes = bySource[source].join(', ');
             html += `<div class="flypatch-missing-line">Missing ${escapeHtmlNoBr(nodes)}, from <a href="${escapeHtmlNoBr(source)}" target="_blank" rel="noopener noreferrer">${escapeHtmlNoBr(source)}</a>`;
-            html += canInstall ? ` <button class="basic-button flypatch-install-nodes" data-url="${escapeHtmlNoBr(source)}" data-nodes="${escapeHtmlNoBr(nodes)}">Install</button>` : ' (an admin can install it)';
-            let where = nodeFolder ? `<code>${escapeHtmlNoBr(nodeFolder)}</code>` : `your ComfyUI's <code>custom_nodes</code> folder`;
-            html += `<details class="flypatch-manual-install"><summary>Install by hand</summary>`
-                + `In ${where}, run <code>git clone ${escapeHtmlNoBr(source)}</code> (or download it from that page as a ZIP and unpack it there). `
-                + `If it has a <code>requirements.txt</code>, install that with ComfyUI's Python. Then restart Swarm.</details>`;
+            let feature = this.installableFor(source);
+            if (!feature) {
+                html += `: clone it into ComfyUI's <code>custom_nodes</code> folder and install its requirements, then restart ComfyUI.`;
+            }
+            else if (canInstall) {
+                // Swarm's installer shows its progress in the element around the button, which it finds by ID.
+                html += ` <span id="flypatch_install_${this.installButtonCount++}"><button class="basic-button flypatch-install-nodes" data-feature="${escapeHtmlNoBr(feature.id)}">Install</button></span>`;
+            }
+            else {
+                html += ': ask an admin to install it.';
+            }
             html += '</div>';
         }
         if (unknown.length > 0) {
@@ -1534,21 +1556,18 @@ class FlyPatchHelper {
         return html;
     }
 
-    /**
-     * Makes the Install and Download buttons from missingHtml inside an element work. onInstalled is called once ComfyUI is back with the
-     * installed nodes, or once a model is downloaded.
-     */
-    bindInstallButtons(root, onInstalled) {
+    /** Makes the Install buttons (Swarm's node installer) and Download buttons from missingHtml inside an element work. onDownloaded is called once a model is downloaded. */
+    bindInstallButtons(root, onDownloaded) {
         for (let button of root.querySelectorAll('.flypatch-install-nodes')) {
             button.addEventListener('click', e => {
                 e.stopPropagation();
-                this.installNodes(button, onInstalled);
+                installFeatureById(button.dataset.feature, button.parentElement.id);
             });
         }
         for (let button of root.querySelectorAll('.flypatch-download-model')) {
             button.addEventListener('click', e => {
                 e.stopPropagation();
-                this.downloadModel(button, onInstalled);
+                this.downloadModel(button, onDownloaded);
             });
         }
     }
@@ -1578,68 +1597,6 @@ class FlyPatchHelper {
             showError(`Downloading ${data.name} failed: ${e}`);
             button.disabled = false;
             button.textContent = 'Download';
-        });
-    }
-
-    /**
-     * After installing a node pack: waits for ComfyUI to restart (its node info goes away, then comes back), then checks the nodes are there.
-     * Calls back with the nodes still missing ([] when all are there), or null if ComfyUI didn't come back in time.
-     */
-    waitForNodes(nodes, then) {
-        let script = `require node ${nodes.map(n => JSON.stringify(n)).join(', ')}`;
-        let started = Date.now();
-        let sawRestart = false;
-        let check = () => {
-            genericRequest('FlyPatchMissingNodes', { script: script }, data => {
-                let waited = Date.now() - started;
-                if (!data.available) {
-                    sawRestart = true;
-                }
-                // Until the restart shows (or 30s pass), the node info may still be from before the install.
-                let ready = data.available && (sawRestart || waited > 30000);
-                if (ready) {
-                    then((data.missing || []).map(m => m.node));
-                }
-                else if (waited > 5 * 60 * 1000) {
-                    then(null);
-                }
-                else {
-                    setTimeout(check, 3000);
-                }
-            }, 0, () => setTimeout(check, 3000));
-        };
-        setTimeout(check, 3000);
-    }
-
-    /** Asks for confirmation, then has Swarm install the node pack of an Install button (cloning it and restarting ComfyUI). */
-    installNodes(button, onInstalled) {
-        let url = button.dataset.url;
-        let question = `Install the ComfyUI node pack ${url} ?\n\nIt provides: ${button.dataset.nodes}.\n\n`
-            + `This downloads and runs third-party code from that repository, so only install packs you trust.\n`
-            + `The ComfyUI backends restart afterwards, which interrupts any generation that's running.`;
-        if (!confirm(question)) {
-            return;
-        }
-        button.disabled = true;
-        button.textContent = 'Installing...';
-        genericRequest('FlyPatchInstallNodes', { url: url }, () => {
-            button.textContent = 'Installed, waiting for ComfyUI to restart...';
-            this.waitForNodes(button.dataset.nodes.split(', '), stillMissing => {
-                if (stillMissing == null) {
-                    showError(`The node pack was installed, but ComfyUI hasn't come back after restarting. Check the server's log (Server -> Logs).`);
-                }
-                else if (stillMissing.length > 0) {
-                    showError(`ComfyUI restarted, but it still doesn't have ${stillMissing.join(', ')}. It probably failed to load the node pack ${url}: `
-                        + `check the server's log (Server -> Logs) for errors while ComfyUI started, often a missing Python package.`);
-                }
-                if (onInstalled) {
-                    onInstalled();
-                }
-            });
-        }, 0, e => {
-            showError(`${e}`);
-            button.disabled = false;
-            button.textContent = 'Install';
         });
     }
 
@@ -1785,7 +1742,7 @@ class FlyPatchHelper {
         }
         if (hasScript) {
             let needs = this.requirementsFor(entry.text);
-            let missingHtml = this.missingHtml(needs.missing, needs.models, needs.nodeFolder, needs.modelClass);
+            let missingHtml = this.missingHtml(needs.missing, needs.models, needs.modelClass);
             if (missingHtml) {
                 html += `<div class="flypatch-group-info">${missingHtml}</div>`;
             }

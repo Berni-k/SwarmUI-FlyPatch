@@ -103,23 +103,11 @@
     color: var(--text-soft);
     margin-bottom: 0.3rem;
 }
-/* Missing nodes (in the editor's messages and the FlyPatch group), with a small Install button after each node pack. */
+/* Missing nodes and models (in the editor's messages and the FlyPatch group), with a small Install or Download button after each. */
 .flypatch-missing-line .basic-button {
     padding: 0 0.5rem;
     margin-left: 0.3rem;
     font-size: 0.8rem;
-}
-/* How to install a missing node pack by hand, folded under its line. */
-.flypatch-manual-install {
-    margin: 0.1rem 0 0.3rem 0.8rem;
-    font-size: 0.85em;
-}
-.flypatch-manual-install summary {
-    cursor: pointer;
-    opacity: 0.8;
-}
-.flypatch-manual-install code {
-    word-break: break-all;
 }
 /* The kept prompt-tag scripts line: its small button sits on its own line under the names. */
 .flypatch-prompt-scripts .basic-button {

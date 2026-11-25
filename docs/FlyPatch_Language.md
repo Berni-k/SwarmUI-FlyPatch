@@ -263,10 +263,10 @@ require node "Image Blend (WAS)", "Image Film Grain" from "https://github.com/WA
 ```
 
 - The source must be an `https://host/owner/repo` URL (a trailing `.git` or `/` is fine).
-- When those nodes are missing, the editor's messages and the FlyPatch group show them with an **Install** button. It asks first, then installs the pack with Swarm's own node installer: the pack is cloned, its requirements are installed and the ComfyUI backends restart.
-- Installing runs third-party code from that repository, so the button asks for confirmation and needs Swarm's *Manage Extensions* permission (admins by default). It only works with ComfyUI backends that Swarm starts itself (Self-Start), not remote ComfyUI servers.
-- Each missing pack also has an **Install by hand** section: the `git clone` command and the ComfyUI `custom_nodes` folder to run it in (or download the ZIP from the link), then restart Swarm. This works for everyone, including remote ComfyUI servers.
-- After installing, the button waits for ComfyUI to come back and checks the nodes are there. If the download failed, or ComfyUI restarted without loading the pack (often a missing Python package), it says so and points to the server log.
+- When those nodes are missing, the editor's messages and the FlyPatch group list them with a link to the repository.
+- Trusted packs also get an **Install** button: the ones FlyPatch lists in `TrustedNodePacks.cs`, and any other pack Swarm or an extension can install. It's Swarm's own installer: it asks first, clones the pack, installs its requirements and restarts the ComfyUI backends. It needs Swarm's *Install New Features* permission and a ComfyUI backend that Swarm starts itself (Self-Start).
+- Install any other pack by hand, and any pack for a remote ComfyUI: clone it into ComfyUI's `custom_nodes` folder, install its requirements if it has a `requirements.txt`, and restart ComfyUI. Only install packs you trust: they run third-party code.
+- If the nodes are still missing after installing, the server log says why (often a missing Python package).
 - Nodes without a source are still listed, with a hint to install their pack by hand (eg with ComfyUI-Manager).
 - For models a script needs, give `model(...)` a list of names and a `from:` link (section 10): missing ones are listed the same way, with a Download button.
 

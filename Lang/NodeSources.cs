@@ -10,7 +10,7 @@ public static class NodeSources
 {
     /// <summary>
     /// A node pack repository URL FlyPatch accepts: https, a host, then exactly an owner and a repository name.
-    /// Strict on purpose: Swarm's installer passes the URL to 'git clone' and uses its last part as the folder name.
+    /// Strict on purpose: it's shown as a link to clone from, and compared with the URLs of the packs Swarm can install (see <see cref="TrustedNodePacks"/>).
     /// </summary>
     public static readonly Regex RepoUrlMatcher = new(@"^https://[A-Za-z0-9][A-Za-z0-9.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*){2}$", RegexOptions.Compiled);
 

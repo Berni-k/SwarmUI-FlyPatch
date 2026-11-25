@@ -56,6 +56,8 @@ function triggerChangeFor(e) { e.dispatchEvent(new Event('input')); e.dispatchEv
 function getGenInput() { return { prompt: 'a cat', model: 'x' }; }
 let promptTabComplete = { registerPrefix() {}, getOrderedMatches(list) { return list; } };
 let permissions = { hasPermission() { return true; } };
+let comfy_features = { flypatch_piflow: { id: 'flypatch_piflow', url: 'https://github.com/Lakonik/ComfyUI-piFlow' } };
+function installFeatureById(ids, buttonId) { requestLog.push(['installFeatureById', [ids, buttonId]]); }
 function mockMissingNodes(script) {
     let missing = [];
     let match = /require node "([^"]+)"(?: from "([^"]+)")?/.exec(script || '');
@@ -81,7 +83,6 @@ function genericRequest(url, data, cb, depth = 0, err = null) {
             cb(result);
         }
         else if (url == 'FlyPatchMissingNodes') { cb({ available: true, missing: mockMissingNodes(data.script) }); }
-        else if (url == 'FlyPatchInstallNodes') { cb({ success: true }); }
         else if (url == 'FlyPatchDiffWorkflow') {
             if (`${data.workflow}`.includes('BAD')) { (err || console.error)("Couldn't read the workflow: the file isn't a ComfyUI workflow (expected a saved workflow or an API-format export)"); return; }
             cb({

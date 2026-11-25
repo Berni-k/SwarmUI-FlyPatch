@@ -584,6 +584,11 @@ log "done"
     string[] badUrls = ["http://github.com/owner/repo", "https://github.com/owner", "https://github.com/owner/repo/tree/main", "https://github.com/owner/repo --upload-pack=x",
         "https://github.com/-owner/repo", "git@github.com:owner/repo.git", "file:///C:/repo", "https://github.com/owner/repo;rm", ""];
     Check("repo url: anything else rejected", badUrls.All(u => NodeSources.CleanRepoUrl(u) is null), string.Join(" | ", badUrls.Where(u => NodeSources.CleanRepoUrl(u) is not null)));
+    // Scripts' URLs are compared cleaned, so a trusted pack's URL has to be clean for its Install button to show.
+    Check("trusted packs: clean URLs", FlyPatch.TrustedNodePacks.Packs.All(p => NodeSources.CleanRepoUrl(p.URL) == p.URL));
+    FlyPatch.TrustedNodePacks.Register();
+    FlyPatch.TrustedNodePacks.Register();
+    Check("trusted packs: each one can be installed by Swarm, once", FlyPatch.TrustedNodePacks.Packs.All(p => SwarmUI.Core.InstallableFeatures.ComfyFeatures.Values.Count(f => f.URL == p.URL) == 1));
     string script = "require node \"Image Blend (WAS)\", \"Image Film Grain\" from \"https://github.com/WASasquatch/was-node-suite-comfyui.git\"\nrequire node \"ColorMatch\"\non final_image:\n\t@image = new \"Image Film Grain\" { image: @image }\n\tx = new ImageSharpen { image: @image }\n";
     Script parsed = Parser.ParseSource(script);
     RequireStmt firstRequire = (RequireStmt)parsed.Statements[0];
