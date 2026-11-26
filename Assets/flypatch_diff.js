@@ -147,27 +147,14 @@ class FlyPatchDiffDialog {
         }
     }
 
-    /** Takes the workflow open in Swarm's Comfy Workflow tab, in API format (ComfyUI converts it itself). */
-    async fromComfyTab() {
-        let app = null;
+    /** Takes the workflow open in Swarm's Comfy Workflow tab, in API format (ComfyUI converts it itself), with Swarm's own comfyGetPrompt. */
+    fromComfyTab() {
         try {
-            // Swarm's comfyFrame() throws while the tab has never been opened (no frame yet).
-            let frame = comfyFrame();
-            app = frame.contentWindow ? frame.contentWindow.app : null;
+            // Throws while the tab has never been opened, or is still loading.
+            comfyGetPrompt(prompt => this.compare(JSON.stringify(prompt), 'the Comfy tab'));
         }
         catch (e) {
-            app = null;
-        }
-        if (!app || !app.graphToPrompt) {
             this.showStatus('The Comfy Workflow tab isn\'t loaded yet. Open it once (and load or import your workflow there), then try again.', true);
-            return;
-        }
-        try {
-            let prompt = await app.graphToPrompt();
-            this.compare(JSON.stringify(prompt.output), 'the Comfy tab');
-        }
-        catch (e) {
-            this.showStatus(`Couldn't read the Comfy tab's workflow: ${e}`, true);
         }
     }
 

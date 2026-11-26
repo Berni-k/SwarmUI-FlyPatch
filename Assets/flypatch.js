@@ -447,42 +447,35 @@ class FlyPatchEditor {
         if (patched == null) {
             patched = this.view.mode == 'patched';
         }
-        let input;
-        try {
-            // The editor's text as the only script, with its own settings (whether or not the group is on), or no script for Swarm's original.
-            // No script names: a name without text would make the saved script of that name run.
-            input = getGenInput({ flypatchscript: patched ? this.textarea.value : null, flypatchscriptname: null, flypatchsettings: patched && this.target ? this.target.settings || '' : null });
-        }
-        catch (e) {
-            this.showStatus(`Couldn't read the generate parameters: ${e}`, true);
-            return;
-        }
-        this.showStatus(`Building the ${patched ? 'patched' : 'original'} workflow...`, false);
-        // Swarm's own route (the one behind the Comfy tab's import button), with the real input, images included.
-        genericRequest('ComfyGetGeneratedWorkflow', input, data => {
-            this.kept = { targetText: this.target ? this.target.text : '', text: this.textarea.value, file: this.currentFile, fileText: this.fileText };
-            this.autocomplete.close();
-            this.diffDialog.close();
-            $(this.modal).modal('hide');
-            tab.click();
-            this.loadIntoComfy(JSON.parse(data.workflow), Date.now());
-        }, 0, e => this.showStatus(`${e}`, true));
+        // The editor's text as the only script, with its own settings, or no script for Swarm's original. No script names: a name without
+        // text would make the saved script of that name run.
+        let values = { text: patched ? this.textarea.value : '', name: '', settings: patched && this.target ? this.target.settings || '' : '' };
+        this.kept = { targetText: this.target ? this.target.text : '', text: this.textarea.value, file: this.currentFile, fileText: this.fileText };
+        this.autocomplete.close();
+        this.diffDialog.close();
+        $(this.modal).modal('hide');
+        // Opening the tab starts loading its editor the first time.
+        tab.click();
+        this.importIntoComfy(values, patched, Date.now());
     }
 
-    /** Waits for the Comfy Workflow tab's editor to be ready (it loads on first visit), then loads the API-format workflow into it. */
-    loadIntoComfy(workflow, started) {
-        let frame = document.getElementById('comfy_workflow_frame');
-        let win = frame ? frame.contentWindow : null;
-        if (!win || !win.app || !win.app.graph || !win.LiteGraph) {
+    /**
+     * Waits for the Comfy Workflow tab's editor to be ready (it loads on first visit), then has Swarm's own 'Import From Generate Tab'
+     * (comfyImportWorkflow) build and load the workflow, with the given values in the FlyPatch parameters for that moment.
+     * @param values {text, name, settings}: what the FlyPatch Script, Script Name and Settings parameters hold for the import.
+     * @param patched True if the FlyPatch group has to be on for it (so the script is part of the input).
+     */
+    importIntoComfy(values, patched, started) {
+        // Swarm removes the tab's loading spinner once ComfyUI's editor is ready.
+        if (!hasComfyLoaded || document.getElementById('comfy_workflow_loadspinner')) {
             if (Date.now() - started > 60000) {
                 showError('The Comfy Workflow tab didn\'t finish loading, so the workflow couldn\'t be put there.');
                 return;
             }
-            setTimeout(() => this.loadIntoComfy(workflow, started), 250);
+            setTimeout(() => this.importIntoComfy(values, patched, started), 250);
             return;
         }
-        // Like Swarm's own import: the clone works around litegraph's prototype handling.
-        win.app.loadApiJson(win.LiteGraph.cloneObject(workflow));
+        flyPatchHelper.withParams(values, patched, () => comfyImportWorkflow());
     }
 
     /** Puts the editor text into the script it was opened for (now matching the saved script loaded or saved here, if any) and closes. */
@@ -1230,6 +1223,36 @@ class FlyPatchHelper {
     onScriptSaved(name, text) {
         this.savedTexts[name] = text;
         this.refreshSaved();
+    }
+
+    /**
+     * Runs fn (which reads the generate parameters, eg Swarm's comfyImportWorkflow) with other values in the FlyPatch Script, Script Name and
+     * Settings parameters, then puts them back. All of it happens at once and without change events, so neither the page nor the group react.
+     * @param values {text, name, settings}: the values to use.
+     * @param groupOn True to also count the FlyPatch group as switched on meanwhile, so the values are part of the generate parameters.
+     */
+    withParams(values, groupOn, fn) {
+        let inputs = [[this.scriptInput, values.text], [this.nameInput, values.name], [this.settingsInput, values.settings]].filter(pair => pair[0]);
+        let old = inputs.map(pair => pair[0].value);
+        let groupToggle = document.getElementById('input_group_content_flypatch_toggle');
+        let wasOn = groupToggle ? groupToggle.checked : null;
+        try {
+            for (let [input, value] of inputs) {
+                input.value = value;
+            }
+            if (groupOn && groupToggle) {
+                groupToggle.checked = true;
+            }
+            fn();
+        }
+        finally {
+            for (let i = 0; i < inputs.length; i++) {
+                inputs[i][0].value = old[i];
+            }
+            if (groupToggle) {
+                groupToggle.checked = wasOn;
+            }
+        }
     }
 
     /**
