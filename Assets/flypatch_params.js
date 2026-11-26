@@ -322,6 +322,7 @@ class FlyPatchParamControls {
         let settings = this.getSettings();
         let nodeChoices = this.getChoices();
         let html = '';
+        let runnables = [];
         this.params = {};
         for (let i = 0; i < lines.length; i++) {
             let param = FlyPatchParamControls.parseParam(lines[i]);
@@ -333,50 +334,50 @@ class FlyPatchParamControls {
                     // The value can be missing from the list (eg part of a name, or a file newer than the list): it stays selected, at the top.
                     param.choices = choices.includes(value) ? choices : [value, ...choices];
                 }
-                html += this.controlHtml(param, i, value);
+                let control = getHtmlForParam(this.swarmParam(param, value), '');
+                html += `<div class="flypatch-pc-row" data-line="${i}" data-name="${escapeHtmlNoBr(param.name)}">${control.html}</div>`;
+                if (control.runnable) {
+                    runnables.push(control.runnable);
+                }
             }
         }
         this.host.innerHTML = html;
         this.host.style.display = html.length > 0 ? '' : 'none';
-        // Swarm's slider setup: keeps the slider and its number box in step. Before listening to the inputs, since it sends an input event from
-        // each number box, which isn't a change by the user (it would turn the FlyPatch group on at every redraw).
-        enableSlidersIn(this.host);
+        // Swarm's setup for its inputs (eg keeping a slider and its number box in step). Before listening to the inputs, since the slider setup
+        // sends an input event from each number box, which isn't a change by the user (it would turn the FlyPatch group on at every redraw).
+        for (let runnable of runnables) {
+            runnable();
+        }
         for (let row of this.host.querySelectorAll('.flypatch-pc-row')) {
             this.bindRow(row);
         }
     }
 
-    /** HTML for one param's control, showing the value: Swarm's input for its kind of value, with the description as its '?' help. */
-    controlHtml(param, lineIndex, value) {
-        let id = `${this.idPrefix}_${param.name}`;
-        let label = FlyPatchParamControls.labelFor(param);
-        // Escaped, as Swarm's popover keeps basic HTML (links included), and scripts can come from anyone (eg with an image's parameters).
-        let description = escapeHtmlNoBr(param.description || `Setting '${param.name}' of this script.`);
-        let html;
-        let type;
+    /**
+     * A script 'param' described the way Swarm describes its own parameters, so Swarm's own parameter builder (getHtmlForParam) makes its control
+     * (slider, number, checkbox, dropdown or text box, with the '?' help), exactly as for Swarm's parameters. The ID is FlyPatch's own, so it
+     * never matches one of Swarm's parameters.
+     */
+    swarmParam(param, value) {
+        // Escaped, as Swarm's help keeps basic HTML (links included), and scripts can come from anyone (eg with an image's parameters).
+        let swarmParam = { id: `${this.idPrefix}_${param.name}`, name: FlyPatchParamControls.labelFor(param), description: escapeHtmlNoBr(param.description || `Setting '${param.name}' of this script.`),
+            feature_flag: null, toggleable: false, no_popover: false };
         if (param.choices) {
-            type = 'dropdown';
-            // The last 'true' has Swarm escape the choices where it shows them as HTML.
-            html = makeDropdownInput(null, id, '', label, description, param.choices.map(c => `${c}`), `${value}`, false, true, null, true);
+            // Swarm escapes the choices where it shows them as HTML.
+            return { ...swarmParam, type: 'dropdown', values: param.choices.map(c => `${c}`), default: `${value}` };
         }
-        else if (typeof value == 'boolean') {
-            type = 'boolean';
-            html = makeCheckboxInput(null, id, '', label, description, value, false, false, true);
+        if (typeof value == 'boolean') {
+            return { ...swarmParam, type: 'boolean', default: value };
         }
-        else if (typeof value == 'number' && param.min != null) {
-            type = param.isFloat ? 'decimal' : 'integer';
-            let step = param.isFloat ? FlyPatchParamControls.niceStep(param.min, param.max) : 1;
-            html = makeSliderInput(null, id, '', label, description, value, param.min, param.max, param.min, param.max, step, false, false, true);
+        if (typeof value == 'number') {
+            let type = param.isFloat ? 'decimal' : 'integer';
+            if (param.min != null) {
+                let step = param.isFloat ? FlyPatchParamControls.niceStep(param.min, param.max) : 1;
+                return { ...swarmParam, type: type, view_type: 'slider', min: param.min, max: param.max, step: step, default: value };
+            }
+            return { ...swarmParam, type: type, view_type: 'small', min: -1e15, max: 1e15, step: param.isFloat ? 'any' : 1, default: value };
         }
-        else if (typeof value == 'number') {
-            type = param.isFloat ? 'decimal' : 'integer';
-            html = makeNumberInput(null, id, '', label, description, value, -1e15, 1e15, param.isFloat ? 'any' : 1, 'small', false, true);
-        }
-        else {
-            type = 'text';
-            html = makeTextInput(null, id, '', label, description, value, 'normal', '', false, false, true);
-        }
-        return `<div class="flypatch-pc-row" data-line="${lineIndex}" data-name="${escapeHtmlNoBr(param.name)}">${makeGenericPopover(id, label, type, description, '')}${html}</div>`;
+        return { ...swarmParam, type: 'text', view_type: 'normal', default: value };
     }
 
     /** Wires a row's input: any change sets the param's value. */

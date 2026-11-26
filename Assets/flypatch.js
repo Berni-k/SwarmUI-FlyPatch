@@ -960,6 +960,8 @@ class FlyPatchHelper {
          * its settings text ('name=value, ...'). There's always at least one (maybe empty, for 'None'). The parameters hold them entry by entry (FlyPatchList).
          */
         this.entries = [this.emptyEntry()];
+        /** Swarm's setup steps for the controls rowHtml made, run once render has put them on the page. */
+        this.rowRunnables = [];
         /** Results of the requirements check (missing nodes and models, wrong kind of model), by selected model and script text. */
         this.requirements = {};
         /** The last known choices of 'param ... in Node.input' settings by script text (see requirementsFor). */
@@ -1331,15 +1333,11 @@ class FlyPatchHelper {
         if (record && maxAge != null && !(Date.now() - (record.savedAt || 0) <= maxAge)) {
             record = null;
         }
-        // The record is the only memory of these parameters: Swarm still applies any cookie left from before they were DoNotSave on each
-        // load (and keeps renewing it), so those are deleted and their values ignored.
+        // The record is the only memory of these parameters (they're DoNotSave), so they all come back from it together, or empty.
         for (let key of Object.keys(inputs)) {
             if (inputs[key]) {
                 inputs[key].value = record && typeof record[key] == 'string' ? record[key] : '';
             }
-        }
-        for (let id of ['flypatchscript', 'flypatchscriptname', 'flypatchsettings', 'flypatchpromptscripts']) {
-            deleteCookie(`lastparam_input_${id}`);
         }
         // Restarts the record's memory time, as Swarm does for its cookies on each page load.
         this.remember();
@@ -1680,7 +1678,13 @@ class FlyPatchHelper {
             : 'The saved FlyPatch script to apply. Edit Script opens the FlyPatch editor on it (or on a new script).';
         let current = isCustom || isEdited ? FlyPatchHelper.customValue : entry.name;
         let html = `<div class="flypatch-script-row" data-index="${i}">`;
-        html += makeGenericPopover(id, label, 'dropdown', description, '') + makeDropdownInput(null, id, '', label, description, values, current, false, true, labels, true);
+        // Made by Swarm's own parameter builder, as a dropdown parameter would be.
+        let control = getHtmlForParam({ id: id, name: label, description: description, type: 'dropdown', values: values, value_names: labels, default: current,
+            feature_flag: null, toggleable: false, no_popover: false }, '');
+        html += control.html;
+        if (control.runnable) {
+            this.rowRunnables.push(control.runnable);
+        }
         if (hasScript) {
             html += this.descriptionHtml(entry);
         }
@@ -1757,6 +1761,7 @@ class FlyPatchHelper {
             return;
         }
         let html = '';
+        this.rowRunnables = [];
         for (let i = 0; i < this.entries.length; i++) {
             html += this.rowHtml(i);
         }
@@ -1770,6 +1775,10 @@ class FlyPatchHelper {
         html += `<button class="basic-button flypatch-script-add" title="Add another script, which runs after the ones above">+ Add script</button>`;
         this.root.innerHTML = html;
         this.root.classList.toggle('flypatch-several', this.entries.length > 1);
+        // Swarm's setup for the dropdowns it made (eg sizing them to their text).
+        for (let runnable of this.rowRunnables) {
+            runnable();
+        }
         let rows = this.root.querySelectorAll('.flypatch-script-row');
         for (let i = 0; i < rows.length; i++) {
             this.bindRow(i, rows[i]);
