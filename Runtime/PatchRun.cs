@@ -796,9 +796,14 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                 return;
             case RerouteStmt reroute:
                 {
+                    // Outside a branch, the way to give a slot another value is to write it. (In a branch, '@slot' is just the output it holds.)
+                    if (reroute.From is SlotExpr fromSlot && BranchResults.Count == 0)
+                    {
+                        throw new FlyPatchException($"a slot can't be rerouted: to give '@{fromSlot.Name}' another value, write '@{fromSlot.Name} = ...' (or 'splice after @{fromSlot.Name}:' for a chain)");
+                    }
                     FlyValue from = AsOutput(Eval(reroute.From, env), "reroute source");
                     FlyValue to = AsOutput(Eval(reroute.To, env), "reroute target");
-                    Reroute(from, to, true, (reroute.From as SlotExpr)?.Name);
+                    Reroute(from, to, true);
                     return;
                 }
             case SpliceStmt splice:
@@ -924,11 +929,20 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
         }
         if (direction == SpliceDirection.After)
         {
-            // 'splice after @slot:' also puts the result in the slot, so Swarm's later steps build on it.
-            string slot = (targetExpr as SlotExpr)?.Name;
-            if (slot is not null && BranchResults.Count == 0)
+            // 'splice after @slot:' (outside a branch) is a slot write: the chain builds on the slot's value and its end goes in the slot, as
+            // '@slot = ...' would. Nodes already using the old value keep it: in a build stage those come from earlier stages or model loads,
+            // eg the base model's patch on a LoRA node that the refiner's load shares, which mustn't get this load's patch too.
+            string slot = BranchResults.Count == 0 ? (targetExpr as SlotExpr)?.Name : null;
+            if (slot is not null)
             {
                 CheckSlot(slot, true);
+                FlyValue current = AsOutput(Eval(targetExpr, env), "splice");
+                FlyValue end = RunSpliceChain(splice, env, current);
+                if (end.NodeId != current.NodeId || end.OutputIndex != current.OutputIndex)
+                {
+                    WriteSlot(slot, end);
+                }
+                return;
             }
             FlyValue target = Eval(targetExpr, env);
             List<FlyValue> starts = [];
@@ -952,7 +966,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                 FlyValue result = RunSpliceChain(splice, env, start);
                 if (result.NodeId != start.NodeId || result.OutputIndex != start.OutputIndex)
                 {
-                    Reroute(start, result, false, slot);
+                    Reroute(start, result, false);
                 }
             }
             return;

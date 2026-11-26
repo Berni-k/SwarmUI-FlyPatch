@@ -139,8 +139,8 @@ A bare input name in a filter is its value; a linked input compared to a value i
 | `@slot = value` | replace Swarm's current data (in a hook) |
 | `Sel.input = value` | set an input on every match; `null` removes it |
 | `set Sel { a: 1, b: 2 }` | set several inputs |
-| `reroute old -> new` | move users of output `old` to `new` (`reroute @slot -> new` moves the slot too) |
-| `splice [after\|before] X:` | insert a node chain after an output / before an input (`splice after @slot:` puts the result in the slot too) |
+| `reroute old -> new` | move users of output `old` to `new` |
+| `splice [after\|before] X:` | insert a node chain after an output / before an input; `splice after @slot:` builds a chain on a slot and writes the slot |
 | `name = branch value:` | change copies of what `value` is built from, leaving the workflow as it is (section 5.9) |
 | `remove Sel` | delete nodes nothing uses |
 | `bypass Sel[.input]` | delete nodes, wiring users to an input |
@@ -190,14 +190,8 @@ loras = new LoadLoraModel { model: @model, "loras.0.lora_name": model("detail"),
 
 Relinks every input using output `old` to `new`, except on `new` and nodes upstream of it (no loops). So "build `new` from `old`, then reroute" works. Warns if nothing used `old`.
 
-```
-on image:
-    sharp = new ImageSharpen { image: @image, sharpen_radius: 1, sigma: 0.5, alpha: 0.3 }
-    reroute @image -> sharp               # the links, and the slot
-```
-
-- It changes links in the workflow, not Swarm's current data. With a slot as `old` (`reroute @image -> sharp`), the slot is written too, so Swarm's later steps build on `new`.
-- In a build stage, `old` can't be what a slot holds unless it's written as that slot: `reroute VAEDecode[last] -> sharp` in `on image` is an error, as Swarm's later steps would keep using the decode while its links had moved. For a slot the hook can't write (eg `@init_image`) it's a warning. In `on raw` there are no slots: everything is just links.
+- It changes links in the workflow, not Swarm's current data. A slot can't be rerouted: to give it another value, write it (`@image = sharp`).
+- In a build stage, `old` can't be what a slot holds: `reroute VAEDecode[last] -> sharp` in `on image` is an error, as Swarm's later steps would keep using the decode while its links had moved. Write the slot instead. For a slot the hook can't write (eg `@init_image`) it's a warning. In `on raw` there are no slots: everything is just links.
 
 ### 5.3 `splice`
 
@@ -210,7 +204,7 @@ splice SwarmKSampler[first].model:        # before: only this input gets it
     new PerturbedAttentionGuidance { model: $in, scale: 3 }
 
 on image:
-    splice after @image:                  # a slot: the result goes in the slot too
+    splice after @image:                  # a slot: the chain's end becomes the slot
         new ImageSharpen { image: $in, sharpen_radius: 1, sigma: 0.5, alpha: 0.3 }
 ```
 
@@ -218,7 +212,8 @@ on image:
 - Each line creates a node (`new Class { ... }`), optionally named. The last line's output is the result.
 - `$in`: the output (after) or the input's current value (before). `$prev`: previous line's result; `$in` on the first line.
 - Built once per match.
-- After a slot (`splice after @image:`), the users of its value get the result, and so does the slot, as with `reroute @slot`. After an output a slot holds, without naming the slot, it's an error in a build stage (section 5.2).
+- After a slot (`splice after @image:`), it's a slot write: `$in` is the slot's value and the chain's end becomes the slot, as `@image = ...` would. Nodes already using the old value keep it (in a build stage they come from earlier stages or model loads; eg two loads of the same model share Swarm's LoRA node, and each load's `every_model` patch stays its own). Inside a `branch`, where slots can't be written, it splices after the slot's value like after any output.
+- After an output a slot holds, without naming the slot, it's an error in a build stage (section 5.2).
 
 ### 5.4 `remove`, `bypass`
 
@@ -388,7 +383,7 @@ Run in this order:
 - An unset slot reads `null`.
 - Writes are type-checked (`@model` needs `MODEL`, `@positive` `CONDITIONING`, ...).
 
-**Slots are the contract with Swarm.** Swarm builds each step on its current data, which is what the slots read. A script changes that data only by writing a slot: `@slot = ...`, `reroute @slot -> ...` or `splice after @slot:`. Everything else (`set`, `reroute` and `splice` on nodes, `bypass`, `remove`) changes nodes and links in the workflow, never which outputs Swarm builds on next, so:
+**Slots are the contract with Swarm.** Swarm builds each step on its current data, which is what the slots read. A script changes that data only by writing a slot: `@slot = ...`, or `splice after @slot:` for a chain. Everything else (`set`, `reroute` and `splice` on nodes, `bypass`, `remove`) changes nodes and links in the workflow, never which outputs Swarm builds on next, so:
 
 - Moving the links of an output a slot holds, without naming the slot, is an error in a build stage (a warning for a slot the hook can't write): Swarm would keep building on the old output.
 - A node the script puts in a slot is Swarm's from then on, for Swarm and for other extensions: it can't be removed or bypassed before `on raw` (section 5.4).
@@ -590,7 +585,7 @@ The FlyPatch group can run several scripts in a row (after any prompt-tag script
    - latent work after sampling (upscale, refine): `on post_sample:` with `@latent` (and `@audio` for video with sound);
    - swapping the decoder or processing the image: `on image:` / `on final_image:` with `@image`. A decoder that only works on its own sampler's output checks `@latent == @sampled` first, and otherwise leaves Swarm's decode in place.
 2. **Don't look up Swarm's nodes by class when a slot exists.** A line like `VAEDecodeTiled[last].samples = ...` at the end sees whatever earlier scripts left, and fails when one of them replaced that node. When there's no slot (eg a sampler setting), do it in that stage's `on` block, and use `?` if another script might have replaced the node.
-3. **Replace by writing the slot (or `reroute @slot`), not by removing nodes.** ComfyUI skips nodes whose output isn't used, so a replaced decoder or sampler can simply stay. Removing it breaks the scripts after you that look for it (and in build stages, Swarm's own nodes, and the ones scripts gave it, can't be removed at all, see section 5.4). Don't splice into Swarm's own chains for a change only you need: that changes them for every script after you too. Change a `branch` instead.
+3. **Replace by writing the slot, not by removing nodes.** ComfyUI skips nodes whose output isn't used, so a replaced decoder or sampler can simply stay. Removing it breaks the scripts after you that look for it (and in build stages, Swarm's own nodes, and the ones scripts gave it, can't be removed at all, see section 5.4). Don't splice into Swarm's own chains for a change only you need: that changes them for every script after you too. Change a `branch` instead.
 4. **Build on current values**, eg multiply the existing size, instead of assuming Swarm's defaults.
 5. **Keep the audio with the video.** For models with joint audio and video latents, split and join them around your nodes and write back both `@latent` and `@audio`.
 6. **One job per script. If where it goes in the list matters, say so in the description**, eg "put image-stage scripts below it".

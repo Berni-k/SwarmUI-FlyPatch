@@ -1351,7 +1351,7 @@ on raw:
     Check("building: rerouting what a slot holds without naming the slot is an error", audioByNode is not null && audioByNode.Contains("Swarm's current '@audio'")
         && Link(gv.CurrentMedia.AttachedAudio.Path) == "31:0", audioByNode);
     (WorkflowGenerator gu, string audioReroute) = Later("on image:\n    reroute @audio -> id(5).LATENT", WithAudio);
-    Check("building: 'reroute @audio' moves the attached audio", audioReroute is null && Link(gu.CurrentMedia.AttachedAudio.Path) == "5:0" && Link(gu.CurrentMedia.Path) == "8:0", audioReroute);
+    Check("building: a slot can't be rerouted, it's written", audioReroute is not null && audioReroute.Contains("write '@audio = ...'") && Link(gu.CurrentMedia.AttachedAudio.Path) == "31:0", audioReroute);
     (_, string audioRemove) = Later("on image:\n    silence = new EmptyLatentImage { width: 8, height: 8 }\n    @audio = silence\n    remove silence", WithAudio);
     Check("building: the script's own node can't be removed once it's the attached audio", audioRemove is not null && audioRemove.Contains("gave it to Swarm through a slot"), audioRemove);
     (WorkflowGenerator gx, string audioRaw) = Later("on raw:\n    remove id(31)", WithAudio, HookKind.Raw);
@@ -1368,15 +1368,27 @@ on raw:
     (WorkflowGenerator gc, string cropRemove) = Later(CropToOwn + "    remove sharp", WithCrop, HookKind.PreSample);
     Check("building: Swarm's mask crop stays as Swarm made it", cropBypass is null && cropRemove is null && gq.MaskShrunkInfo == new WorkflowGenerator.ImageMaskCropData("5", "32", "10", "8")
         && gc.MaskShrunkInfo == gq.MaskShrunkInfo && gq.Workflow.ContainsKey("32"), $"{cropBypass} {cropRemove} {gq.MaskShrunkInfo}");
-    // Writing a slot is the one way to change Swarm's current data: 'splice after @slot' and 'reroute @slot -> ...' do, and move the links too.
+    // Writing a slot is the one way to change Swarm's current data. 'splice after @slot' is such a write: the chain builds on the slot's
+    // value and its end goes in the slot, while nodes already using the old value (here the save) keep it.
     (WorkflowGenerator gs, string slotSplice) = Later("on image:\n    splice after @image:\n        new ImageSharpen { image: $in }");
     string spliced = $"{gs.CurrentMedia.Path[0]}";
-    Check("slots: 'splice after @image' puts the result in the slot and in the links", slotSplice is null && $"{gs.Workflow[spliced]?["class_type"]}" == "ImageSharpen"
-        && Link(In(gs, "9", "images")) == $"{spliced}:0" && Link(In(gs, spliced, "image")) == "8:0", slotSplice);
-    (WorkflowGenerator gw, string slotReroute) = Later("on image:\n    sharp = new ImageSharpen { image: @image }\n    reroute @image -> sharp");
-    string rerouted = $"{gw.CurrentMedia.Path[0]}";
-    Check("slots: 'reroute @image -> ...' too", slotReroute is null && $"{gw.Workflow[rerouted]?["class_type"]}" == "ImageSharpen" && Link(In(gw, "9", "images")) == $"{rerouted}:0"
-        && Link(In(gw, rerouted, "image")) == "8:0", slotReroute);
+    Check("slots: 'splice after @image' puts the chain's end in the slot, and leaves earlier users", slotSplice is null && $"{gs.Workflow[spliced]?["class_type"]}" == "ImageSharpen"
+        && Link(In(gs, "9", "images")) == "8:0" && Link(In(gs, spliced, "image")) == "8:0", slotSplice);
+    (_, string slotReroute) = Later("on image:\n    sharp = new ImageSharpen { image: @image }\n    reroute @image -> sharp");
+    Check("slots: 'reroute @image' is an error pointing to '@image ='", slotReroute is not null && slotReroute.Contains("write '@image = ...'"), slotReroute);
+    // Two model loads sharing Swarm's LoRA node (as the refiner's load of the base model does): each gets its own patch, once.
+    WorkflowGenerator gm = new() { Workflow = BaseWorkflow() };
+    gm.Workflow["20"] = JObject.Parse("""{"class_type": "LoraLoader", "inputs": {"model": ["4", 0], "clip": ["4", 1], "lora_name": "style.safetensors", "strength_model": 1, "strength_clip": 1}}""");
+    PatchRun rm = new(gm, Parser.ParseSource("on every_model:\n    splice after @model:\n        new FreeU_V2 { model: $in }")) { Info = MockInfo(), IsPreview = true };
+    rm.Plan();
+    gm.LoadingModel = ["20", 0];
+    rm.RunHook(HookKind.EveryModel);
+    string firstPatch = $"{gm.LoadingModel[0]}";
+    gm.LoadingModel = ["20", 0];
+    rm.RunHook(HookKind.EveryModel);
+    string secondPatch = $"{gm.LoadingModel[0]}";
+    Check("slots: two loads sharing a LoRA node get one patch each", firstPatch != secondPatch && firstPatch != "20" && Link(In(gm, firstPatch, "model")) == "20:0"
+        && Link(In(gm, secondPatch, "model")) == "20:0", gm.Workflow.ToString(Formatting.None));
     (WorkflowGenerator gx2, string nodeSplice) = Later("on image:\n    splice after VAEDecode[last]:\n        new ImageSharpen { image: $in }");
     Check("slots: splicing after what a slot holds, without naming it, is an error", nodeSplice is not null && nodeSplice.Contains("Swarm's current '@image'") && nodeSplice.Contains("splice after @image")
         && Link(In(gx2, "9", "images")) == "8:0" && Link(gx2.CurrentMedia.Path) == "8:0", nodeSplice);

@@ -234,12 +234,6 @@ public partial class PatchRun
         return token is JArray arr && arr.Count == 2 && $"{arr[0]}" == nodeId && arr[1].Type == JTokenType.Integer && arr[1].Value<int>() == outputIndex;
     }
 
-    /// <summary>Which of Swarm's current data a slot is: '@latent', '@image' and '@media' are all the current media.</summary>
-    public static string SlotData(string slot)
-    {
-        return slot is "latent" or "image" or "media" ? "media" : slot;
-    }
-
     /// <summary>
     /// The slots readable in the running hook that are Swarm's current data, with the link each holds right now, as Swarm keeps it (reading
     /// doesn't convert, so no nodes are made). Leaves out '@sampled', which is FlyPatch's record of what the main sampler returned, not Swarm's data.
@@ -275,12 +269,11 @@ public partial class PatchRun
 
     /// <summary>
     /// Before a reroute or splice while Swarm is still building: Swarm's current data only changes when a slot is written, so moving the links
-    /// of an output that a slot holds, without naming the slot, would leave Swarm's later steps on the old output. That's an error for a slot
-    /// the hook can write (name the slot instead), and a warning for one it can't. Inside a 'branch' it's fine: the branch only changes copies.
+    /// of an output that a slot holds would leave Swarm's later steps on the old output. That's an error for a slot the hook can write (write
+    /// the slot instead), and a warning for one it can't. Inside a 'branch' it's fine: the branch only changes copies.
     /// </summary>
     /// <param name="from">The output whose links move.</param>
-    /// <param name="namedSlot">The slot the statement named (it's written too), or null.</param>
-    public void CheckSlotLinks(FlyValue from, string namedSlot)
+    public void CheckSlotLinks(FlyValue from)
     {
         if (BranchResults.Count > 0)
         {
@@ -288,14 +281,14 @@ public partial class PatchRun
         }
         foreach ((string slot, JArray path) in SlotLinks())
         {
-            if (!IsLinkTo(path, from.NodeId, from.OutputIndex) || (namedSlot is not null && SlotData(slot) == SlotData(namedSlot)))
+            if (!IsLinkTo(path, from.NodeId, from.OutputIndex))
             {
                 continue;
             }
             string output = $"#{from.NodeId} ({ClassOf(from.NodeId)}) output {from.OutputIndex}";
             if (WritableSlots[CurrentHook.Value].Contains(slot))
             {
-                throw new FlyPatchException($"{output} is Swarm's current '@{slot}': name the slot, as in 'splice after @{slot}:' or 'reroute @{slot} -> ...', so Swarm's later steps use the result too. "
+                throw new FlyPatchException($"{output} is Swarm's current '@{slot}': write the slot instead, as in 'splice after @{slot}:' or '@{slot} = ...', so Swarm's later steps use the result. "
                     + $"To change only the finished workflow, do it in 'on raw'");
             }
             Warn($"{output} is Swarm's '@{slot}', which can't be written in 'on {HookInfo.Name(CurrentHook.Value)}': its links moved, but Swarm's later steps still use it");
@@ -368,20 +361,14 @@ public partial class PatchRun
 
     /// <summary>
     /// Moves every consumer of one output to another, skipping nodes upstream of the new output (which would form a cycle), and running
-    /// 'branch' results. Swarm's current data only follows through the slot the statement named, which is then written (outside a 'branch').
+    /// 'branch' results. Swarm's current data doesn't follow: that only changes when a slot is written (see <see cref="CheckSlotLinks"/>).
     /// </summary>
     /// <param name="from">The output whose users move.</param>
     /// <param name="to">The output they get instead.</param>
     /// <param name="warnIfUnused">Warn when nothing used <paramref name="from"/>.</param>
-    /// <param name="slot">The slot the statement named for <paramref name="from"/> (eg 'reroute @image -> ...'), or null.</param>
-    public void Reroute(FlyValue from, FlyValue to, bool warnIfUnused, string slot = null)
+    public void Reroute(FlyValue from, FlyValue to, bool warnIfUnused)
     {
-        string writeSlot = BranchResults.Count > 0 ? null : slot;
-        if (writeSlot is not null)
-        {
-            CheckSlot(writeSlot, true);
-        }
-        CheckSlotLinks(from, writeSlot);
+        CheckSlotLinks(from);
         HashSet<string> skip = AncestorsOf(G.Workflow, to.NodeId);
         int count = 0;
         foreach (JProperty nodeProp in G.Workflow.Properties())
@@ -401,11 +388,6 @@ public partial class PatchRun
             }
         }
         bool branches = FollowBranches(from, to.ToPath());
-        if (writeSlot is not null)
-        {
-            WriteSlot(writeSlot, to);
-            return;
-        }
         if (count == 0 && !branches && warnIfUnused)
         {
             Warn($"reroute: nothing uses {from.ToDisplay()}, so nothing changed");
