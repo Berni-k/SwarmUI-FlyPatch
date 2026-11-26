@@ -981,8 +981,6 @@ class FlyPatchHelper {
         this.shownPromptScripts = null;
         /** True while a read of the parameters is scheduled (see scheduleRead). */
         this.readPending = false;
-        /** True once the preset dialog's open event is hooked (see hookPresetDialog). */
-        this.presetDialogHooked = false;
         /** How many Install buttons were made so far, for their unique element IDs. */
         this.installButtonCount = 0;
         postParamBuildSteps.push(() => this.attach());
@@ -999,7 +997,6 @@ class FlyPatchHelper {
         // Resetting parameters (also done when reusing an image's parameters) sets values in toggled groups without change events, which
         // would leave the group showing a script the parameter no longer has. Swarm runs these callbacks after every reset and reuse.
         hideParamCallbacks.push(() => this.syncFromParams());
-        this.hookPresetDialog();
         promptTabComplete.registerPrefix('flypatch', 'Run a saved FlyPatch script on this generation', prefix => {
             return promptTabComplete.getOrderedMatches(this.savedNames || [], prefix.toLowerCase());
         });
@@ -1010,8 +1007,6 @@ class FlyPatchHelper {
 
     /** Hides Swarm's own fields for the two parameters (they keep the values) and shows the dropdown instead. */
     attach() {
-        // In case the preset dialog wasn't on the page yet when FlyPatch loaded.
-        this.hookPresetDialog();
         let scriptInput = document.getElementById('input_flypatchscript');
         if (!scriptInput || scriptInput.dataset.flypatchAttached) {
             return;
@@ -1076,23 +1071,7 @@ class FlyPatchHelper {
             if (this.paramState() != this.written) {
                 this.readParam();
             }
-            this.groupOffWithoutScript();
         }, 0);
-    }
-
-    /**
-     * Turns the FlyPatch group off when it has nothing to run (no script, no name, no prompt scripts). Swarm turns a group on whenever one of
-     * its parameters changes, which includes choosing 'None' and settings sent with empty FlyPatch values, but an empty FlyPatch group does nothing.
-     */
-    groupOffWithoutScript() {
-        let groupToggle = document.getElementById('input_group_content_flypatch_toggle');
-        // Empty when every entry is (rows set to 'None' are empty entries).
-        let empty = input => !input || FlyPatchList.split(input.value).every(part => part.trim().length == 0);
-        if (!groupToggle || !groupToggle.checked || !empty(this.scriptInput) || !empty(this.nameInput) || !empty(this.promptScriptsInput)) {
-            return;
-        }
-        groupToggle.checked = false;
-        triggerChangeFor(groupToggle);
     }
 
     /** The script, name and settings parameters' current values, as one comparable string. */
@@ -1138,38 +1117,6 @@ class FlyPatchHelper {
             }
         }
         return FlyPatchParamControls.formatSettings(settings);
-    }
-
-    /**
-     * Fixes Swarm's new-preset dialog, which starts every text parameter as '{value} <current text>' (adding to the current text when the
-     * preset applies). For the script, its name and the prompt scripts that would join two scripts, so a preset replaces those instead.
-     * FlyPatch Settings keeps '{value}': a preset with eg '{value} upscale=2' changes only that setting.
-     * Done when the dialog opens (Bootstrap's 'show.bs.modal'), after Swarm filled it in, rather than by replacing Swarm's clearPresetView, so
-     * other extensions can do the same. Editing a preset (preset_to_edit set) keeps the preset's own values.
-     */
-    hookPresetDialog() {
-        let modal = document.getElementById('add_preset_modal');
-        if (!modal || this.presetDialogHooked) {
-            return;
-        }
-        this.presetDialogHooked = true;
-        modal.addEventListener('show.bs.modal', () => {
-            if (typeof preset_to_edit != 'undefined' && preset_to_edit) {
-                return;
-            }
-            for (let id of ['flypatchscript', 'flypatchscriptname', 'flypatchpromptscripts']) {
-                let elem = document.getElementById(`input_${id}`);
-                let presetElem = document.getElementById(`preset_input_${id}`);
-                let toggle = document.getElementById(`preset_input_${id}_toggle`);
-                if (!elem || !presetElem || !toggle) {
-                    continue;
-                }
-                presetElem.value = elem.value;
-                triggerChangeFor(presetElem);
-                toggle.checked = false;
-                doToggleEnable(presetElem.id);
-            }
-        });
     }
 
     /** Redraws from the parameters if they changed without the group noticing (no change events). */
@@ -1287,12 +1234,12 @@ class FlyPatchHelper {
 
     /**
      * Writes the scripts with their names and settings into the parameters, entry by entry (FlyPatchList: a single script is written as it
-     * is). Rows set to 'None' are written as empty entries, so the rows (and their numbers) stay as the user arranged them. With enableGroup
-     * (the user picked or edited a script), turns the FlyPatch group on when there's a script; without it (filling in what the parameters
-     * already said), the group stays as it was.
+     * is). Rows set to 'None' are written as empty entries, so the rows (and their numbers) stay as the user arranged them.
+     * The group's switch is Swarm's: with byUser (the user picked or edited a script) and a script to run, the script parameter gets a change
+     * event, and Swarm turns the group on as it does for any change to one of its parameters. Without it (filling in what the parameters
+     * already said, or a row emptied), no event is sent, so the group stays as it was.
      */
-    write(enableGroup = true) {
-        let kept = this.entries.filter(e => e.text.trim().length > 0);
+    write(byUser = true) {
         this.scriptInput.value = FlyPatchList.join(this.entries.map(e => e.text));
         if (this.nameInput) {
             this.nameInput.value = FlyPatchList.join(this.entries.map(e => e.name));
@@ -1302,31 +1249,8 @@ class FlyPatchHelper {
         }
         this.written = this.paramState();
         this.remember();
-        this.keepGroupState(() => {
-            for (let input of [this.scriptInput, this.nameInput, this.settingsInput]) {
-                if (input) {
-                    triggerChangeFor(input);
-                }
-            }
-        });
-        let groupToggle = document.getElementById('input_group_content_flypatch_toggle');
-        if (enableGroup && groupToggle && !groupToggle.checked && kept.length > 0) {
-            groupToggle.checked = true;
-            triggerChangeFor(groupToggle);
-        }
-    }
-
-    /**
-     * Runs fn (which sends change events for FlyPatch's parameters) and puts the FlyPatch group's switch back as it was: Swarm switches a group
-     * on whenever one of its parameters changes, which is right for a user's change but not for FlyPatch filling in its own parameters.
-     */
-    keepGroupState(fn) {
-        let groupToggle = document.getElementById('input_group_content_flypatch_toggle');
-        let wasOn = groupToggle ? groupToggle.checked : null;
-        fn();
-        if (groupToggle && groupToggle.checked != wasOn) {
-            groupToggle.checked = wasOn;
-            triggerChangeFor(groupToggle);
+        if (byUser && this.hasScript()) {
+            triggerChangeFor(this.scriptInput);
         }
     }
 
@@ -1843,8 +1767,10 @@ class FlyPatchHelper {
         let clearCarried = this.root.querySelector('.flypatch-prompt-scripts-clear');
         if (clearCarried) {
             clearCarried.addEventListener('click', () => {
+                // Without a change event, which would make Swarm turn the group on.
                 this.promptScriptsInput.value = '';
-                this.keepGroupState(() => triggerChangeFor(this.promptScriptsInput));
+                this.remember();
+                this.render();
             });
         }
     }
