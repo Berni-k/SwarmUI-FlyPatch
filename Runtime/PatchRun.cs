@@ -903,7 +903,6 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
             }
         }
         CurrentLine = set.Line;
-        G.UsedInputs = null;
     }
 
     /// <summary>Executes a 'splice' statement.</summary>
@@ -958,7 +957,6 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
             CurrentLine = splice.Line;
             SetInput(id, input, result);
         }
-        G.UsedInputs = null;
     }
 
     /// <summary>

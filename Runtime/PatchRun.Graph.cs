@@ -147,7 +147,6 @@ public partial class PatchRun
         OwnNodes.Add(id);
         CreatedOrder[id] = CreatedOrder.Count;
         Touch(id);
-        G.UsedInputs = null;
         return FlyValue.FromNode(id);
     }
 
@@ -430,7 +429,6 @@ public partial class PatchRun
         {
             Warn($"reroute: nothing uses {from.ToDisplay()}, so nothing changed");
         }
-        G.UsedInputs = null;
     }
 
     /// <summary>Removes nodes, failing if anything outside the removed set still links to them.</summary>
@@ -486,7 +484,6 @@ public partial class PatchRun
         {
             DropNode(id);
         }
-        G.UsedInputs = null;
     }
 
     /// <summary>Takes a node out of the workflow, noting the line that removed it (and, for the editor, keeping a copy of Swarm's own nodes).</summary>
@@ -571,7 +568,6 @@ public partial class PatchRun
             throw new FlyPatchException($"can't bypass #{id} ({className}): Swarm still uses it for later steps, and can't use what would replace it there");
         }
         DropNode(id);
-        G.UsedInputs = null;
     }
 
     /// <summary>Picks the input whose source should replace output <paramref name="outIndex"/> of a bypassed node.</summary>
@@ -635,13 +631,10 @@ public partial class PatchRun
         }
         CheckNodeCount();
         int lastId = G.LastID;
-        // Always give the save node a fresh ID. Without an explicit ID, Swarm's CreateNode reuses any node with identical inputs,
-        // eg its own early save of the decoded image as "9", which its final save later overwrites, so the extra output would vanish.
-        string freshId = $"{G.LastID++}";
-        while (G.Workflow.ContainsKey(freshId))
-        {
-            freshId = $"{G.LastID++}";
-        }
+        // Always give the save node a free ID of its own (Swarm's helper finds one, as for its intermediate saves). Without an explicit ID,
+        // Swarm's CreateNode reuses any node with identical inputs, eg its own early save of the decoded image as "9", which its final save
+        // later overwrites, so the extra output would vanish.
+        string freshId = G.GetStableDynamicID(60000, 0);
         WGNodeData data = new(output.ToPath(), G, dataType, G.CurrentCompat());
         string saveId = data.SaveOutput(G.CurrentVae, G.CurrentAudioVae, freshId);
         for (int i = lastId; i < G.LastID; i++)
@@ -660,7 +653,6 @@ public partial class PatchRun
         Touch(saveId);
         RecordName(label is null ? "save" : $"save \"{label}\"", FlyValue.FromNode(saveId));
         LogInfo($"FlyPatch: extra output{(label is null ? "" : $" '{label}'")} saved by node #{saveId}");
-        G.UsedInputs = null;
     }
 
     #endregion
@@ -671,9 +663,7 @@ public partial class PatchRun
     public List<JArray> BranchResults = [];
 
     /// <summary>
-    /// Remembers Swarm's tracked data (what <see cref="ReplaceInTrackers"/> updates) and which nodes it would reuse; calling the result puts them back.
-    /// The nodes Swarm would reuse (<see cref="WorkflowGenerator.NodeHelpers"/>) are kept as a whole, without reading them: Swarm can remember
-    /// nodes it made for the block (eg a decode for reading '@image'), which may end up linked to the branch's copies.
+    /// Remembers Swarm's tracked data (what <see cref="ReplaceInTrackers"/> updates); calling the result puts it back.
     /// </summary>
     public Action SaveTrackers()
     {
@@ -683,7 +673,6 @@ public partial class PatchRun
         WorkflowGenerator.ImageMaskCropData maskCrop = G.MaskShrunkInfo;
         StageState state = StageState.For(G);
         WGNodeData modelBeforeSampler = state.ModelBeforeSampler, sampled = state.Sampled;
-        Dictionary<string, string> helpers = new(G.NodeHelpers);
         return () =>
         {
             G.CurrentModel = model;
@@ -703,12 +692,6 @@ public partial class PatchRun
             G.MaskShrunkInfo = maskCrop;
             state.ModelBeforeSampler = modelBeforeSampler;
             state.Sampled = sampled;
-            // In place, as others may hold on to the same dictionary.
-            G.NodeHelpers.Clear();
-            foreach ((string key, string value) in helpers)
-            {
-                G.NodeHelpers[key] = value;
-            }
         };
     }
 
@@ -768,7 +751,9 @@ public partial class PatchRun
                 users.Add(id);
             }
         }
-        HashSet<string> differs = [.. chain.Where(id => before[id] is not JObject old || !JToken.DeepEquals(old, G.Workflow[id]))];
+        // Nodes Swarm made during the block (eg a decode for reading '@image') are left as they are, since Swarm may remember them to reuse
+        // later: one built on a node that gets a copy gets a copy too, and the original stays built on the original.
+        HashSet<string> differs = [.. chain.Where(id => before[id] is JObject old ? !JToken.DeepEquals(old, G.Workflow[id]) : OwnNodes.Contains(id))];
         Queue<string> spread = new(differs);
         while (spread.TryDequeue(out string changedId))
         {
@@ -781,7 +766,7 @@ public partial class PatchRun
             }
         }
         Dictionary<string, string> copies = [];
-        foreach (string id in OrderNodeIds(chain.Where(id => before.ContainsKey(id) && differs.Contains(id)), CreatedOrder))
+        foreach (string id in OrderNodeIds(chain.Where(id => (before.ContainsKey(id) || !OwnNodes.Contains(id)) && differs.Contains(id)), CreatedOrder))
         {
             CheckNodeCount(copies.Count);
             JObject changedNode = (JObject)G.Workflow[id].DeepClone();
@@ -801,8 +786,8 @@ public partial class PatchRun
                 G.Workflow[prop.Name] = prop.Value.DeepClone();
             }
         }
-        // The branch's own nodes (the copies, and nodes the block made for it) link to the copies.
-        foreach (string id in copies.Values.Concat(chain.Where(id => !before.ContainsKey(id))))
+        // The branch's own nodes (the copies, and nodes the script made in the block) link to the copies. Nodes Swarm made stay as they are.
+        foreach (string id in copies.Values.Concat(chain.Where(id => !before.ContainsKey(id) && OwnNodes.Contains(id))))
         {
             if (G.Workflow[id]?["inputs"] is not JObject inputs)
             {
@@ -878,7 +863,6 @@ public partial class PatchRun
                 }
             }
         }
-        G.UsedInputs = null;
         return FlyValue.FromOutput(copies.TryGetValue(resultId, out string resultCopy) ? resultCopy : resultId, result[1].Value<int>());
     }
 
