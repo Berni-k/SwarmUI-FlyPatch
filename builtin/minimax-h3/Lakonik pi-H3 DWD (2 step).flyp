@@ -14,7 +14,7 @@ adapter = model([
 # The main sampler's model: a copy of the model chain with the adapter right after the loader, under your LoRAs (it replaces what's under it on the layers it sets)
 on pre_sample:
 	@model = branch @model:
-		splice after UNETLoader[first]:
+		splice after UNETLoader(in @model):
 			new "Load LakonLab Adapter" { model: $in, adapter_name: adapter, adapter_strength: 1 }
 
 # The adapter's sigmas, on Swarm's main sampler

@@ -858,13 +858,18 @@ public class Parser
                 string input = ExpectName("an input name after 'has'");
                 return new HasFilterExpr() { Input = input, Line = tok.Line, Col = tok.Col };
             }
-            if (name == "from" || name == "to")
+            if (name == "from" || name == "to" || name == "in")
             {
                 bool oldFilter = InFilter;
                 InFilter = false;
                 Expr sel = ParsePostfix(false);
                 InFilter = oldFilter;
-                return name == "from" ? new FromFilterExpr() { Source = sel, Line = tok.Line, Col = tok.Col } : new ToFilterExpr() { Dest = sel, Line = tok.Line, Col = tok.Col };
+                return name switch
+                {
+                    "from" => new FromFilterExpr() { Source = sel, Line = tok.Line, Col = tok.Col },
+                    "to" => new ToFilterExpr() { Dest = sel, Line = tok.Line, Col = tok.Col },
+                    _ => new InFilterExpr() { Target = sel, Line = tok.Line, Col = tok.Col }
+                };
             }
         }
         if (Reserved.Contains(name))

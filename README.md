@@ -124,6 +124,13 @@ The [FlyPatch language reference](docs/FlyPatch_Language.md) covers everything a
 
 ## Changelog
 
+### Unreleased
+
+- **Changed:** writing a slot is now the only way a script changes what Swarm builds on. In build stages, `reroute` and `splice` on an output a slot holds name the slot (`splice after @image:`, `reroute @latent -> x`), which writes it too. Without the slot it's an error, as Swarm would keep building on the old output.
+- **Changed:** a node a script put in a slot is Swarm's from then on: it can't be removed or bypassed before `on raw`. Swarm's other data (eg its mask crop) is never moved by a script.
+- New selector filter `X(in @model)`: the nodes in a value's chain, at any depth. The pi-H3 scripts use it to find the model's loader.
+- Fixed: a name after `from` or `to` in a filter could be read as an input of the node being filtered instead of the variable.
+
 ### v1.1 (2026-11-24)
 
 - Several scripts at once with **+ Add script**, each with its own settings.

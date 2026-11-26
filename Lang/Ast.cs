@@ -234,6 +234,13 @@ public class ToFilterExpr : Expr
     public Expr Dest;
 }
 
+/// <summary>Filter-only: 'in X' (the node is X's node, or one X is built on at any depth: X's chain).</summary>
+public class InFilterExpr : Expr
+{
+    /// <summary>What the chain belongs to (a slot, node, output or selector).</summary>
+    public Expr Target;
+}
+
 /// <summary>Filter-only: 'has input' (the input is present).</summary>
 public class HasFilterExpr : Expr
 {

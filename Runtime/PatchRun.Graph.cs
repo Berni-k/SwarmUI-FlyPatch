@@ -234,145 +234,108 @@ public partial class PatchRun
         return token is JArray arr && arr.Count == 2 && $"{arr[0]}" == nodeId && arr[1].Type == JTokenType.Integer && arr[1].Value<int>() == outputIndex;
     }
 
-    /// <summary>
-    /// Updates Swarm's tracked "current" data that points at an output, so later Swarm steps follow a reroute. Returns true if anything changed.
-    /// </summary>
-    /// <param name="from">The output.</param>
-    /// <param name="newPath">What to point at instead.</param>
-    /// <param name="nodeGoes">True if the output's node is about to be removed: then what's only kept for later (the model to put back after the sampler, @sampled) moves too.</param>
-    public bool ReplaceInTrackers(FlyValue from, JArray newPath, bool nodeGoes = false)
+    /// <summary>Which of Swarm's current data a slot is: '@latent', '@image' and '@media' are all the current media.</summary>
+    public static string SlotData(string slot)
     {
-        bool changed = false;
-        bool Same(JArray path) => path is not null && IsLinkTo(path, from.NodeId, from.OutputIndex);
-        WGNodeData Fix(WGNodeData data)
+        return slot is "latent" or "image" or "media" ? "media" : slot;
+    }
+
+    /// <summary>
+    /// The slots readable in the running hook that are Swarm's current data, with the link each holds right now, as Swarm keeps it (reading
+    /// doesn't convert, so no nodes are made). Leaves out '@sampled', which is FlyPatch's record of what the main sampler returned, not Swarm's data.
+    /// </summary>
+    public IEnumerable<(string Slot, JArray Path)> SlotLinks()
+    {
+        if (CurrentHook is not HookKind hook || hook == HookKind.Raw)
         {
-            if (data is null)
-            {
-                return null;
-            }
-            WGNodeData result = data;
-            if (Same(data.Path))
-            {
-                changed = true;
-                result = data.WithPath(newPath);
-            }
-            if (Same(data.AttachedAudio?.Path))
-            {
-                changed = true;
-                result = ReferenceEquals(result, data) ? data.Duplicate() : result;
-                result.AttachedAudio = data.AttachedAudio.WithPath(newPath);
-            }
-            return result;
+            yield break;
         }
-        JArray FixPath(JArray path)
+        bool everyModel = hook == HookKind.EveryModel;
+        foreach (string slot in ReadableSlots[hook])
         {
-            if (Same(path))
+            JArray path = slot switch
             {
-                changed = true;
-                return newPath;
-            }
-            return path;
-        }
-        // Swarm keeps the mask crop's nodes by ID, always meaning their first output.
-        string FixMaskNode(string id)
-        {
-            if (id is not null && id == from.NodeId && from.OutputIndex == 0 && newPath[1].Value<int>() == 0)
-            {
-                changed = true;
-                return $"{newPath[0]}";
-            }
-            return id;
-        }
-        G.CurrentModel = Fix(G.CurrentModel);
-        G.CurrentTextEnc = Fix(G.CurrentTextEnc);
-        G.CurrentVae = Fix(G.CurrentVae);
-        G.CurrentAudioVae = Fix(G.CurrentAudioVae);
-        G.CurrentMedia = Fix(G.CurrentMedia);
-        G.BasicInputImage = Fix(G.BasicInputImage);
-        G.FinalPrompt = FixPath(G.FinalPrompt);
-        G.FinalNegativePrompt = FixPath(G.FinalNegativePrompt);
-        G.FinalMask = FixPath(G.FinalMask);
-        G.LoadingModel = FixPath(G.LoadingModel);
-        G.LoadingClip = FixPath(G.LoadingClip);
-        G.LoadingVAE = FixPath(G.LoadingVAE);
-        G.FinalTrimLatent = FixPath(G.FinalTrimLatent);
-        G.DynamicLoraHooks = FixPath(G.DynamicLoraHooks);
-        if (G.MaskShrunkInfo is not null)
-        {
-            // Not the bounds node: it has several outputs, all used.
-            G.MaskShrunkInfo = G.MaskShrunkInfo with
-            {
-                CroppedMask = FixMaskNode(G.MaskShrunkInfo.CroppedMask),
-                MaskedLatent = FixMaskNode(G.MaskShrunkInfo.MaskedLatent),
-                ScaledImage = FixMaskNode(G.MaskShrunkInfo.ScaledImage)
+                "model" => everyModel ? G.LoadingModel : G.CurrentModel?.Path,
+                "clip" => everyModel ? G.LoadingClip : G.CurrentTextEnc?.Path,
+                "vae" => everyModel ? G.LoadingVAE : G.CurrentVae?.Path,
+                "positive" => G.FinalPrompt,
+                "negative" => G.FinalNegativePrompt,
+                "latent" or "image" or "media" => G.CurrentMedia?.Path,
+                "audio" => G.CurrentMedia?.AttachedAudio?.Path,
+                "init_image" => G.BasicInputImage?.Path,
+                "mask" => G.FinalMask,
+                _ => null
             };
+            if (FlyValue.IsLinkArray(path, null))
+            {
+                yield return (slot, path);
+            }
         }
+    }
+
+    /// <summary>
+    /// Before a reroute or splice while Swarm is still building: Swarm's current data only changes when a slot is written, so moving the links
+    /// of an output that a slot holds, without naming the slot, would leave Swarm's later steps on the old output. That's an error for a slot
+    /// the hook can write (name the slot instead), and a warning for one it can't. Inside a 'branch' it's fine: the branch only changes copies.
+    /// </summary>
+    /// <param name="from">The output whose links move.</param>
+    /// <param name="namedSlot">The slot the statement named (it's written too), or null.</param>
+    public void CheckSlotLinks(FlyValue from, string namedSlot)
+    {
+        if (BranchResults.Count > 0)
+        {
+            return;
+        }
+        foreach ((string slot, JArray path) in SlotLinks())
+        {
+            if (!IsLinkTo(path, from.NodeId, from.OutputIndex) || (namedSlot is not null && SlotData(slot) == SlotData(namedSlot)))
+            {
+                continue;
+            }
+            string output = $"#{from.NodeId} ({ClassOf(from.NodeId)}) output {from.OutputIndex}";
+            if (WritableSlots[CurrentHook.Value].Contains(slot))
+            {
+                throw new FlyPatchException($"{output} is Swarm's current '@{slot}': name the slot, as in 'splice after @{slot}:' or 'reroute @{slot} -> ...', so Swarm's later steps use the result too. "
+                    + $"To change only the finished workflow, do it in 'on raw'");
+            }
+            Warn($"{output} is Swarm's '@{slot}', which can't be written in 'on {HookInfo.Name(CurrentHook.Value)}': its links moved, but Swarm's later steps still use it");
+        }
+    }
+
+    /// <summary>Moves the results of the 'branch' blocks running from one output to another, like the links. Returns true if any moved.</summary>
+    public bool FollowBranches(FlyValue from, JArray newPath)
+    {
+        bool moved = false;
         for (int i = 0; i < BranchResults.Count; i++)
         {
-            BranchResults[i] = FixPath(BranchResults[i]);
-        }
-        if (nodeGoes)
-        {
-            StageState state = StageState.For(G);
-            state.ModelBeforeSampler = Fix(state.ModelBeforeSampler);
-            state.Sampled = Fix(state.Sampled);
-        }
-        return changed;
-    }
-
-    /// <summary>The outputs Swarm's trackers (and running 'branch' blocks) currently point at (ones <see cref="ReplaceInTrackers"/> updates), as [id, index] links.</summary>
-    public IEnumerable<JArray> TrackedPaths()
-    {
-        List<JArray> paths = [G.CurrentModel?.Path, G.CurrentTextEnc?.Path, G.CurrentVae?.Path, G.CurrentAudioVae?.Path, G.CurrentMedia?.Path, G.BasicInputImage?.Path,
-            G.FinalPrompt, G.FinalNegativePrompt, G.FinalMask, G.LoadingModel, G.LoadingClip, G.LoadingVAE, .. BranchResults];
-        if (CurrentHook is not HookKind.Raw)
-        {
-            // Only matters while there are steps left to use it.
-            paths.AddRange([G.CurrentMedia?.AttachedAudio?.Path, G.BasicInputImage?.AttachedAudio?.Path, G.FinalTrimLatent, G.DynamicLoraHooks]);
-            foreach (string maskNode in new[] { G.MaskShrunkInfo?.BoundsNode, G.MaskShrunkInfo?.CroppedMask, G.MaskShrunkInfo?.ScaledImage })
+            if (IsLinkTo(BranchResults[i], from.NodeId, from.OutputIndex))
             {
-                if (maskNode is not null)
-                {
-                    paths.Add([maskNode, 0]);
-                }
+                BranchResults[i] = newPath;
+                moved = true;
             }
         }
-        return paths.Where(p => FlyValue.IsLinkArray(p, null));
-    }
-
-    /// <summary>Node IDs that Swarm's trackers currently point at.</summary>
-    public HashSet<string> TrackedNodeIds()
-    {
-        return [.. TrackedPaths().Select(p => $"{p[0]}")];
-    }
-
-    /// <summary>The outputs of a node that are kept for later: as the model to put back after the sampler, or as @sampled.</summary>
-    public HashSet<int> KeptOutputs(string id)
-    {
-        HashSet<int> outputs = [];
-        StageState state = StageState.For(G);
-        foreach (JArray path in new[] { state.ModelBeforeSampler?.Path, state.Sampled?.Path })
-        {
-            if (FlyValue.IsLinkArray(path, null) && $"{path[0]}" == id)
-            {
-                outputs.Add(path[1].Value<int>());
-            }
-        }
-        return outputs;
+        return moved;
     }
 
     /// <summary>
     /// Fails if the node can't be removed or bypassed now. While Swarm is still building (any hook but 'on raw'), only the patch's own nodes
-    /// (<see cref="OwnNodes"/>) can be: Swarm remembers its nodes to reuse them in later steps (eg the refiner reusing the model loader), and
-    /// would link to one that's gone. Inside a 'branch', anything can, as the block's changes to Swarm's nodes are undone afterwards.
+    /// (<see cref="OwnNodes"/>) that it hasn't given to Swarm (<see cref="HandedOver"/>) can be: Swarm remembers its nodes, and the ones it was
+    /// given, to build on and reuse in later steps (eg the refiner reusing the model loader), and would link to one that's gone.
+    /// Inside a 'branch', anything can, as the workflow is put back afterwards.
     /// </summary>
     public void CheckRemovable(string id, string verb)
     {
-        if (CurrentHook is null or HookKind.Raw || BranchResults.Count > 0 || OwnNodes.Contains(id))
+        if (CurrentHook is null or HookKind.Raw || BranchResults.Count > 0 || (OwnNodes.Contains(id) && !HandedOver.Contains(id)))
         {
             return;
         }
-        throw new FlyPatchException($"can't {verb} #{id} ({ClassOf(id)}) in 'on {HookInfo.Name(CurrentHook.Value)}': while Swarm is still building, '{verb}' only works on nodes this script made with 'new'. "
+        string where = $"can't {verb} #{id} ({ClassOf(id)}) in 'on {HookInfo.Name(CurrentHook.Value)}'";
+        if (HandedOver.Contains(id))
+        {
+            throw new FlyPatchException($"{where}: this script gave it to Swarm through a slot, and Swarm's later steps may build on it. "
+                + $"To replace it, write the slot again and leave this node unused (ComfyUI skips it); to take it out, do it in 'on raw' (or at the top level)");
+        }
+        throw new FlyPatchException($"{where}: while Swarm is still building, '{verb}' only works on nodes this script made with 'new' and hasn't given to Swarm. "
             + "To replace what Swarm built, write its slot (eg '@model = ...') and leave the old node unused (ComfyUI skips it); to take Swarm's node out, do it in 'on raw' (or at the top level)");
     }
 
@@ -403,9 +366,22 @@ public partial class PatchRun
         return seen;
     }
 
-    /// <summary>Moves every consumer of one output to another, skipping nodes upstream of the new output (which would form a cycle).</summary>
-    public void Reroute(FlyValue from, FlyValue to, bool warnIfUnused)
+    /// <summary>
+    /// Moves every consumer of one output to another, skipping nodes upstream of the new output (which would form a cycle), and running
+    /// 'branch' results. Swarm's current data only follows through the slot the statement named, which is then written (outside a 'branch').
+    /// </summary>
+    /// <param name="from">The output whose users move.</param>
+    /// <param name="to">The output they get instead.</param>
+    /// <param name="warnIfUnused">Warn when nothing used <paramref name="from"/>.</param>
+    /// <param name="slot">The slot the statement named for <paramref name="from"/> (eg 'reroute @image -> ...'), or null.</param>
+    public void Reroute(FlyValue from, FlyValue to, bool warnIfUnused, string slot = null)
     {
+        string writeSlot = BranchResults.Count > 0 ? null : slot;
+        if (writeSlot is not null)
+        {
+            CheckSlot(writeSlot, true);
+        }
+        CheckSlotLinks(from, writeSlot);
         HashSet<string> skip = AncestorsOf(G.Workflow, to.NodeId);
         int count = 0;
         foreach (JProperty nodeProp in G.Workflow.Properties())
@@ -424,8 +400,13 @@ public partial class PatchRun
                 }
             }
         }
-        bool trackers = ReplaceInTrackers(from, to.ToPath());
-        if (count == 0 && !trackers && warnIfUnused)
+        bool branches = FollowBranches(from, to.ToPath());
+        if (writeSlot is not null)
+        {
+            WriteSlot(writeSlot, to);
+            return;
+        }
+        if (count == 0 && !branches && warnIfUnused)
         {
             Warn($"reroute: nothing uses {from.ToDisplay()}, so nothing changed");
         }
@@ -458,26 +439,12 @@ public partial class PatchRun
                 }
             }
         }
-        if (BranchResults.Count > 0)
+        // Inside a branch, the workflow is put back afterwards; only the branch's result has to stay.
+        foreach (string id in removing)
         {
-            // Inside a branch, Swarm's own data is put back afterwards; only the branch's result has to stay.
-            foreach (string id in removing)
+            if (BranchResults.Any(p => $"{p[0]}" == id))
             {
-                if (BranchResults.Any(p => $"{p[0]}" == id))
-                {
-                    throw new FlyPatchException($"can't remove #{id} ({ClassOf(id)}): the branch's result comes from it; use 'bypass' to take it out of the chain");
-                }
-            }
-        }
-        else if (CurrentHook is not HookKind.Raw)
-        {
-            HashSet<string> tracked = TrackedNodeIds();
-            foreach (string id in removing)
-            {
-                if (tracked.Contains(id))
-                {
-                    throw new FlyPatchException($"can't remove #{id} ({ClassOf(id)}): Swarm still uses it as current data for later steps; assign the slot to something else first, or use 'bypass'");
-                }
+                throw new FlyPatchException($"can't remove #{id} ({ClassOf(id)}): the branch's result comes from it; use 'bypass' to take it out of the chain");
             }
         }
         foreach (string id in removing)
@@ -497,15 +464,12 @@ public partial class PatchRun
         Removed[id] = CurrentLine;
         NoteLine(LineAffected, id);
         Touched.Remove(id);
-        StageState state = StageState.For(G);
-        if ($"{state.ModelBeforeSampler?.Path?[0]}" == id)
-        {
-            // There's no model to put back after the sampler: later steps keep the sampler's.
-            state.ModelBeforeSampler = null;
-        }
     }
 
-    /// <summary>Removes a node, connecting each of its used outputs straight to a matching input's source.</summary>
+    /// <summary>
+    /// Removes a node, connecting each of its used outputs (by links, or as a running 'branch' result) straight to a matching input's source.
+    /// No slot can hold the node here (see <see cref="CheckRemovable"/>), so Swarm's current data never has to move.
+    /// </summary>
     public void Bypass(string id, string via)
     {
         CheckRemovable(id, "bypass");
@@ -527,9 +491,9 @@ public partial class PatchRun
                 }
             }
         }
-        foreach (JArray tracked in TrackedPaths().Where(p => $"{p[0]}" == id))
+        foreach (JArray result in BranchResults.Where(p => $"{p[0]}" == id))
         {
-            usedOutputs.Add(tracked[1].Value<int>());
+            usedOutputs.Add(result[1].Value<int>());
         }
         foreach (int outIndex in usedOutputs)
         {
@@ -550,22 +514,7 @@ public partial class PatchRun
                     }
                 }
             }
-            ReplaceInTrackers(from, passPath, true);
-        }
-        foreach (int outIndex in KeptOutputs(id).Where(o => !usedOutputs.Contains(o)))
-        {
-            try
-            {
-                ReplaceInTrackers(FlyValue.FromOutput(id, outIndex), FindBypassSource(id, className, def, inputs, outIndex, via), true);
-            }
-            catch (FlyPatchException)
-            {
-                // Nothing to pass through, and nothing in the workflow needs it: DropNode drops what's kept for it.
-            }
-        }
-        if (BranchResults.Count == 0 && TrackedNodeIds().Contains(id))
-        {
-            throw new FlyPatchException($"can't bypass #{id} ({className}): Swarm still uses it for later steps, and can't use what would replace it there");
+            FollowBranches(from, passPath);
         }
         DropNode(id);
     }
@@ -659,41 +608,8 @@ public partial class PatchRun
 
     #region Branches
 
-    /// <summary>The results of the 'branch' blocks running, innermost last. Reroutes and bypasses move them like Swarm's trackers.</summary>
+    /// <summary>The results of the 'branch' blocks running, innermost last. Reroutes and bypasses move them like links.</summary>
     public List<JArray> BranchResults = [];
-
-    /// <summary>
-    /// Remembers Swarm's tracked data (what <see cref="ReplaceInTrackers"/> updates); calling the result puts it back.
-    /// </summary>
-    public Action SaveTrackers()
-    {
-        WGNodeData model = G.CurrentModel, textEnc = G.CurrentTextEnc, vae = G.CurrentVae, audioVae = G.CurrentAudioVae, media = G.CurrentMedia, initImage = G.BasicInputImage;
-        JArray prompt = G.FinalPrompt, negative = G.FinalNegativePrompt, mask = G.FinalMask, loadingModel = G.LoadingModel, loadingClip = G.LoadingClip, loadingVae = G.LoadingVAE;
-        JArray trimLatent = G.FinalTrimLatent, loraHooks = G.DynamicLoraHooks;
-        WorkflowGenerator.ImageMaskCropData maskCrop = G.MaskShrunkInfo;
-        StageState state = StageState.For(G);
-        WGNodeData modelBeforeSampler = state.ModelBeforeSampler, sampled = state.Sampled;
-        return () =>
-        {
-            G.CurrentModel = model;
-            G.CurrentTextEnc = textEnc;
-            G.CurrentVae = vae;
-            G.CurrentAudioVae = audioVae;
-            G.CurrentMedia = media;
-            G.BasicInputImage = initImage;
-            G.FinalPrompt = prompt;
-            G.FinalNegativePrompt = negative;
-            G.FinalMask = mask;
-            G.LoadingModel = loadingModel;
-            G.LoadingClip = loadingClip;
-            G.LoadingVAE = loadingVae;
-            G.FinalTrimLatent = trimLatent;
-            G.DynamicLoraHooks = loraHooks;
-            G.MaskShrunkInfo = maskCrop;
-            state.ModelBeforeSampler = modelBeforeSampler;
-            state.Sampled = sampled;
-        };
-    }
 
     /// <summary>A copy of a map of sets, with the sets copied too.</summary>
     public static Dictionary<TKey, HashSet<string>> CopySets<TKey>(Dictionary<TKey, HashSet<string>> map)
@@ -704,8 +620,9 @@ public partial class PatchRun
     /// <summary>
     /// Runs a 'branch value:' block. Its statements run on the workflow as usual; afterwards, each node the result is built from that the block
     /// changed, or that is built on a node it changed or created, becomes a copy with the changes, and the original goes back to how it was.
-    /// Nodes the block left alone (eg the model loader) stay shared, so nothing loads twice. Anything else the block changed is undone, Swarm's
-    /// tracked data included, so the workflow outside the branch is as it was.
+    /// Nodes the block left alone (eg the model loader) stay shared, so nothing loads twice. Anything else the block changed in the workflow is
+    /// undone, so the workflow outside the branch is as it was. Swarm's current data never changes inside: slots can't be written there, and
+    /// nothing else moves it (see <see cref="Reroute"/>, <see cref="Bypass"/>).
     /// </summary>
     public FlyValue EvalBranch(BranchExpr branch, Env env)
     {
@@ -713,7 +630,6 @@ public partial class PatchRun
         int line = CurrentLine;
         FlyValue source = AsOutput(Eval(branch.Source, env), "branch");
         JObject before = (JObject)G.Workflow.DeepClone();
-        Action restoreTrackers = SaveTrackers();
         Dictionary<string, int> touchedBefore = new(Touched);
         HashSet<string> removedInputsBefore = [.. RemovedInputs];
         Dictionary<string, HashSet<string>> changedBefore = CopySets(ChangedInputs), rewiredBefore = CopySets(RewiredInputs);
@@ -801,7 +717,6 @@ public partial class PatchRun
                 }
             }
         }
-        restoreTrackers();
         // The bookkeeping follows: the originals are as they were, the copies are this patch's new nodes.
         Dictionary<string, int> touchedAfter = Touched;
         Touched = touchedBefore;
@@ -1007,7 +922,7 @@ public partial class PatchRun
         throw new FlyPatchException($"unknown slot '@{name}'");
     }
 
-    /// <summary>Writes a slot, replacing Swarm's tracked data so later steps build on it.</summary>
+    /// <summary>Writes a slot ('@name = value'), replacing Swarm's current data so later steps build on it.</summary>
     public void SetSlot(string name, FlyValue value)
     {
         CheckSlot(name, true);
@@ -1015,7 +930,15 @@ public partial class PatchRun
         {
             throw new FlyPatchException($"slots can't be written inside a 'branch' block (it only changes copies); write the branch's result to '@{name}' instead");
         }
-        FlyValue output = AsOutput(value, $"'@{name}'");
+        WriteSlot(name, AsOutput(value, $"'@{name}'"));
+    }
+
+    /// <summary>
+    /// Puts an output in a slot the running hook can write (checked by the caller): Swarm's current data becomes it, so later steps build on it.
+    /// The slot's node, if it's one of the script's own, is <see cref="HandedOver"/> to Swarm from now on.
+    /// </summary>
+    public void WriteSlot(string name, FlyValue output)
+    {
         if (SlotTypes.TryGetValue(name, out string expected))
         {
             string actual = OutputType(output);
@@ -1025,6 +948,10 @@ public partial class PatchRun
             }
         }
         JArray path = output.ToPath();
+        if (OwnNodes.Contains(output.NodeId))
+        {
+            HandedOver.Add(output.NodeId);
+        }
         bool everyModel = CurrentHook == HookKind.EveryModel;
         switch (name)
         {

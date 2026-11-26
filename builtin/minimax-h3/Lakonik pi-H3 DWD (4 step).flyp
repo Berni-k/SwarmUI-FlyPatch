@@ -16,7 +16,7 @@ adapter = model([
 # And the latents the main sampler starts from.
 on pre_sample:
 	dwd_model = branch @model:
-		splice after UNETLoader[first]:
+		splice after UNETLoader(in @model):
 			new "Load LakonLab Adapter" { model: $in, adapter_name: adapter, adapter_strength: 1 }
 	start_latent = @latent
 

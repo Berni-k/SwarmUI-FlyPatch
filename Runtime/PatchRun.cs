@@ -152,9 +152,16 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
 
     /// <summary>
     /// Nodes this patch made itself: with 'new', and a branch's copies. Swarm never remembers these for reuse, so unlike its own nodes (and the
-    /// nodes it makes for the patch, eg a decode for reading '@image' or a 'save'), they can be removed or bypassed while Swarm is still building.
+    /// nodes it makes for the patch, eg a decode for reading '@image' or a 'save'), they can be removed or bypassed while Swarm is still building,
+    /// until they're <see cref="HandedOver"/>.
     /// </summary>
     public HashSet<string> OwnNodes = [];
+
+    /// <summary>
+    /// The patch's own nodes it gave Swarm through a slot (eg '@model = new ...'). From then on Swarm, and other extensions, may keep links to
+    /// them for their later steps, where FlyPatch can't see or move them, so they're treated like Swarm's nodes: removed or bypassed only in 'on raw'.
+    /// </summary>
+    public HashSet<string> HandedOver = [];
 
     /// <summary>Swarm's (not patch-created) nodes when the current hook started, in node order, with their classes. Selector indexes count these (see <see cref="IndexPool"/>).</summary>
     public List<(string Id, string Class)> IndexBase;
@@ -791,7 +798,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                 {
                     FlyValue from = AsOutput(Eval(reroute.From, env), "reroute source");
                     FlyValue to = AsOutput(Eval(reroute.To, env), "reroute target");
-                    Reroute(from, to, true);
+                    Reroute(from, to, true, (reroute.From as SlotExpr)?.Name);
                     return;
                 }
             case SpliceStmt splice:
@@ -917,6 +924,12 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
         }
         if (direction == SpliceDirection.After)
         {
+            // 'splice after @slot:' also puts the result in the slot, so Swarm's later steps build on it.
+            string slot = (targetExpr as SlotExpr)?.Name;
+            if (slot is not null && BranchResults.Count == 0)
+            {
+                CheckSlot(slot, true);
+            }
             FlyValue target = Eval(targetExpr, env);
             List<FlyValue> starts = [];
             if (target.Kind == ValueKind.NodeSet)
@@ -939,7 +952,7 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
                 FlyValue result = RunSpliceChain(splice, env, start);
                 if (result.NodeId != start.NodeId || result.OutputIndex != start.OutputIndex)
                 {
-                    Reroute(start, result, false);
+                    Reroute(start, result, false, slot);
                 }
             }
             return;

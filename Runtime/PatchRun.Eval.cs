@@ -139,7 +139,7 @@ public partial class PatchRun
             case FromFilterExpr from:
                 {
                     string node = FilterNode;
-                    HashSet<string> sources = [.. EvalNodeIds(from.Source, env, true)];
+                    HashSet<string> sources = [.. EvalFilterTarget(from.Source, env)];
                     foreach (JProperty prop in Inputs(node).Properties())
                     {
                         if (FlyValue.IsLinkArray(prop.Value, G.Workflow) && sources.Contains($"{prop.Value[0]}"))
@@ -152,7 +152,7 @@ public partial class PatchRun
             case ToFilterExpr to:
                 {
                     string node = FilterNode;
-                    foreach (string dest in EvalNodeIds(to.Dest, env, true))
+                    foreach (string dest in EvalFilterTarget(to.Dest, env))
                     {
                         foreach (JProperty prop in Inputs(dest).Properties())
                         {
@@ -164,8 +164,38 @@ public partial class PatchRun
                     }
                     return FlyValue.False;
                 }
+            case InFilterExpr inFilter:
+                {
+                    string node = FilterNode;
+                    foreach (string target in EvalFilterTarget(inFilter.Target, env))
+                    {
+                        if (AncestorsOf(G.Workflow, target).Contains(node))
+                        {
+                            return FlyValue.True;
+                        }
+                    }
+                    return FlyValue.False;
+                }
         }
         throw new FlyPatchException($"unsupported expression {expr.GetType().Name}");
+    }
+
+    /// <summary>
+    /// The node IDs a filter's 'from', 'to' or 'in' names. It's evaluated as anywhere else (names are variables or classes), not against the node
+    /// being filtered, whose inputs bare names otherwise read. No match is no node, not an error.
+    /// </summary>
+    public List<string> EvalFilterTarget(Expr target, Env env)
+    {
+        string oldFilter = FilterNode;
+        FilterNode = null;
+        try
+        {
+            return EvalNodeIds(target, env, true);
+        }
+        finally
+        {
+            FilterNode = oldFilter;
+        }
     }
 
     /// <summary>Evaluates a bare name: a variable, a filter node's input, or a class selector.</summary>

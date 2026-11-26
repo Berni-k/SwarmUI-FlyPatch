@@ -12,7 +12,7 @@ namespace FlyPatch.Runtime;
 /// </summary>
 public class StageState
 {
-    /// <summary>Swarm's current model when 'on pre_sample' started (follows a 'bypass' of its node; null if its node was removed).</summary>
+    /// <summary>Swarm's current model when 'on pre_sample' started. Its node is Swarm's or one a script gave it, which no script can remove before 'on raw'.</summary>
     public WGNodeData ModelBeforeSampler;
 
     /// <summary>The model 'on pre_sample' blocks gave the main sampler, or null if they left it as it was.</summary>
