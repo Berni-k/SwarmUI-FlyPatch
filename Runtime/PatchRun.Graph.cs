@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using FlyPatch.Lang;
 using Newtonsoft.Json.Linq;
 using SwarmUI.Builtin_ComfyUIBackend;
@@ -145,6 +144,7 @@ public partial class PatchRun
         CheckNodeCount();
         string id = G.CreateNode(className, (_, obj) => obj["inputs"] = inputs);
         Created.Add(id);
+        OwnNodes.Add(id);
         CreatedOrder[id] = CreatedOrder.Count;
         Touch(id);
         G.UsedInputs = null;
@@ -240,7 +240,7 @@ public partial class PatchRun
     /// </summary>
     /// <param name="from">The output.</param>
     /// <param name="newPath">What to point at instead.</param>
-    /// <param name="nodeGoes">True if the output's node is about to be removed: then what's only kept for later (the model to put back after the sampler, @sampled, loaded models Swarm would reuse) moves too.</param>
+    /// <param name="nodeGoes">True if the output's node is about to be removed: then what's only kept for later (the model to put back after the sampler, @sampled) moves too.</param>
     public bool ReplaceInTrackers(FlyValue from, JArray newPath, bool nodeGoes = false)
     {
         bool changed = false;
@@ -317,7 +317,6 @@ public partial class PatchRun
             StageState state = StageState.For(G);
             state.ModelBeforeSampler = Fix(state.ModelBeforeSampler);
             state.Sampled = Fix(state.Sampled);
-            RedirectCachedModels(from, newPath);
         }
         return changed;
     }
@@ -348,26 +347,10 @@ public partial class PatchRun
         return [.. TrackedPaths().Select(p => $"{p[0]}")];
     }
 
-    /// <summary>Start of the keys of models already loaded, in Swarm's <see cref="WorkflowGenerator.NodeHelpers"/>. Their values are 'id:index' of the model, CLIP and VAE, joined by ':' (empty parts where there's none).</summary>
-    public const string CachedModelKey = "modelloader_";
-
-    /// <summary>Starts of the keys of single nodes Swarm reuses (its CreateNode, VAE loaders, prompts), in its <see cref="WorkflowGenerator.NodeHelpers"/>. Their values are the node's ID.</summary>
-    public static readonly string[] CachedNodeKeys = ["__generic_node__", "vaeloader-", "__cond_direct____"];
-
-    /// <summary>The outputs of a node that are kept for later: by loaded models Swarm would reuse, as the model to put back after the sampler, or as @sampled.</summary>
+    /// <summary>The outputs of a node that are kept for later: as the model to put back after the sampler, or as @sampled.</summary>
     public HashSet<int> KeptOutputs(string id)
     {
         HashSet<int> outputs = [];
-        foreach (string[] parts in G.NodeHelpers.Where(h => h.Key.StartsWith(CachedModelKey)).Select(h => h.Value.Split(':')))
-        {
-            for (int i = 0; i + 1 < parts.Length; i += 2)
-            {
-                if (parts[i] == id && int.TryParse(parts[i + 1], out int index))
-                {
-                    outputs.Add(index);
-                }
-            }
-        }
         StageState state = StageState.For(G);
         foreach (JArray path in new[] { state.ModelBeforeSampler?.Path, state.Sampled?.Path })
         {
@@ -379,43 +362,19 @@ public partial class PatchRun
         return outputs;
     }
 
-    /// <summary>Points loaded models that Swarm would reuse from an output of a node that's about to be removed at another one.</summary>
-    public void RedirectCachedModels(FlyValue from, JArray newPath)
-    {
-        foreach ((string key, string value) in G.NodeHelpers.Where(h => h.Key.StartsWith(CachedModelKey)).ToList())
-        {
-            string[] parts = value.Split(':');
-            for (int i = 0; i + 1 < parts.Length; i += 2)
-            {
-                if (parts[i] == from.NodeId && parts[i + 1] == $"{from.OutputIndex}")
-                {
-                    parts[i] = $"{newPath[0]}";
-                    parts[i + 1] = $"{newPath[1]}";
-                }
-            }
-            G.NodeHelpers[key] = string.Join(':', parts);
-        }
-    }
-
     /// <summary>
-    /// Makes Swarm forget a removed node it would otherwise reuse, so a later step (Swarm's or another extension's) that asks for the same node
-    /// makes it anew instead of linking to nothing. Also the nodes it remembers as built on the removed one: they aren't anymore, and the one made
-    /// anew can get the same ID (eg a LoRA for the refiner), so they'd be reused as if they were built on that.
-    /// Only Swarm's own entries: other extensions' ones can mean anything.
+    /// Fails if the node can't be removed or bypassed now. While Swarm is still building (any hook but 'on raw'), only the patch's own nodes
+    /// (<see cref="OwnNodes"/>) can be: Swarm remembers its nodes to reuse them in later steps (eg the refiner reusing the model loader), and
+    /// would link to one that's gone. Inside a 'branch', anything can, as the block's changes to Swarm's nodes are undone afterwards.
     /// </summary>
-    public void ForgetCachedNode(string id)
+    public void CheckRemovable(string id, string verb)
     {
-        string promptOn = $"__cond_direct____{id}_";
-        Regex linkTo = new($"\\[\\s*\"{Regex.Escape(id)}\",\\s*\\d+\\s*\\]");
-        foreach ((string key, string value) in G.NodeHelpers.ToList())
+        if (CurrentHook is null or HookKind.Raw || BranchResults.Count > 0 || OwnNodes.Contains(id))
         {
-            bool stale = key.StartsWith(CachedModelKey) ? value.Split(':').Where((_, i) => i % 2 == 0).Contains(id)
-                : CachedNodeKeys.Any(key.StartsWith) && (value == id || key.StartsWith(promptOn) || (key.StartsWith("__generic_node__") && linkTo.IsMatch(key)));
-            if (stale)
-            {
-                G.NodeHelpers.Remove(key);
-            }
+            return;
         }
+        throw new FlyPatchException($"can't {verb} #{id} ({ClassOf(id)}) in 'on {HookInfo.Name(CurrentHook.Value)}': while Swarm is still building, '{verb}' only works on nodes this script made with 'new'. "
+            + "To replace what Swarm built, write its slot (eg '@model = ...') and leave the old node unused (ComfyUI skips it); to take Swarm's node out, do it in 'on raw' (or at the top level)");
     }
 
     /// <summary>Returns the given node and every node of the workflow upstream of it.</summary>
@@ -482,6 +441,10 @@ public partial class PatchRun
         {
             return;
         }
+        foreach (string id in removing)
+        {
+            CheckRemovable(id, "remove");
+        }
         foreach (JProperty nodeProp in G.Workflow.Properties())
         {
             if (removing.Contains(nodeProp.Name) || nodeProp.Value["inputs"] is not JObject inputs)
@@ -537,7 +500,6 @@ public partial class PatchRun
         Removed[id] = CurrentLine;
         NoteLine(LineAffected, id);
         Touched.Remove(id);
-        ForgetCachedNode(id);
         StageState state = StageState.For(G);
         if ($"{state.ModelBeforeSampler?.Path?[0]}" == id)
         {
@@ -549,6 +511,7 @@ public partial class PatchRun
     /// <summary>Removes a node, connecting each of its used outputs straight to a matching input's source.</summary>
     public void Bypass(string id, string via)
     {
+        CheckRemovable(id, "bypass");
         string className = ClassOf(id);
         NodeDef def = Info.Get(className);
         JObject inputs = Inputs(id);
@@ -600,7 +563,7 @@ public partial class PatchRun
             }
             catch (FlyPatchException)
             {
-                // Nothing to pass through, and nothing in the workflow needs it: DropNode makes Swarm forget it.
+                // Nothing to pass through, and nothing in the workflow needs it: DropNode drops what's kept for it.
             }
         }
         if (BranchResults.Count == 0 && TrackedNodeIds().Contains(id))
@@ -709,6 +672,8 @@ public partial class PatchRun
 
     /// <summary>
     /// Remembers Swarm's tracked data (what <see cref="ReplaceInTrackers"/> updates) and which nodes it would reuse; calling the result puts them back.
+    /// The nodes Swarm would reuse (<see cref="WorkflowGenerator.NodeHelpers"/>) are kept as a whole, without reading them: Swarm can remember
+    /// nodes it made for the block (eg a decode for reading '@image'), which may end up linked to the branch's copies.
     /// </summary>
     public Action SaveTrackers()
     {
@@ -865,6 +830,7 @@ public partial class PatchRun
         foreach ((string original, string copyId) in copies)
         {
             Created.Add(copyId);
+            OwnNodes.Add(copyId);
             CreatedOrder[copyId] = CreatedOrder.Count;
             Touched[copyId] = touchedAfter.TryGetValue(original, out int touchLine) ? touchLine : line;
         }

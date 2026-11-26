@@ -150,6 +150,12 @@ public partial class PatchRun(WorkflowGenerator g, Script script)
     /// <summary>IDs of nodes created by this patch.</summary>
     public HashSet<string> Created = [];
 
+    /// <summary>
+    /// Nodes this patch made itself: with 'new', and a branch's copies. Swarm never remembers these for reuse, so unlike its own nodes (and the
+    /// nodes it makes for the patch, eg a decode for reading '@image' or a 'save'), they can be removed or bypassed while Swarm is still building.
+    /// </summary>
+    public HashSet<string> OwnNodes = [];
+
     /// <summary>Swarm's (not patch-created) nodes when the current hook started, in node order, with their classes. Selector indexes count these (see <see cref="IndexPool"/>).</summary>
     public List<(string Id, string Class)> IndexBase;
 

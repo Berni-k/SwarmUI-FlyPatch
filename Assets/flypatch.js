@@ -92,7 +92,7 @@ class FlyPatchEditor {
         this.picker = new FlyPatchNodePicker(this.modal, this.snippets);
         this.view.onWrench = (target, button) => {
             this.picker.close();
-            this.menu.show(button, this.snippets.actionsFor(target), code => this.insertSnippet(code));
+            this.menu.show(button, this.snippets.actionsFor(target), (code, item) => this.insertSnippet(code, !!item.topLevel));
         };
         q('.flypatch-add-node-button').addEventListener('click', e => {
             this.menu.close();
@@ -208,9 +208,10 @@ class FlyPatchEditor {
     /**
      * Inserts a code snippet as new line(s) at the cursor: after the cursor's line (or replacing it, if it's blank), matching its indentation
      * (one level deeper after a line ending in ':'). Without a known cursor position, it goes at the end of the script.
+     * @param topLevel True for a snippet that must not go inside an 'on' block (see insertTopLevelSnippet), eg removing one of Swarm's nodes.
      */
-    insertSnippet(code) {
-        if (this.snippetOpensBlock(code)) {
+    insertSnippet(code, topLevel = false) {
+        if (topLevel || this.snippetOpensBlock(code)) {
             this.insertTopLevelSnippet(code);
             return;
         }

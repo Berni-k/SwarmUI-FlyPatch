@@ -213,6 +213,7 @@ bypass SomeNode.image             # users -> this input
 
 - `remove` fails if a remaining node links to it, or (before `on raw`) Swarm still tracks it.
 - `bypass` wires each used output to the first connected input of the same type, or the given one; none fits is an error.
+- In a build stage (any `on` block but `on raw`), both only work on nodes the script made with `new`. Swarm remembers its own nodes to reuse them in later steps (eg the refiner reusing the model loader), so it would link to one that's gone. To replace what Swarm built, write its slot and leave the old node unused (ComfyUI skips it); to take Swarm's node out, do it in `on raw` or at the top level, where it's taken out for every step that uses it. Inside a `branch`, Swarm's nodes work too, as the branch only changes copies.
 
 ### 5.5 `save`
 
@@ -565,7 +566,7 @@ The FlyPatch group can run several scripts in a row (after any prompt-tag script
    - latent work after sampling (upscale, refine): `on post_sample:` with `@latent` (and `@audio` for video with sound);
    - swapping the decoder or processing the image: `on image:` / `on final_image:` with `@image`. A decoder that only works on its own sampler's output checks `@latent == @sampled` first, and otherwise leaves Swarm's decode in place.
 2. **Don't look up Swarm's nodes by class when a slot exists.** A line like `VAEDecodeTiled[last].samples = ...` at the end sees whatever earlier scripts left, and fails when one of them replaced that node. When there's no slot (eg a sampler setting), do it in that stage's `on` block, and use `?` if another script might have replaced the node.
-3. **Replace by writing the slot (or rerouting), not by removing nodes.** ComfyUI skips nodes whose output isn't used, so a replaced decoder or sampler can simply stay. Removing it breaks the scripts after you that look for it. Don't splice into Swarm's own chains for a change only you need: that changes them for every script after you too. Change a `branch` instead.
+3. **Replace by writing the slot (or rerouting), not by removing nodes.** ComfyUI skips nodes whose output isn't used, so a replaced decoder or sampler can simply stay. Removing it breaks the scripts after you that look for it (and in build stages, Swarm's own nodes can't be removed at all, see section 5.4). Don't splice into Swarm's own chains for a change only you need: that changes them for every script after you too. Change a `branch` instead.
 4. **Build on current values**, eg multiply the existing size, instead of assuming Swarm's defaults.
 5. **Keep the audio with the video.** For models with joint audio and video latents, split and join them around your nodes and write back both `@latent` and `@audio`.
 6. **One job per script. If where it goes in the list matters, say so in the description**, eg "put image-stage scripts below it".

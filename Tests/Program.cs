@@ -714,10 +714,11 @@ log "done"
         g.Workflow["20"] = JObject.Parse("""{"class_type": "LoraLoader", "inputs": {"model": ["4", 0], "clip": ["4", 1], "lora_name": "style.safetensors", "strength_model": 1, "strength_clip": 1}}""");
         g.CurrentModel = new WGNodeData(["20", 0], g, WGNodeData.DT_MODEL, null);
     }
-    (WorkflowGenerator gy, _) = StagedRun("on pre_sample:\n    bypass LoraLoader", WithLora, HookKind.PreSample, HookKind.PostSample);
-    Check("stages: the model put back after the sampler isn't a node 'on pre_sample' bypassed", !gy.Workflow.ContainsKey("20") && Link(gy.CurrentModel.Path) == "4:0", Link(gy.CurrentModel.Path));
-    (WorkflowGenerator gz, _) = StagedRun("on pre_sample:\n    @model = new FreeU_V2 { model: id(4).MODEL }\n    remove LoraLoader", WithLora, HookKind.PreSample, HookKind.PostSample);
-    Check("stages: the model put back after the sampler isn't a node 'on pre_sample' removed", !gz.Workflow.ContainsKey("20") && $"{gz.Workflow[$"{gz.CurrentModel.Path[0]}"]?["class_type"]}" == "FreeU_V2", Link(gz.CurrentModel.Path));
+    // While Swarm builds, only the script's own nodes can be bypassed or removed: here a model patch from 'on model'.
+    (WorkflowGenerator gy, _) = StagedRun("on model:\n    @model = new FreeU_V2 { model: @model }\non pre_sample:\n    bypass FreeU_V2(new)", WithLora, HookKind.Model, HookKind.PreSample, HookKind.PostSample);
+    Check("stages: the model put back after the sampler isn't a node 'on pre_sample' bypassed", !gy.Workflow.Properties().Any(p => $"{p.Value["class_type"]}" == "FreeU_V2") && Link(gy.CurrentModel.Path) == "20:0", Link(gy.CurrentModel.Path));
+    (WorkflowGenerator gz, _) = StagedRun("on model:\n    @model = new FreeU_V2 { model: @model }\non pre_sample:\n    @model = new FreeU_V2 { model: id(4).MODEL }\n    remove FreeU_V2(new)[0]", WithLora, HookKind.Model, HookKind.PreSample, HookKind.PostSample);
+    Check("stages: the model put back after the sampler isn't a node 'on pre_sample' removed", gz.Workflow.Properties().Count(p => $"{p.Value["class_type"]}" == "FreeU_V2") == 1 && $"{gz.Workflow[$"{gz.CurrentModel.Path[0]}"]?["class_type"]}" == "FreeU_V2", Link(gz.CurrentModel.Path));
     SwarmUI.Text2Image.T2IModelCompatClass av = new() { ID = "test-av-stages", HasJointAVLatents = true };
     (WorkflowGenerator ga, PatchRun ra) = StagedRun("on post_sample:\n    log @latent == @sampled\n    @latent = id(5)\non pre_decode:\n    log @latent == @sampled\n    log @sampled",
         g =>
@@ -1260,9 +1261,9 @@ on raw:
     Check("bypass: mask tracker moved", $"{gb.FinalMask}" == $"{new JArray("8", 0)}" && !gb.Workflow.ContainsKey("12"), $"{gb.FinalMask}");
 }
 
-// ---- Removed nodes that Swarm would still use in later steps ----
+// ---- Removing and bypassing while Swarm is still building ----
 {
-    // Swarm's chain: loader #4 -> LoRA #20 -> the sampler; #30 sharpens the decoded image, made the way Swarm reuses nodes.
+    // Swarm's chain: loader #4 -> LoRA #20 -> the sampler, with what Swarm remembers to reuse (which FlyPatch must leave alone).
     (WorkflowGenerator, string) Later(string source, Action<WorkflowGenerator> setup = null, HookKind hook = HookKind.Image)
     {
         WorkflowGenerator g = new() { Workflow = BaseWorkflow() };
@@ -1287,28 +1288,24 @@ on raw:
             return (g, ex.Message);
         }
     }
-    JObject SharpenInputs() => new() { ["image"] = new JArray("8", 0), ["sharpen_radius"] = 1, ["sigma"] = 1.0, ["alpha"] = 1.0 };
-    string made = null;
-    (WorkflowGenerator gk, _) = Later("on image:\n    bypass LoraLoader", g => made = g.CreateNode("ImageSharpen", SharpenInputs()));
-    Check("later steps: a node still there is reused", made is not null && gk.CreateNode("ImageSharpen", SharpenInputs()) == made);
-    Check("later steps: a loaded model follows a bypass", gk.NodeHelpers.GetValueOrDefault("modelloader_x.safetensors_Base") == "4:0:4:1:4:2",
-        gk.NodeHelpers.GetValueOrDefault("modelloader_x.safetensors_Base"));
-    Check("later steps: other loaded models and other extensions' entries stay", gk.NodeHelpers["modelloader_y.safetensors_Refiner"] == "4:0:::4:2" && gk.NodeHelpers["some-extension"] == "20");
-    (WorkflowGenerator gr, _) = Later("on image:\n    bypass ImageSharpen", g => made = g.CreateNode("ImageSharpen", SharpenInputs()));
-    string again = gr.CreateNode("ImageSharpen", SharpenInputs());
-    Check("later steps: a removed node is made anew, not linked to", again != made && gr.Workflow.ContainsKey(again) && !gr.Workflow.ContainsKey(made), again);
-    // Nodes built on a removed one: made anew too, as the next one can get the removed one's ID (as Swarm's LoRAs for the refiner do).
-    JObject EncodeInputs() => new() { ["text"] = "a [\"21\", 0] cat", ["clip"] = new JArray("20", 1) };
-    (WorkflowGenerator gt, _) = Later("on pre_sample:\n    bypass LoraLoader", g =>
-    {
-        made = g.CreateNode("CLIPTextEncode", EncodeInputs());
-        g.NodeHelpers["__cond_direct____20_1_True____a cat_False_20"] = "6";
-        g.NodeHelpers["__cond_direct____4_1_True____a cat_False_20"] = "7";
-    }, HookKind.PreSample);
-    Check("later steps: nodes built on a removed one aren't reused", Link(In(gt, made, "clip")) == "4:1" && gt.CreateNode("CLIPTextEncode", EncodeInputs()) != made
-        && !gt.NodeHelpers.ContainsKey("__cond_direct____20_1_True____a cat_False_20") && gt.NodeHelpers.ContainsKey("__cond_direct____4_1_True____a cat_False_20"));
-    (WorkflowGenerator gd, string removeError) = Later("on image:\n    reroute LoraLoader.MODEL -> CheckpointLoaderSimple.MODEL\n    remove LoraLoader");
-    Check("later steps: a loaded model with a removed node is loaded anew", removeError is null && !gd.NodeHelpers.ContainsKey("modelloader_x.safetensors_Base"), removeError);
+    bool CacheUntouched(WorkflowGenerator g) => g.NodeHelpers.Count == 3 && g.NodeHelpers["modelloader_x.safetensors_Base"] == "20:0:20:1:4:2"
+        && g.NodeHelpers["modelloader_y.safetensors_Refiner"] == "4:0:::4:2" && g.NodeHelpers["some-extension"] == "20";
+    // Swarm's nodes: not while it builds, as it may reuse them in later steps.
+    (WorkflowGenerator gk, string swarmBypass) = Later("on image:\n    bypass LoraLoader");
+    Check("building: Swarm's nodes can't be bypassed", swarmBypass is not null && swarmBypass.Contains("made with 'new'") && gk.Workflow.ContainsKey("20") && CacheUntouched(gk), swarmBypass);
+    (WorkflowGenerator gr, string swarmRemove) = Later("on every_model:\n    reroute LoraLoader.MODEL -> CheckpointLoaderSimple.MODEL\n    remove LoraLoader", null, HookKind.EveryModel);
+    Check("building: Swarm's nodes can't be removed", swarmRemove is not null && swarmRemove.Contains("'on every_model'") && gr.Workflow.ContainsKey("20") && CacheUntouched(gr), swarmRemove);
+    // Nodes made with Swarm's own CreateNode (as for the decode when reading '@image' of a latent) count as Swarm's: it remembers them too.
+    (_, string madeForScript) = Later("on image:\n    remove ImageSharpen", g => g.CreateNode("ImageSharpen", new JObject() { ["image"] = new JArray("8", 0) }));
+    Check("building: nodes Swarm made for the script can't be removed", madeForScript is not null && madeForScript.Contains("made with 'new'"), madeForScript);
+    // The script's own nodes can, and nothing Swarm remembers changes.
+    (WorkflowGenerator go, string ownBypass) = Later("on image:\n    sharp = new ImageSharpen { image: @image }\n    @image = sharp\n    bypass sharp\n    extra = new ImageSharpen { image: @image }\n    remove extra");
+    Check("building: the script's own nodes can be bypassed and removed", ownBypass is null && Link(go.CurrentMedia.Path) == "8:0"
+        && !go.Workflow.Properties().Any(p => $"{p.Value["class_type"]}" == "ImageSharpen") && CacheUntouched(go), ownBypass);
+    // At the end, anything can: no Swarm step comes after.
+    (WorkflowGenerator gd, string rawRemove) = Later("on raw:\n    bypass LoraLoader\n    remove SwarmSaveImageWS", null, HookKind.Raw);
+    Check("building: Swarm's nodes can be bypassed and removed at the end", rawRemove is null && !gd.Workflow.ContainsKey("20") && Link(In(gd, "10", "model")) == "4:0"
+        && !gd.Workflow.ContainsKey("9") && CacheUntouched(gd), rawRemove);
     // Audio attached to the video.
     void WithAudio(WorkflowGenerator g)
     {
@@ -1316,24 +1313,26 @@ on raw:
         g.CurrentMedia = new WGNodeData(["8", 0], g, WGNodeData.DT_VIDEO, null) { AttachedAudio = new WGNodeData(["31", 0], g, WGNodeData.DT_LATENT_AUDIO, null) };
     }
     (WorkflowGenerator gu, string audioReroute) = Later("on image:\n    reroute id(31).LATENT -> id(5).LATENT", WithAudio);
-    Check("later steps: attached audio follows a reroute", audioReroute is null && Link(gu.CurrentMedia.AttachedAudio.Path) == "5:0" && Link(gu.CurrentMedia.Path) == "8:0", audioReroute);
-    (_, string audioRemove) = Later("on image:\n    remove id(31)", WithAudio);
-    Check("later steps: attached audio can't be removed", audioRemove is not null && audioRemove.Contains("still uses it"), audioRemove);
+    Check("building: attached audio follows a reroute", audioReroute is null && Link(gu.CurrentMedia.AttachedAudio.Path) == "5:0" && Link(gu.CurrentMedia.Path) == "8:0", audioReroute);
+    (_, string audioRemove) = Later("on image:\n    silence = new EmptyLatentImage { width: 8, height: 8 }\n    @audio = silence\n    remove silence", WithAudio);
+    Check("building: the script's own node can't be removed while it's the attached audio", audioRemove is not null && audioRemove.Contains("still uses it"), audioRemove);
     (WorkflowGenerator gx, string audioRaw) = Later("on raw:\n    remove id(31)", WithAudio, HookKind.Raw);
-    Check("later steps: at the end it can be", audioRaw is null && !gx.Workflow.ContainsKey("31"), audioRaw);
+    Check("building: at the end it can be", audioRaw is null && !gx.Workflow.ContainsKey("31"), audioRaw);
     // The mask crop, which Swarm puts back over the image after the sampler.
     void WithCrop(WorkflowGenerator g)
     {
         g.Workflow["32"] = JObject.Parse("""{"class_type": "ImageSharpen", "inputs": {"image": ["8", 0], "sharpen_radius": 1, "sigma": 1.0, "alpha": 1.0}}""");
         g.MaskShrunkInfo = new("5", "32", "10", "8");
     }
-    (WorkflowGenerator gq, string cropBypass) = Later("on pre_sample:\n    bypass ImageSharpen", WithCrop, HookKind.PreSample);
-    Check("later steps: the mask crop follows a bypass", cropBypass is null && gq.MaskShrunkInfo == new WorkflowGenerator.ImageMaskCropData("5", "8", "10", "8"), $"{cropBypass} {gq.MaskShrunkInfo}");
-    (_, string cropRemove) = Later("on pre_sample:\n    remove ImageSharpen", WithCrop, HookKind.PreSample);
-    Check("later steps: the mask crop can't be removed", cropRemove is not null && cropRemove.Contains("still uses it"), cropRemove);
-    // In a branch, all of it goes back.
+    // The script's own node, put in the crop's place by a reroute.
+    const string CropToOwn = "on pre_sample:\n    sharp = new ImageSharpen { image: id(8) }\n    reroute id(32).IMAGE -> sharp\n";
+    (WorkflowGenerator gq, string cropBypass) = Later(CropToOwn + "    bypass sharp", WithCrop, HookKind.PreSample);
+    Check("building: the mask crop follows a bypass", cropBypass is null && gq.MaskShrunkInfo == new WorkflowGenerator.ImageMaskCropData("5", "8", "10", "8"), $"{cropBypass} {gq.MaskShrunkInfo}");
+    (_, string cropRemove) = Later(CropToOwn + "    remove sharp", WithCrop, HookKind.PreSample);
+    Check("building: the mask crop can't be removed", cropRemove is not null && cropRemove.Contains("still uses it"), cropRemove);
+    // In a branch, Swarm's nodes can be bypassed: it only changes copies, and all of it goes back.
     (WorkflowGenerator gn, string branchError) = Later("on pre_sample:\n    @model = branch id(20).MODEL:\n        bypass LoraLoader", null, HookKind.PreSample);
-    Check("later steps: a branch leaves what Swarm reuses as it was", branchError is null && gn.NodeHelpers["modelloader_x.safetensors_Base"] == "20:0:20:1:4:2" && gn.Workflow.ContainsKey("20"), branchError);
+    Check("building: a branch leaves what Swarm reuses as it was", branchError is null && CacheUntouched(gn) && gn.Workflow.ContainsKey("20"), branchError);
 }
 
 // ---- Workflow diff ----

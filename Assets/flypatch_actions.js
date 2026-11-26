@@ -149,8 +149,9 @@ class FlyPatchSnippets {
         if (view.outputType(id, 0) != null || (view.graph.consumers[id] || []).length > 0) {
             items.push({ label: 'Insert a node after it (first output)', code: `splice after ${sel}:\n${this.spliceBody(view.outputType(id, 0))}`, kind: 'add' });
         }
-        items.push({ label: 'Bypass it (connect its users to its input)', code: `bypass ${sel}`, kind: 'remove' });
-        items.push({ label: 'Remove it', code: `remove ${sel}`, kind: 'remove' });
+        // At the top level (run on the finished workflow): in build stages, only nodes the script made with 'new' can be taken out.
+        items.push({ label: 'Bypass it (connect its users to its input)', code: `bypass ${sel}`, kind: 'remove', topLevel: true });
+        items.push({ label: 'Remove it', code: `remove ${sel}`, kind: 'remove', topLevel: true });
         items.push({ label: 'Log it (its JSON goes to the messages)', code: `log ${sel}` });
         return { title: `${node.class_type} #${id}`, items: items };
     }
@@ -247,16 +248,16 @@ class FlyPatchMenu extends FlyPatchPopup {
      */
     constructor(host) {
         super(createDiv(null, 'flypatch-menu'), host);
-        /** Called with the chosen item's code. */
+        /** Called with the chosen item's code, and the item itself. */
         this.onPick = null;
         /** Current items. */
         this.items = [];
         this.elem.addEventListener('click', e => {
-            let item = e.target.closest('.flypatch-menu-item');
-            if (item && this.onPick) {
-                let code = this.items[parseInt(item.dataset.index)].code;
+            let elem = e.target.closest('.flypatch-menu-item');
+            if (elem && this.onPick) {
+                let item = this.items[parseInt(elem.dataset.index)];
                 this.close();
-                this.onPick(code);
+                this.onPick(item.code, item);
             }
         });
         this.closeOnOutsideClick('.flypatch-wf-wrench');
@@ -265,8 +266,8 @@ class FlyPatchMenu extends FlyPatchPopup {
     /**
      * Shows the menu next to an anchor element.
      * @param anchor Element to place the menu next to.
-     * @param menu {title, items: [{label, code}]} from FlyPatchSnippets.
-     * @param onPick Called with the chosen code.
+     * @param menu {title, items: [{label, code, kind?, topLevel?}]} from FlyPatchSnippets.
+     * @param onPick Called with the chosen code, and the chosen item.
      */
     show(anchor, menu, onPick) {
         this.items = menu.items;
