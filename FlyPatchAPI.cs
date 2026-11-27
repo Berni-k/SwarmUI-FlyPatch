@@ -632,7 +632,7 @@ public static class FlyPatchAPI
         Dictionary<string, string> promptNodes = [];
         if (run?.G?.UserInput is T2IParamInput userInput)
         {
-            foreach ((string key, object value) in userInput.InternalSet.ValuesInput)
+            foreach ((string key, object value) in userInput.ValuesInput)
             {
                 string comparable = ComparableValue(value);
                 if (comparable is not null)
