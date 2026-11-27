@@ -9,6 +9,26 @@
     --flypatch-red: color-mix(in oklab, var(--red, #e06c75) 60%, var(--text-soft, #888));
 }
 
+/* ---------- Syntax highlight palette ----------
+   Swarm themes say whether they're dark (Swarm then loads its dark or light Bootstrap, which sets the page's color-scheme), so light-dark()
+   picks a light palette on light themes and a dark one on dark themes. Browsers without light-dark() keep the dark palette declared first. */
+.flypatch-modal, .flypatch-menu {
+    --flypatch-hl-string: #98c379;
+    --flypatch-hl-number: #d19a66;
+    --flypatch-hl-keyword: #c678dd;
+    --flypatch-hl-class: #e5c07b;
+    --flypatch-hl-field: #61afef;
+    --flypatch-hl-function: #56b6c2;
+    --flypatch-hl-slot: #e06c75;
+    --flypatch-hl-string: light-dark(#50a14f, #98c379);
+    --flypatch-hl-number: light-dark(#986801, #d19a66);
+    --flypatch-hl-keyword: light-dark(#a626a4, #c678dd);
+    --flypatch-hl-class: light-dark(#c18401, #e5c07b);
+    --flypatch-hl-field: light-dark(#4078f2, #61afef);
+    --flypatch-hl-function: light-dark(#0184bc, #56b6c2);
+    --flypatch-hl-slot: light-dark(#e45649, #e06c75);
+}
+
 /* ---------- Syntax highlight overlay ---------- */
 .flypatch-hl-wrap {
     position: relative;
@@ -48,20 +68,55 @@
     background: rgba(120, 160, 255, 0.35);
     background: color-mix(in srgb, var(--emphasis) 35%, transparent);
 }
-.flypatch-comment { color: var(--text-soft); font-style: italic; }
-.flypatch-string { color: #98c379; }
-.flypatch-number { color: #d19a66; }
-.flypatch-keyword { color: #c678dd; font-weight: 600; }
-.flypatch-constant { color: #d19a66; font-weight: 600; }
-.flypatch-hook { color: #c678dd; text-decoration: underline; text-decoration-color: color-mix(in srgb, #c678dd 50%, transparent); }
-.flypatch-class { color: #e5c07b; }
-.flypatch-field { color: #61afef; }
-.flypatch-function { color: #56b6c2; }
-.flypatch-builtin { color: #56b6c2; font-weight: 600; }
-.flypatch-slot { color: #e06c75; font-weight: 600; }
-.flypatch-member { color: #61afef; }
-.flypatch-op { color: #c678dd; }
-.flypatch-punct { color: var(--text-soft); }
+.flypatch-comment {
+    color: var(--text-soft);
+    font-style: italic;
+}
+.flypatch-string {
+    color: var(--flypatch-hl-string);
+}
+.flypatch-number {
+    color: var(--flypatch-hl-number);
+}
+.flypatch-keyword {
+    color: var(--flypatch-hl-keyword);
+    font-weight: 600;
+}
+.flypatch-constant {
+    color: var(--flypatch-hl-number);
+    font-weight: 600;
+}
+.flypatch-hook {
+    color: var(--flypatch-hl-keyword);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--flypatch-hl-keyword) 50%, transparent);
+}
+.flypatch-class {
+    color: var(--flypatch-hl-class);
+}
+.flypatch-field {
+    color: var(--flypatch-hl-field);
+}
+.flypatch-function {
+    color: var(--flypatch-hl-function);
+}
+.flypatch-builtin {
+    color: var(--flypatch-hl-function);
+    font-weight: 600;
+}
+.flypatch-slot {
+    color: var(--flypatch-hl-slot);
+    font-weight: 600;
+}
+.flypatch-member {
+    color: var(--flypatch-hl-field);
+}
+.flypatch-op {
+    color: var(--flypatch-hl-keyword);
+}
+.flypatch-punct {
+    color: var(--text-soft);
+}
 
 /* ---------- The FlyPatch group ---------- */
 /* Swarm's own boxes for the FlyPatch Script / FlyPatch Script Name parameters: they keep the values, the dropdown replaces them on screen.
@@ -261,6 +316,10 @@
 .flypatch-editor-host .flypatch-hl-wrap {
     height: 100%;
 }
+/* The editor's background sits on the highlight layer under the (transparent) textarea, set here rather than copied in JS, so it follows a theme switch. */
+.flypatch-editor-host .flypatch-hl-layer {
+    background: var(--background);
+}
 .flypatch-editor-textarea {
     width: 100%;
     height: 100%;
@@ -275,7 +334,7 @@
     tab-size: 4;
     white-space: pre;
     overflow: auto;
-    background: var(--background);
+    background: transparent;
     box-sizing: border-box;
 }
 .flypatch-messages {
@@ -588,10 +647,10 @@
     margin-top: 6px;
 }
 .flypatch-wf-subtitle.flypatch-subtitle-in {
-    color: #61afef;
+    color: var(--flypatch-hl-field);
 }
 .flypatch-wf-subtitle.flypatch-subtitle-out {
-    color: #d19a66;
+    color: var(--flypatch-hl-number);
 }
 .flypatch-wf-row {
     display: flex;
@@ -743,7 +802,7 @@
     background: var(--flypatch-kind-color, var(--text));
 }
 .flypatch-menu-item.flypatch-kind-hook {
-    --flypatch-kind-color: #c678dd;
+    --flypatch-kind-color: var(--flypatch-hl-keyword);
 }
 .flypatch-menu-item.flypatch-kind-add {
     --flypatch-kind-color: var(--flypatch-green);

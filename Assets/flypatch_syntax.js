@@ -400,11 +400,6 @@ class FlyPatchHighlightBox {
             this.layer.style.whiteSpace = 'pre-wrap';
             this.layer.style.overflowWrap = 'break-word';
         }
-        let bg = style.backgroundColor;
-        if (bg && bg != 'rgba(0, 0, 0, 0)' && bg != 'transparent') {
-            this.layer.style.backgroundColor = bg;
-            this.textarea.style.backgroundColor = 'transparent';
-        }
         /** The textarea's own right padding, before scrollbar compensation. */
         this.basePaddingRight = parseFloat(style.paddingRight) || 0;
         this.layer.style.top = `${this.textarea.offsetTop}px`;
