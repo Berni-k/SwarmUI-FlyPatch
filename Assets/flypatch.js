@@ -59,9 +59,10 @@ class FlyPatchEditor {
                             <div class="flypatch-wf-scroll"></div>
                             <div class="flypatch-wf-footer">
                                 <button class="basic-button flypatch-add-node-button" title="Search for a node class and insert a line that creates it">+ Add node</button>
+                                <button class="basic-button flypatch-add-hook-button" title="Insert an 'on hook:' block, which runs at one point in Swarm's build and changes what Swarm builds on through its slots">+ Add hook</button>
                                 <button class="basic-button flypatch-diff-button" title="Compare a workflow you changed in ComfyUI with Swarm's, and get a patch for the differences">Diff workflow</button>
                                 <button class="basic-button flypatch-comfy-button" title="Load the workflow shown here (patched or original) into the Comfy Workflow tab">To ComfyUI</button>
-                                <span class="flypatch-wf-hint">Tip: the wrench on a node, input or output inserts a patch line for it at the cursor.</span>
+                                <span class="flypatch-wf-hint">Tip: the wrench on a node, input or output inserts a patch line for it at the cursor. The purple hook marks what a hook's slot holds.</span>
                             </div>
                         </div>
                     </div>
@@ -94,6 +95,18 @@ class FlyPatchEditor {
             this.picker.close();
             this.menu.show(button, this.snippets.actionsFor(target), (code, item) => this.insertSnippet(code, !!item.topLevel));
         };
+        this.view.onHook = (target, button) => {
+            this.picker.close();
+            this.menu.show(button, this.snippets.hookMenuFor(target), code => this.insertSnippet(code));
+        };
+        q('.flypatch-add-hook-button').addEventListener('click', e => {
+            this.picker.close();
+            if (this.menu.isOpen() && this.menu.anchor == e.currentTarget) {
+                this.menu.close();
+                return;
+            }
+            this.menu.show(e.currentTarget, this.snippets.hookMenu(), code => this.insertSnippet(code));
+        });
         q('.flypatch-add-node-button').addEventListener('click', e => {
             this.menu.close();
             if (this.picker.isOpen()) {

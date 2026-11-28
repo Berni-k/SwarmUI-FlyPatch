@@ -295,7 +295,7 @@ class FlyPatchWorkflowView {
             nameHtml = `<span class="flypatch-wf-varname" title="${escapeHtmlNoBr('Names in the patch script:\n' + names.join('\n'))}">${shown}${more}</span>`;
         }
         let html = `<div class="flypatch-wf-node flypatch-state-${state}${expanded ? ' flypatch-expanded' : ''}" data-id="${escapeHtmlNoBr(id)}">`;
-        html += `<div class="flypatch-wf-head"><span class="flypatch-wf-caret">${expanded ? '▾' : '▸'}</span><span class="flypatch-wf-index"><span class="flypatch-wf-index-num">${index}</span>${this.copyHtml(this.nodeReference(id))}</span>${nameHtml}<span class="flypatch-wf-class">${escapeHtmlNoBr(node.class_type)}</span><span class="flypatch-wf-id">#${escapeHtmlNoBr(id)}</span>${badge}<span class="flypatch-wf-summary">${escapeHtmlNoBr(summary.join('  '))}</span>${this.wrenchHtml('node', '')}</div>`;
+        html += `<div class="flypatch-wf-head"><span class="flypatch-wf-caret">${expanded ? '▾' : '▸'}</span><span class="flypatch-wf-index"><span class="flypatch-wf-index-num">${index}</span>${this.copyHtml(this.nodeReference(id))}</span>${nameHtml}<span class="flypatch-wf-class">${escapeHtmlNoBr(node.class_type)}</span><span class="flypatch-wf-id">#${escapeHtmlNoBr(id)}</span>${badge}<span class="flypatch-wf-summary">${escapeHtmlNoBr(summary.join('  '))}</span>${this.hookHtml(id, null)}${this.wrenchHtml('node', '')}</div>`;
         if (expanded) {
             html += this.bodyHtml(graph, id, changedInputs, rewiredInputs);
         }
@@ -353,7 +353,7 @@ class FlyPatchWorkflowView {
             let label = this.outputName(node.class_type, i) + (info ? ` (${info.o[i][1]})` : '');
             let usersHtml = users.length == 0 ? '<i>unused</i>' : users.map(u => `→ ${this.linkHtml(graph.workflow, u.dst, u.input)}`).join('<br>');
             let dot = this.typeDot(info ? info.o[i][1] : (users.length > 0 ? this.linkType(id, i, users[0].dst, users[0].input) : null));
-            html += `<div class="flypatch-wf-row" data-output="${i}">${this.copyHtml(`${base}.${this.outputMember(id, i)}`)}<span class="flypatch-wf-name">${dot}${escapeHtmlNoBr(label)}</span><span class="flypatch-wf-val">${usersHtml}</span>${this.wrenchHtml('output', `data-index="${i}"`)}</div>`;
+            html += `<div class="flypatch-wf-row" data-output="${i}">${this.copyHtml(`${base}.${this.outputMember(id, i)}`)}<span class="flypatch-wf-name">${dot}${escapeHtmlNoBr(label)}</span><span class="flypatch-wf-val">${usersHtml}</span>${this.hookHtml(id, i)}${this.wrenchHtml('output', `data-index="${i}"`)}</div>`;
         }
         html += '</div>';
         return html;
@@ -392,6 +392,21 @@ class FlyPatchWorkflowView {
     /** HTML for a wrench button that opens the patch-action menu for a node, input or output. */
     wrenchHtml(kind, attrs) {
         return `<button class="flypatch-wf-wrench" data-kind="${kind}" ${attrs} title="Patch actions: insert a line into the script"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z"/></svg></button>`;
+    }
+
+    /**
+     * HTML for the purple hook button on a node (outputIndex null) or one of its outputs, when a hook slot points at it; otherwise ''.
+     * It opens a menu of 'on hook' snippets that patch that slot.
+     */
+    hookHtml(id, outputIndex) {
+        let markers = this.markersFor(id).filter(m => outputIndex == null || m.output == outputIndex);
+        if (markers.length == 0) {
+            return '';
+        }
+        let names = markers.map(m => `@${m.slot} in "on ${m.hook}"${m.load ? ` (${m.load})` : ''}`);
+        let attrs = outputIndex == null ? 'data-kind="node"' : `data-kind="output" data-index="${outputIndex}"`;
+        let title = escapeHtmlNoBr(`Hook slots holding this:\n${names.join('\n')}\nClick to insert an 'on' block that patches it`);
+        return `<button class="flypatch-wf-hookbtn" ${attrs} title="${title}"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M19 9c0-1.3-.84-2.4-2-2.82V2h-2v4.18C13.84 6.6 13 7.7 13 9s.84 2.4 2 2.82V15c0 2.21-1.79 4-4 4s-4-1.79-4-4v-1h3L5 9v6c0 3.31 2.69 6 6 6s6-2.69 6-6v-3.18c1.16-.41 2-1.51 2-2.82zm-3 1c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1z"/></svg></button>`;
     }
 
     /** The hook markers for a node in the current view (which hook slots point at it): [{hook, slot, output, load?}]. Used for the wrench's 'on hook' snippets. */
@@ -728,6 +743,16 @@ class FlyPatchWorkflowView {
             let row = wrench.closest('.flypatch-wf-node');
             if (this.onWrench && row) {
                 this.onWrench({ kind: wrench.dataset.kind, id: row.dataset.id, input: wrench.dataset.name, index: wrench.dataset.index == null ? null : parseInt(wrench.dataset.index) }, wrench);
+            }
+            return;
+        }
+        let hookButton = e.target.closest('.flypatch-wf-hookbtn');
+        if (hookButton) {
+            e.preventDefault();
+            e.stopPropagation();
+            let row = hookButton.closest('.flypatch-wf-node');
+            if (this.onHook && row) {
+                this.onHook({ kind: hookButton.dataset.kind, id: row.dataset.id, index: hookButton.dataset.index == null ? null : parseInt(hookButton.dataset.index) }, hookButton);
             }
             return;
         }

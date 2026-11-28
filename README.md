@@ -14,7 +14,7 @@ No need to wait for someone to make yet another extension for the hot new custom
 - **Change any node's values**, including the ones Swarm has no parameter for.
 - **Bypass or remove** nodes Swarm adds.
 - **See every change live.** The editor shows Swarm's real workflow for your current settings, with new, changed, rewired and removed nodes marked.
-- **Click instead of type.** The wrench on any node, input or output offers ready-made patch lines, and **+ Add node** searches every installed node.
+- **Click instead of type.** The wrench on any node, input or output offers ready-made patch lines, **+ Add node** searches every installed node, and **+ Add hook** inserts an `on` block for any build stage. A purple hook next to the wrench marks what a stage's slot holds.
 - **Turn a ComfyUI edit into a patch.** Send Swarm's workflow to the Comfy Workflow tab, change it there, and **Diff workflow** writes the patch for you.
 - **Reuse anywhere.** The whole patch is stored in the generation's parameters, so presets and image metadata carry it to any server.
 

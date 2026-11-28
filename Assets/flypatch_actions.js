@@ -73,13 +73,58 @@ class FlyPatchSnippets {
      * For 'every_model' the line is wrapped in an 'if $load.type == ...' check for the load it was recorded in.
      */
     hookSnippet(marker) {
-        let slot = `@${marker.slot}`;
-        let example = this.spliceExamples[this.slotTypes[marker.slot]];
-        let line = example && (!this.editor.nodeClasses || this.classes[example.split(' ')[0]]) ? `${slot} = new ${example.replaceAll('$in', slot)}` : `${slot} = ${slot}`;
+        let line = this.slotPatchLine(marker.slot);
         if (marker.hook == 'every_model' && marker.load) {
             return `on every_model:\n\tif $load.type == ${this.literal(marker.load)}:\n\t\t${line}`;
         }
         return `on ${marker.hook}:\n\t${line}`;
+    }
+
+    /** A line that writes a slot (without '@'): through a fitting node for the slot's type when there is one, otherwise a pass-through '@slot = @slot' to replace. */
+    slotPatchLine(slotName) {
+        let slot = `@${slotName}`;
+        let example = this.spliceExamples[this.slotTypes[slotName]];
+        if (example && (!this.editor.nodeClasses || this.classes[example.split(' ')[0]])) {
+            return `${slot} = new ${example.replaceAll('$in', slot)}`;
+        }
+        return `${slot} = ${slot}`;
+    }
+
+    /** The slot each hook's example block writes ('raw' has none). */
+    get hookExampleSlots() {
+        return { model: 'model', every_model: 'model', pre_sample: 'model', post_sample: 'latent', pre_decode: 'latent', image: 'image', final_image: 'image' };
+    }
+
+    /** An example block for a hook, not tied to any node: writes the hook's main slot, eg 'on image:' with '@image = new ImageSharpen { ... }'. */
+    hookBlockSnippet(hook) {
+        let slot = this.hookExampleSlots[hook];
+        if (!slot) {
+            return `on ${hook}:\n\tremove PreviewImage?  # the finished workflow: any node can be changed or removed here`;
+        }
+        if (hook == 'every_model') {
+            return `on every_model:\n\tif $load.type == "Base":\n\t\t${this.slotPatchLine(slot)}`;
+        }
+        return `on ${hook}:\n\t${this.slotPatchLine(slot)}`;
+    }
+
+    /** The '+ Add hook' menu: one example block per hook, in the order they run, with the slots each can read and write. */
+    hookMenu() {
+        let items = [];
+        for (let hook of flyPatchSyntax.hooks) {
+            items.push({ label: `on ${hook}: ${flyPatchSyntax.hookDocs[hook]}`, detail: flyPatchSyntax.hookSlotDocs[hook], code: this.hookBlockSnippet(hook), kind: 'hook' });
+        }
+        return { title: 'Add a hook block (in the order they run)', items: items };
+    }
+
+    /** The hook icon's menu for a node or one of its outputs: just its hook actions. */
+    hookMenuFor(target) {
+        let graph = this.view.graph;
+        if (!graph || !graph.workflow[target.id]) {
+            return { title: 'Node not found', items: [] };
+        }
+        let node = graph.workflow[target.id];
+        let where = target.kind == 'output' ? ` . ${this.view.outputName(node.class_type, target.index)}` : '';
+        return { title: `Hooks on ${node.class_type} #${target.id}${where}`, items: this.hookActions(target.id, target.kind == 'output' ? target.index : null) };
     }
 
     /** Menu items for patching a node through the hooks whose slots point at it (optionally only those for one output). */
@@ -260,16 +305,19 @@ class FlyPatchMenu extends FlyPatchPopup {
                 this.onPick(item.code, item);
             }
         });
-        this.closeOnOutsideClick('.flypatch-wf-wrench');
+        /** Element the menu was last shown next to (so its button can toggle it). */
+        this.anchor = null;
+        this.closeOnOutsideClick('.flypatch-wf-wrench, .flypatch-wf-hookbtn, .flypatch-add-hook-button');
     }
 
     /**
      * Shows the menu next to an anchor element.
      * @param anchor Element to place the menu next to.
-     * @param menu {title, items: [{label, code, kind?, topLevel?}]} from FlyPatchSnippets.
+     * @param menu {title, items: [{label, code, detail?, kind?, topLevel?}]} from FlyPatchSnippets.
      * @param onPick Called with the chosen code, and the chosen item.
      */
     show(anchor, menu, onPick) {
+        this.anchor = anchor;
         this.items = menu.items;
         this.onPick = onPick;
         let html = `<div class="flypatch-menu-title">${escapeHtmlNoBr(menu.title)}</div>`;
@@ -279,7 +327,8 @@ class FlyPatchMenu extends FlyPatchPopup {
         for (let i = 0; i < menu.items.length; i++) {
             let item = menu.items[i];
             let kindClass = item.kind ? ` flypatch-kind-${item.kind}` : '';
-            html += `<div class="flypatch-menu-item${kindClass}" data-index="${i}"><div class="flypatch-menu-label">${escapeHtmlNoBr(item.label)}</div><pre class="flypatch-menu-code">${flyPatchSyntax.toHtml(item.code)}</pre></div>`;
+            let detailHtml = item.detail ? `<div class="flypatch-menu-detail">${escapeHtmlNoBr(item.detail)}</div>` : '';
+            html += `<div class="flypatch-menu-item${kindClass}" data-index="${i}"><div class="flypatch-menu-label">${escapeHtmlNoBr(item.label)}</div>${detailHtml}<pre class="flypatch-menu-code">${flyPatchSyntax.toHtml(item.code)}</pre></div>`;
         }
         this.elem.innerHTML = html;
         this.elem.style.display = 'block';

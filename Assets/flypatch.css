@@ -685,6 +685,7 @@
 }
 /* ---------- Wrench buttons, action menu, node picker ---------- */
 .flypatch-wf-wrench,
+.flypatch-wf-hookbtn,
 .flypatch-wf-copy {
     flex: none;
     margin-left: auto;
@@ -731,10 +732,24 @@
     opacity: 1;
 }
 .flypatch-wf-wrench:hover,
+.flypatch-wf-hookbtn:hover,
 .flypatch-wf-copy:hover {
     color: var(--text);
     border-color: var(--light-border);
     background: var(--background);
+}
+/* The hook button is always shown (it marks what a hook's slot holds), in the hook color, and sits just left of the wrench. */
+.flypatch-wf-hookbtn,
+.flypatch-wf-hookbtn:hover {
+    opacity: 1;
+    color: var(--flypatch-hl-keyword);
+}
+/* Cancels the row's flex gap, so the two buttons sit together. */
+.flypatch-wf-head > .flypatch-wf-hookbtn + .flypatch-wf-wrench {
+    margin-left: -0.5rem;
+}
+.flypatch-wf-row > .flypatch-wf-hookbtn + .flypatch-wf-wrench {
+    margin-left: -0.75rem;
 }
 .flypatch-wf-copy.flypatch-copied {
     color: var(--flypatch-green);
@@ -818,6 +833,11 @@
 }
 .flypatch-menu-label {
     font-size: 0.85rem;
+}
+.flypatch-menu-detail {
+    color: var(--text-soft);
+    font-size: 0.75rem;
+    white-space: pre-line;
 }
 .flypatch-menu-code,
 .flypatch-picker-preview {
