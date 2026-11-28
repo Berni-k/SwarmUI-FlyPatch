@@ -13,7 +13,6 @@ public static class TrustedNodePacks
     [
         new("pi-Flow", "flypatch_piflow", "https://github.com/Lakonik/ComfyUI-piFlow", "Lakonik"),
         new("MiniMax H3 Latent Upscaler", "flypatch_h3_latent_upscaler", "https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler", "LBH-123-AI"),
-        new("MiniMax H3 RefMods", "flypatch_h3_refmods", "https://github.com/Luisacaotica/ComfyUI-MiniMaxH3Mod", "Luisacaotica"),
         new("NVIDIA RTX Video", "flypatch_nvidia_vfx", "https://github.com/Comfy-Org/ComfyUI_Nvidia_VFX_Nodes", "Comfy-Org")
     ];
 
