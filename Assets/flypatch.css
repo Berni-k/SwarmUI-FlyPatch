@@ -158,11 +158,92 @@
     color: var(--text-soft);
     margin-bottom: 0.3rem;
 }
-/* Missing nodes and models (in the editor's messages and the FlyPatch group), with a small Install or Download button after each. */
+/* Missing nodes and models (in the editor's messages and the FlyPatch group): a yellow warning, its name on one line and its small Install or Download button under it. */
+.flypatch-missing-line {
+    margin: 0.25rem 0;
+    padding: 0.15rem 0.4rem;
+    border-left: 2px solid var(--yellow, #e5c07b);
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--yellow, #e5c07b) 10%, transparent);
+    color: color-mix(in oklab, var(--yellow, #e5c07b) 75%, var(--text));
+}
+.flypatch-missing-text {
+    overflow-wrap: anywhere;
+}
+.flypatch-missing-action {
+    margin-top: 0.15rem;
+}
 .flypatch-missing-line .basic-button {
     padding: 0 0.5rem;
-    margin-left: 0.3rem;
     font-size: 0.8rem;
+}
+/* The Manual Download popup: how to install a node pack or a model by hand. Above the editor and its small popups. */
+.flypatch-manual-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1090;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgba(0, 0, 0, 0.5);
+}
+.flypatch-manual-dialog {
+    width: 40rem;
+    max-width: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+    padding: 0.75rem 1rem;
+    background: var(--popup-back, var(--background-soft));
+    border: 1px solid var(--light-border);
+    border-radius: 6px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+    overflow-wrap: anywhere;
+}
+.flypatch-manual-title {
+    font-weight: 600;
+    margin-bottom: 0.5rem;
+}
+.flypatch-manual-body ol {
+    padding-left: 1.25rem;
+    margin-bottom: 0;
+}
+/* A second way to do it (eg 'By hand' after ComfyUI-Manager): set apart from the one above it. */
+.flypatch-manual-body .flypatch-manual-section {
+    margin-top: 1.5rem;
+}
+.flypatch-manual-body li {
+    margin-bottom: 0.4rem;
+}
+.flypatch-manual-command {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.25rem 0;
+    padding: 0.2rem 0.4rem;
+    border-radius: 3px;
+    background: var(--background);
+}
+.flypatch-manual-command-label {
+    flex: none;
+    min-width: 3rem;
+    color: var(--text-soft);
+    font-size: 0.8rem;
+}
+.flypatch-manual-command code {
+    flex: 1;
+    user-select: all;
+    font-family: var(--font-monospace), monospace;
+}
+.flypatch-manual-command .basic-button {
+    flex: none;
+    padding: 0 0.5rem;
+    font-size: 0.8rem;
+}
+.flypatch-manual-buttons {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 0.5rem;
 }
 /* The kept prompt-tag scripts line: its small button sits on its own line under the names. */
 .flypatch-prompt-scripts .basic-button {

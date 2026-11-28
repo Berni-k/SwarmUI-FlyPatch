@@ -958,6 +958,150 @@ class FlyPatchEditor {
 flyPatchEditor = new FlyPatchEditor();
 
 /**
+ * A popup saying how to get a node pack or a model by hand, for the Manual Download buttons: shown when Swarm can't do it itself (a node pack
+ * FlyPatch doesn't vouch for, a link that isn't a direct file, a folder Swarm doesn't download into) or the user isn't allowed to.
+ */
+class FlyPatchManualDialog {
+    constructor() {
+        /** The popup's overlay element while it's shown, else null. */
+        this.elem = null;
+        /** Where Swarm puts each of ComfyUI's model folders by default, inside its 'Models' folder. Other folders keep their own name there. */
+        this.swarmFolders = { checkpoints: 'Stable-Diffusion', loras: 'Lora', vae: 'VAE', embeddings: 'Embeddings', controlnet: 'controlnet', clip: 'text_encoders', text_encoders: 'text_encoders', clip_vision: 'clip_vision' };
+        // Escape closes it, before the editor (whose modal ignores Escape) or anything else sees the key.
+        document.addEventListener('keydown', e => {
+            if (e.key == 'Escape' && this.elem) {
+                e.preventDefault();
+                e.stopPropagation();
+                this.close();
+            }
+        }, true);
+    }
+
+    /**
+     * Shows the popup with a title and body HTML. It goes inside the open FlyPatch editor if there is one, so the editor's modal doesn't take
+     * the focus back from it.
+     */
+    show(title, bodyHtml) {
+        this.close();
+        let html = `<div class="flypatch-manual-dialog" role="dialog" aria-label="${escapeHtmlNoBr(title)}"><div class="flypatch-manual-title">${escapeHtmlNoBr(title)}</div><div class="flypatch-manual-body">${bodyHtml}</div><div class="flypatch-manual-buttons"><button class="basic-button flypatch-manual-close">Close</button></div></div>`;
+        this.elem = createDiv(null, 'flypatch-manual-overlay', html);
+        this.elem.addEventListener('click', e => {
+            if (e.target == this.elem || e.target.closest('.flypatch-manual-close')) {
+                this.close();
+                return;
+            }
+            let copy = e.target.closest('.flypatch-manual-copy');
+            if (copy) {
+                copyText(copy.dataset.text);
+                doNoticePopover('Copied!', 'notice-pop-green');
+            }
+        });
+        (document.querySelector('.flypatch-modal.show') || document.body).appendChild(this.elem);
+    }
+
+    /** Closes the popup, if shown. */
+    close() {
+        if (this.elem) {
+            // Swarm keeps a list of open '?' popovers and looks each one up by ID on the next click: close ours before they leave the page.
+            for (let pop of this.elem.querySelectorAll('.sui-popover')) {
+                if (pop.dataset.visible == 'true') {
+                    hidePopover(pop.id.substring('popover_'.length));
+                }
+            }
+            this.elem.remove();
+            this.elem = null;
+        }
+    }
+
+    /** HTML for Swarm's '?' help button (as on its parameters) and the popover it opens, with a name and a plain-text explanation. */
+    helpHtml(id, name, text) {
+        return `<span class="auto-input-qbutton info-popover-button" onclick="doPopover('${id}', arguments[0])">?</span><div class="sui-popover sui-info-popover" id="popover_${id}"><b>${escapeHtmlNoBr(name)}</b>:<br>&emsp;${escapeHtmlNoBr(text)}</div>`;
+    }
+
+    /** HTML for a command (or URL) to copy, with a Copy button, and optionally a short label in front of it (eg 'Win:'). */
+    commandHtml(command, label = '') {
+        let labelHtml = label ? `<span class="flypatch-manual-command-label">${escapeHtmlNoBr(label)}</span>` : '';
+        return `<div class="flypatch-manual-command">${labelHtml}<code>${escapeHtmlNoBr(command)}</code><button class="basic-button flypatch-manual-copy" data-text="${escapeHtmlNoBr(command)}" title="Copy">Copy</button></div>`;
+    }
+
+    /** HTML for a link that opens in a new tab. */
+    linkHtml(url) {
+        return `<a href="${escapeHtmlNoBr(url)}" target="_blank" rel="noopener noreferrer">${escapeHtmlNoBr(url)}</a>`;
+    }
+
+    /**
+     * Shows how to install a node pack by hand: clone it into ComfyUI's custom_nodes folder, install its requirements, restart ComfyUI.
+     * @param source The pack's repository URL (from the script's 'require node ... from').
+     * @param nodes The missing node classes it provides, as text.
+     * @param trusted True for a pack Swarm can install (so the user just isn't allowed to), false for one FlyPatch doesn't vouch for.
+     */
+    showNodePack(source, nodes, trusted) {
+        let folder = source.replace(/\/+$/, '').split('/').pop().replace(/\.git$/, '');
+        let html = '';
+        if (trusted) {
+            html += `<p>Your account can't install node packs. Ask an admin, or install it yourself:</p>`;
+        }
+        else {
+            html += `<p>FlyPatch doesn't vouch for this pack, so Swarm won't install it. Check its code first: node packs run with full access to the server.</p>`;
+        }
+        html += `<p>${this.linkHtml(source)}<br>Provides: <code>${escapeHtmlNoBr(nodes)}</code></p>`;
+        html += `<p><b>With ComfyUI-Manager:</b></p>`;
+        html += '<ol>';
+        html += `<li>In <b>Custom Nodes Manager</b>, search for it. If it isn't listed, use <b>Install via Git URL</b> with:${this.commandHtml(source)}</li>`;
+        html += `<li>Restart ComfyUI. Manager installs the requirements itself.</li>`;
+        html += '</ol>';
+        html += `<p class="flypatch-manual-section"><b>By hand:</b></p>`;
+        html += '<ol>';
+        html += `<li>In ComfyUI's <code>custom_nodes</code> folder${this.helpHtml('flypatch_custom_nodes', 'custom_nodes', `ComfyUI's custom_nodes folder. For the ComfyUI Swarm installed itself, inside the SwarmUI folder: dlbackend/comfy/ComfyUI/custom_nodes on Windows, dlbackend/ComfyUI/custom_nodes on Linux and macOS. For a ComfyUI of your own, its own custom_nodes folder.`)}:${this.commandHtml(`git clone ${source}`)}</li>`;
+        html += `<li>If it has a <code>requirements.txt</code>, from inside <code>${escapeHtmlNoBr(folder)}</code>, with ComfyUI's Python${this.helpHtml('flypatch_comfy_python', 'ComfyUI\'s Python', 'The Python that ComfyUI runs with. These commands are for the ComfyUI Swarm installed itself (the Linux one also works on macOS). For a ComfyUI of your own, use the Python it runs with.')}:${this.commandHtml('..\\..\\..\\python_embeded\\python.exe -s -m pip install -r requirements.txt', 'Win:')}${this.commandHtml('../../venv/bin/python -m pip install -r requirements.txt', 'Linux:')}</li>`;
+        html += `<li>Restart ComfyUI: <b>Server</b> › <b>Backends</b> › <b>Restart All Backends</b>.</li>`;
+        html += '</ol>';
+        this.show(`Install ${folder} by hand`, html);
+    }
+
+    /**
+     * Shows how to get a missing model by hand: download it from the script's link and put it in Swarm's model folder for it.
+     * @param model {names, folder, from, download} from the requirements check (FlyPatchAPI.MissingModels).
+     */
+    showModel(model) {
+        let names = model.names || [];
+        let html = '';
+        if (model.download) {
+            html += `<p>Your account isn't allowed to download models. Ask an admin to download it with the Download button here, or, if you can reach the server's files:</p>`;
+        }
+        else if (model.from) {
+            html += `<p>Swarm can't download this one itself: it only takes a direct link to a <code>.safetensors</code> or <code>.gguf</code> file, into one of its own model folders.</p>`;
+        }
+        else {
+            html += `<p>The script doesn't say where to get this model. Look for it by name, eg on Hugging Face or CivitAI.</p>`;
+        }
+        html += `<p>Looked for as: ${names.map(n => `<code>${escapeHtmlNoBr(n)}</code>`).join(', ')} (a <code>*</code> matches anything)</p>`;
+        html += '<ol>';
+        if (model.from) {
+            html += `<li>Download the file from ${this.linkHtml(model.from)}</li>`;
+        }
+        else {
+            html += `<li>Download the model file.</li>`;
+        }
+        let folder = (model.folder || '').replaceAll('\\', '/').replace(/^\/+|\/+$/g, '');
+        if (folder) {
+            let root = folder.split('/')[0];
+            let rest = folder.substring(root.length);
+            let swarmFolder = `Models/${this.swarmFolders[root.toLowerCase()] || root}${rest}`;
+            html += `<li>Put it in <code>${escapeHtmlNoBr(swarmFolder)}</code> inside the SwarmUI folder, named so it matches one of the names above. That's Swarm's default; the server's settings may use another model folder (<b>Server</b> tab, <b>Server Configuration</b>, <b>Paths</b>).</li>`;
+        }
+        else {
+            html += `<li>Put it in Swarm's model folder for its kind, inside the SwarmUI folder (eg <code>Models/Lora</code> for a LoRA), named so it matches one of the names above.</li>`;
+        }
+        html += `<li>Refresh Swarm's model lists (the refresh button by the parameters). FlyPatch checks again.</li>`;
+        html += '</ol>';
+        this.show(`Download ${names[0] || 'the model'} by hand`, html);
+    }
+}
+
+flyPatchManualDialog = new FlyPatchManualDialog();
+
+/**
  * The FlyPatch group on the generate tab: a dropdown to pick a saved script and an Edit button, then a short summary of the script and its
  * settings ('param' controls). The script itself goes into the FlyPatch Script parameter (so presets and image metadata carry all of it, and it
  * runs on any server), and its saved name into FlyPatch Script Name, which is only informational: a name that isn't saved on this server just
@@ -1425,33 +1569,48 @@ class FlyPatchHelper {
     }
 
     /**
-     * HTML for a script's missing models ([{names, folder, from, download}]): one line per model with the names it looks for, a link to where
-     * to get it, and a Download button (Swarm's model downloader) when the script links the file itself and the user may download models.
+     * HTML for one missing-thing warning: a short label and the name(s) on one line (details in its tooltip), then its button (if any) under it.
+     * @param label Eg 'Missing model'.
+     * @param name The name(s), as text.
+     * @param details Tooltip text with the rest (folder, link, other names), or ''.
+     * @param buttonHtml The Install / Download / Manual Download button, or ''.
+     */
+    missingLineHtml(label, name, details, buttonHtml) {
+        let html = `<div class="flypatch-missing-line"><div class="flypatch-missing-text" title="${escapeHtmlNoBr(details)}">${escapeHtmlNoBr(label)}: <b>${escapeHtmlNoBr(name)}</b></div>`;
+        if (buttonHtml) {
+            html += `<div class="flypatch-missing-action">${buttonHtml}</div>`;
+        }
+        return html + '</div>';
+    }
+
+    /**
+     * HTML for a script's missing models ([{names, folder, from, download}]): one warning per model, with a Download button (Swarm's model
+     * downloader) when the script links the file itself and the user may download models, else a Manual Download button.
      */
     missingModelsHtml(models) {
         let canDownload = permissions.hasPermission('download_models');
         let html = '';
         for (let model of models) {
             let names = model.names || [];
-            let others = names.slice(1);
-            html += `<div class="flypatch-missing-line">Missing model <b>${escapeHtmlNoBr(names[0] || '')}</b>`;
-            if (others.length > 0) {
-                html += ` (or ${escapeHtmlNoBr(others.join(', '))})`;
+            let details = [];
+            if (names.length > 1) {
+                details.push(`Or: ${names.slice(1).join(', ')}`);
             }
             if (model.folder) {
-                html += ` in the ${escapeHtmlNoBr(model.folder)} folder`;
+                details.push(`Folder: ${model.folder}`);
             }
             if (model.from) {
-                html += `, from <a href="${escapeHtmlNoBr(model.from)}" target="_blank" rel="noopener noreferrer">${escapeHtmlNoBr(model.from)}</a>`;
-                if (model.download && canDownload) {
-                    let d = model.download;
-                    html += ` <button class="basic-button flypatch-download-model" data-url="${escapeHtmlNoBr(d.url)}" data-type="${escapeHtmlNoBr(d.type)}" data-name="${escapeHtmlNoBr(d.name)}">Download</button>`;
-                }
+                details.push(`From: ${model.from}`);
+            }
+            let button;
+            if (model.download && canDownload) {
+                let d = model.download;
+                button = `<button class="basic-button flypatch-download-model" data-url="${escapeHtmlNoBr(d.url)}" data-type="${escapeHtmlNoBr(d.type)}" data-name="${escapeHtmlNoBr(d.name)}">Download</button>`;
             }
             else {
-                html += ': download it and put it in that model folder';
+                button = `<button class="basic-button flypatch-manual-model" data-model="${escapeHtmlNoBr(JSON.stringify(model))}" title="How to download it by hand">Manual Download</button>`;
             }
-            html += '</div>';
+            html += this.missingLineHtml('Missing model', names[0] || '', details.join('\n'), button);
         }
         return html;
     }
@@ -1460,7 +1619,7 @@ class FlyPatchHelper {
     missingHtml(nodes, models, modelClass = null) {
         let html = '';
         if (modelClass) {
-            html += `<div class="flypatch-missing-line">${escapeHtmlNoBr(modelClass.charAt(0).toUpperCase() + modelClass.substring(1))}.</div>`;
+            html += `<div class="flypatch-missing-line"><div class="flypatch-missing-text">${escapeHtmlNoBr(modelClass.charAt(0).toUpperCase() + modelClass.substring(1))}.</div></div>`;
         }
         return html + (nodes && nodes.length > 0 ? this.missingNodesHtml(nodes) : '') + (models && models.length > 0 ? this.missingModelsHtml(models) : '');
     }
@@ -1495,22 +1654,20 @@ class FlyPatchHelper {
         let html = '';
         for (let source of Object.keys(bySource)) {
             let nodes = bySource[source].join(', ');
-            html += `<div class="flypatch-missing-line">Missing ${escapeHtmlNoBr(nodes)}, from <a href="${escapeHtmlNoBr(source)}" target="_blank" rel="noopener noreferrer">${escapeHtmlNoBr(source)}</a>`;
+            let label = bySource[source].length > 1 ? 'Missing nodes' : 'Missing node';
             let feature = this.installableFor(source);
-            if (!feature) {
-                html += `: clone it into ComfyUI's <code>custom_nodes</code> folder and install its requirements, then restart ComfyUI.`;
-            }
-            else if (canInstall) {
+            let button;
+            if (feature && canInstall) {
                 // Swarm's installer shows its progress in the element around the button, which it finds by ID.
-                html += ` <span id="flypatch_install_${this.installButtonCount++}"><button class="basic-button flypatch-install-nodes" data-feature="${escapeHtmlNoBr(feature.id)}">Install</button></span>`;
+                button = `<span id="flypatch_install_${this.installButtonCount++}"><button class="basic-button flypatch-install-nodes" data-feature="${escapeHtmlNoBr(feature.id)}" title="Install it with Swarm's installer">Install</button></span>`;
             }
             else {
-                html += ': ask an admin to install it.';
+                button = `<button class="basic-button flypatch-manual-nodes" data-source="${escapeHtmlNoBr(source)}" data-nodes="${escapeHtmlNoBr(nodes)}" data-trusted="${feature ? 'true' : 'false'}" title="How to install it by hand">Manual Download</button>`;
             }
-            html += '</div>';
+            html += this.missingLineHtml(label, nodes, `From: ${source}`, button);
         }
         if (unknown.length > 0) {
-            html += `<div class="flypatch-missing-line">Missing ${escapeHtmlNoBr(unknown.join(', '))}: install the node pack that provides it, eg with ComfyUI-Manager in the Comfy Workflow tab.</div>`;
+            html += this.missingLineHtml(unknown.length > 1 ? 'Missing nodes' : 'Missing node', unknown.join(', '), 'Install the node pack that provides it, eg with ComfyUI-Manager in the Comfy Workflow tab.', '');
         }
         return html;
     }
@@ -1527,6 +1684,18 @@ class FlyPatchHelper {
             button.addEventListener('click', e => {
                 e.stopPropagation();
                 this.downloadModel(button, onDownloaded);
+            });
+        }
+        for (let button of root.querySelectorAll('.flypatch-manual-nodes')) {
+            button.addEventListener('click', e => {
+                e.stopPropagation();
+                flyPatchManualDialog.showNodePack(button.dataset.source, button.dataset.nodes, button.dataset.trusted == 'true');
+            });
+        }
+        for (let button of root.querySelectorAll('.flypatch-manual-model')) {
+            button.addEventListener('click', e => {
+                e.stopPropagation();
+                flyPatchManualDialog.showModel(JSON.parse(button.dataset.model));
             });
         }
     }
