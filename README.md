@@ -1,10 +1,12 @@
 # FlyPatch
 
-A [SwarmUI](https://github.com/mcmonkeyprojects/SwarmUI) extension that makes it easy to add new or modified nodes to any existing SwarmUI generation. No coding or special extensions needed.
+A [SwarmUI](https://github.com/mcmonkeyprojects/SwarmUI) extension that makes it easy to add new or modified nodes to any existing SwarmUI generation flow.
 
 ![The FlyPatch editor: a short patch on the left, Swarm's workflow with the patch applied on the right](docs/image/Screenshot_Editor.png)
 
 Swarm builds a ComfyUI workflow for every generation. FlyPatch lets you change that workflow on the fly: put a node after the decode, swap a sampler setting Swarm doesn't expose, bypass a LoRA, and keep using Swarm's normal Generate tab for everything else.
+
+No need to wait for someone to make yet another extension for the hot new custom nodes that just came out. Add support for them yourself, then share it with others by copy-pasting a few lines of text.
 
 ## What you can do
 
@@ -29,6 +31,24 @@ bypass LoraLoader
 ```
 
 See the [full language reference](docs/FlyPatch_Language.md) for everything a script can do.
+
+## Why a script language?
+
+**"Why does it invent its own language?"**
+
+It was first meant to be a graphical UI, but it quickly became clear that a UI flexible enough would get very complicated and end up recreating large parts of ComfyUI. It would need a save file format anyway. So why not make the saved steps readable by people? That's what a programming language is for.
+
+**"But I don't want to learn this weird language!"**
+
+Perfectly fair, neither do I. That's why the editor is full of small helper buttons that insert code snippets for you. The editor writes most of the code, and you just edit the snippets to do what you want.
+
+**"Why not just use Python, C# or some other existing language?"**
+
+A full language is very hard to sandbox safely, as it can do anything on your computer. And while it would look more familiar, you'd still have to learn its functions for changing workflows, so it would turn into a zoo of unfamiliar function calls. If you know Python, you'll pick up this syntax quickly.
+
+**"But I can't code at all!"**
+
+No problem, you can still use **Diff workflow**: change the workflow in the Comfy Workflow tab, and the editor turns whatever you changed into a FlyPatch script for you. Or have an AI assistant write the script, see [Writing scripts with an AI](#writing-scripts-with-an-ai).
 
 ## Requirements
 
@@ -117,6 +137,21 @@ Scripts can suggest custom nodes and models to download, including scripts that 
 
 The [FlyPatch language reference](docs/FlyPatch_Language.md) covers everything a script can do: selectors, build stages (hooks), slots, settings, model lookup and recipes.
 
+### Writing scripts with an AI
+
+An AI assistant can write a script for you. Copy this prompt, fill in the parts in brackets, and send it:
+
+```
+Write a FlyPatch script for SwarmUI. First read the guide for writing them, and follow it:
+https://github.com/Berni-k/SwarmUI-FlyPatch/blob/main/docs/Writing_Scripts_With_AI.md
+
+What the script should do: [eg sharpen the final image a little, with a setting for how strong]
+Node pack to use (if any): [eg https://github.com/owner/repo]
+Models I use it with: [eg Flux, MiniMax H3, any]
+```
+
+Paste the script it writes into the editor (**Edit Script**) and check the preview. If it shows an error, send the error back to the AI.
+
 ## Updating and uninstalling
 
 - Update, disable or uninstall it in **Server -> Extensions**, then restart SwarmUI. Updating with `git pull` in the extension folder works too.
@@ -149,6 +184,10 @@ First release.
 ## Problems and ideas
 
 Please open an [issue on GitHub](https://github.com/Berni-k/SwarmUI-FlyPatch/issues).
+
+## How it was made
+
+FlyPatch was coded with the help of Claude Opus and manually reviewed. The C# server side and the language were looked over, while the JavaScript got only a lighter look (limited web development experience).
 
 ## License
 
