@@ -642,7 +642,11 @@ class FlyPatchWorkflowView {
         return `flypatch-arrow-${color.replace('#', '')}`;
     }
 
-    /** SVG markup for the faint always-on arcs that show the rough flow, one color per data type. Outputs of nodes with more than one link are skipped to keep it readable, except links to the very next node down. Cached until the layout changes. */
+    /**
+     * SVG markup for the always-on arcs that show the rough flow, one color per data type. Outputs of nodes with more than one link are skipped
+     * to keep it readable, except links to the very next node down; for those (and links whose other end is filtered out), only the part inside
+     * an expanded node is drawn (see stubPaths), so its input or output line doesn't look unconnected. Cached until the layout changes.
+     */
     ghostPaths() {
         if (this.ghostCache != null) {
             return this.ghostCache;
@@ -666,11 +670,13 @@ class FlyPatchWorkflowView {
             let consumers = this.graph.consumers[id] || [];
             let busy = consumers.length > this.maxGhostOutputs;
             for (let c of consumers) {
-                if (busy && c.dst != nextVisible[id]) {
+                if (id == c.dst) {
                     continue;
                 }
-                let link = this.linkGeometry(id, c.index, c.dst, c.input);
+                let color = this.typeColor(this.linkType(id, c.index, c.dst, c.input));
+                let link = busy && c.dst != nextVisible[id] ? null : this.linkGeometry(id, c.index, c.dst, c.input);
                 if (!link) {
+                    paths += this.stubPaths(id, c.index, c.dst, c.input, color, colors, drawn);
                     continue;
                 }
                 let d = this.arcPath(link.start, link.end);
@@ -678,7 +684,6 @@ class FlyPatchWorkflowView {
                     continue;
                 }
                 drawn.add(d);
-                let color = this.typeColor(this.linkType(id, c.index, c.dst, c.input));
                 paths += `<path class="flypatch-wf-arc flypatch-arc-ghost" d="${d}" style="stroke: ${color}" marker-end="url(#${this.markerFor(color, colors)})"/>`;
             }
         }
@@ -686,7 +691,39 @@ class FlyPatchWorkflowView {
         return this.ghostCache;
     }
 
-    /** Draws the ghost arcs, plus full-strength arcs (in their data type colors) for the hovered node's inputs and outputs. Links attach to the exact input/output lines of expanded nodes. */
+    /**
+     * SVG markup for the parts of a link inside expanded nodes, for a link whose arc isn't drawn: from its output line out to the gutter, and from
+     * the gutter into its input line (with the arrowhead), the same pieces a full arc starts and ends with. Collapsed ends get nothing.
+     * @param color The link's line color.
+     * @param colors Set of colors used, for drawLinks' arrowhead markers.
+     * @param drawn Set of path data drawn so far, so several links from one output draw its piece once.
+     */
+    stubPaths(fromId, outIndex, toId, inputName, color, colors, drawn) {
+        let g = this.gutter - 2;
+        let pieces = [];
+        let fromRow = this.rowFor(fromId);
+        let start = fromRow && fromRow.classList.contains('flypatch-expanded') ? this.anchorFor(fromRow, `[data-output="${outIndex}"]`, 'out') : null;
+        if (start && start.sub) {
+            pieces.push({ d: `M ${start.x} ${start.y} L ${g} ${start.y}`, arrow: false });
+        }
+        let toRow = this.rowFor(toId);
+        let end = toRow && toRow.classList.contains('flypatch-expanded') ? this.anchorFor(toRow, `[data-input="${CSS.escape(inputName)}"]`, 'in') : null;
+        if (end && end.sub) {
+            pieces.push({ d: `M ${g} ${end.y} L ${end.x} ${end.y}`, arrow: true });
+        }
+        let paths = '';
+        for (let piece of pieces) {
+            if (drawn.has(piece.d)) {
+                continue;
+            }
+            drawn.add(piece.d);
+            let marker = piece.arrow ? ` marker-end="url(#${this.markerFor(color, colors)})"` : '';
+            paths += `<path class="flypatch-wf-arc flypatch-arc-ghost" d="${piece.d}" style="stroke: ${color}"${marker}/>`;
+        }
+        return paths;
+    }
+
+    /** Draws the ghost arcs (faded while a node is hovered), plus highlighted arcs (in their data type colors) for the hovered node's inputs and outputs. Links attach to the exact input/output lines of expanded nodes. */
     drawLinks() {
         let svg = this.list.querySelector('.flypatch-wf-arcs');
         if (!svg) {
@@ -715,7 +752,7 @@ class FlyPatchWorkflowView {
                     return;
                 }
                 drawn.add(d);
-                // Solid line and arrowhead in the link's data type color (the same color as its ghost line, just full strength).
+                // Solid line and arrowhead in the link's data type color (the same color as its ghost line, a bit thicker; the ghosts fade meanwhile).
                 let typeColor = this.typeColor(this.linkType(fromId, outIndex, toId, inputName));
                 paths += `<path class="flypatch-wf-arc flypatch-arc-hot" d="${d}" style="stroke: ${typeColor}" marker-end="url(#${this.markerFor(typeColor, colors)})"/>`;
             };
