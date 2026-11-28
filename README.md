@@ -159,6 +159,19 @@ Paste the script it writes into the editor (**Edit Script**) and check the previ
 
 ## Changelog
 
+### v1.2 (2026-11-29)
+
+- **+ Add hook** in the editor inserts an `on` block for any build stage, and a purple hook in the workflow preview marks what a stage's slot holds.
+- Ready-to-use MiniMax H3 RefMod scripts: apply a RefMod, or create one from a folder or from prompt images and videos.
+- Script settings can offer the choices of a node input's dropdown, eg the installed models (`param x = "" in Node.input`).
+- New selector filter `X(in @model)`: the nodes in a value's chain, eg the current model's loader.
+- **Install** is only offered for node packs FlyPatch vouches for. Other packs, and models Swarm can't download, get **Manual Download** with step-by-step instructions.
+- Safer scripts: time, size and depth limits, they stop when the generation is interrupted, and `model()` only finds models the user's role allows.
+- A cleaner look that follows the theme, a clearer workflow preview, and a guide for writing scripts with an AI.
+- **Changed:** writing a slot (`@image = ...`, or `splice after @image:`) is now the only way a script changes what Swarm builds on. `reroute` and `splice` on an output a slot holds are an error in build stages, and Swarm's own nodes can only be removed or bypassed in `on raw`.
+- **Changed:** `splice after @slot:` leaves nodes already using the old value as they were, so an `every_model` splice no longer patches a shared model twice.
+- Fixed removing or bypassing a node mid-build leaving Swarm's later steps a missing one, and a name after `from` or `to` in a filter being read as an input.
+
 ### v1.1 (2026-11-24)
 
 - Several scripts at once with **+ Add script**, each with its own settings.
