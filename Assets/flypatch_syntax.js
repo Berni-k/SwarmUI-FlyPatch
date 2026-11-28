@@ -318,6 +318,11 @@ class FlyPatchPopup {
         return true;
     }
 
+    /** HTML for a dialog's header bar (see flypatch.css): its title and a close button (class flypatch-dialog-x) to bind. */
+    static dialogHeadHtml(title) {
+        return `<div class="flypatch-row flypatch-bar"><span class="flypatch-title flypatch-grow">${escapeHtmlNoBr(title)}</span><button class="flypatch-icon-button flypatch-dialog-x" title="Close (Esc)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button></div>`;
+    }
+
     /** Places a fixed-position popup below (or above, if there's no room) an anchor element, kept inside the window. */
     static placeNear(elem, anchor, preferAbove = false) {
         let rect = anchor.getBoundingClientRect();

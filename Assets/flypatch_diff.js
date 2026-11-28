@@ -8,34 +8,34 @@ class FlyPatchDiffDialog {
         /** Sequence number of the latest request (older responses are ignored). */
         this.seq = 0;
         let html = `
-        <div class="flypatch-diff-overlay" style="display: none;">
-            <div class="flypatch-diff-panel" role="dialog" aria-label="Diff workflow">
-                <div class="flypatch-diff-head">
-                    <span class="flypatch-diff-title">Diff workflow</span>
-                    <span class="flypatch-spacer"></span>
-                    <button class="flypatch-diff-x" title="Close (Esc)">&times;</button>
+        <div class="flypatch-overlay" style="display: none;">
+            <div class="flypatch-panel flypatch-dialog" role="dialog" aria-label="Diff workflow">
+                ${FlyPatchPopup.dialogHeadHtml('Diff workflow')}
+                <div class="flypatch-dialog-body flypatch-stack">
+                    <p class="flypatch-muted">Turns changes you make to a workflow in ComfyUI into a patch: it compares your workflow with the one Swarm builds for the current Generate settings.</p>
+                    <ol>
+                        <li class="flypatch-box flypatch-stack">
+                            <div><b>Send Swarm's workflow to ComfyUI.</b> It's the one the current Generate settings build, without your patch.</div>
+                            <div class="flypatch-row"><button class="basic-button flypatch-diff-send-button" title="Load Swarm's workflow (without the patch) into the Comfy Workflow tab and switch there">Send to ComfyUI</button></div>
+                        </li>
+                        <li class="flypatch-box">
+                            <b>Change it in the Comfy Workflow tab.</b> Leave the Generate settings as they are, so both workflows start from the same settings.
+                        </li>
+                        <li class="flypatch-box flypatch-stack flypatch-step-import flypatch-diff-drop">
+                            <div><b>Come back and import it</b> (the editor reopens here). Or drop a saved workflow <code>.json</code> here.</div>
+                            <div class="flypatch-row">
+                                <button class="basic-button flypatch-diff-comfy-button" title="Use the workflow open in the Comfy Workflow tab">From Comfy tab</button>
+                                <button class="basic-button flypatch-diff-file-button">Choose file...</button>
+                                <input type="file" class="flypatch-diff-file" accept=".json,application/json" style="display: none;">
+                            </div>
+                        </li>
+                    </ol>
+                    <div class="flypatch-stack flypatch-diff-result"></div>
                 </div>
-                <div class="flypatch-diff-intro">Turns changes you make to a workflow in ComfyUI into a patch: it compares your workflow with the one Swarm builds for the current Generate settings.</div>
-                <ol class="flypatch-diff-steps">
-                    <li class="flypatch-diff-step flypatch-step-send">
-                        <div><b>Send Swarm's workflow to ComfyUI.</b> It's the one the current Generate settings build, without your patch.</div>
-                        <button class="basic-button flypatch-diff-send-button" title="Load Swarm's workflow (without the patch) into the Comfy Workflow tab and switch there">Send to ComfyUI</button>
-                    </li>
-                    <li class="flypatch-diff-step">
-                        <div><b>Change it in the Comfy Workflow tab.</b> Leave the Generate settings as they are, so both workflows start from the same settings.</div>
-                    </li>
-                    <li class="flypatch-diff-step flypatch-step-import flypatch-diff-drop">
-                        <div><b>Come back and import it</b> (the editor reopens here). Or drop a saved workflow <code>.json</code> here.</div>
-                        <button class="basic-button flypatch-diff-comfy-button" title="Use the workflow open in the Comfy Workflow tab">From Comfy tab</button>
-                        <button class="basic-button flypatch-diff-file-button">Choose file...</button>
-                        <input type="file" class="flypatch-diff-file" accept=".json,application/json" style="display: none;">
-                    </li>
-                </ol>
-                <div class="flypatch-diff-result"></div>
-                <div class="flypatch-diff-actions">
+                <div class="flypatch-row flypatch-bar flypatch-bar-footer">
                     <button class="basic-button flypatch-diff-replace" disabled title="Replace the whole script with the generated patch">Replace script</button>
                     <button class="basic-button flypatch-diff-insert" disabled title="Add the generated patch to your script">Insert at cursor</button>
-                    <span class="flypatch-spacer"></span>
+                    <span class="flypatch-grow"></span>
                     <button class="basic-button flypatch-diff-cancel">Cancel</button>
                 </div>
             </div>
@@ -50,7 +50,7 @@ class FlyPatchDiffDialog {
         this.resultElem = q('.flypatch-diff-result');
         this.replaceButton = q('.flypatch-diff-replace');
         this.insertButton = q('.flypatch-diff-insert');
-        q('.flypatch-diff-x').addEventListener('click', () => this.close());
+        q('.flypatch-dialog-x').addEventListener('click', () => this.close());
         q('.flypatch-diff-cancel').addEventListener('click', () => this.close());
         q('.flypatch-diff-file-button').addEventListener('click', () => this.fileInput.click());
         q('.flypatch-diff-comfy-button').addEventListener('click', () => this.fromComfyTab());
@@ -134,7 +134,7 @@ class FlyPatchDiffDialog {
     showStatus(text, isError = false) {
         this.result = null;
         this.setButtons(false);
-        this.resultElem.innerHTML = `<div class="flypatch-diff-status${isError ? ' flypatch-error' : ''}">${escapeHtml(text)}</div>`;
+        this.resultElem.innerHTML = `<div class="flypatch-muted${isError ? ' flypatch-tone-error flypatch-tone-text' : ''}">${escapeHtml(text)}</div>`;
     }
 
     /** Reads a dropped or chosen file and compares it. */
@@ -193,9 +193,9 @@ class FlyPatchDiffDialog {
     listHtml(items, max = 8) {
         let html = items.slice(0, max).map(i => `<li>${escapeHtml(i)}</li>`).join('');
         if (items.length > max) {
-            html += `<li class="flypatch-diff-more">+${items.length - max} more</li>`;
+            html += `<li>+${items.length - max} more</li>`;
         }
-        return `<ul class="flypatch-diff-list">${html}</ul>`;
+        return `<ul class="flypatch-muted">${html}</ul>`;
     }
 
     /** Counts repeated names, eg ['A', 'A', 'B'] becomes ['A ×2', 'B']. */
@@ -215,40 +215,40 @@ class FlyPatchDiffDialog {
     render() {
         let data = this.result;
         let matched = data.matched_by_id + data.matched_by_structure;
-        let html = `<div class="flypatch-diff-summary">`;
+        let html = `<div class="flypatch-stack">`;
         let how = data.matched_by_structure > 0 ? ` (${data.matched_by_id} by ID, ${data.matched_by_structure} by their links)` : '';
         html += `<div><b>${matched}</b> of ${data.original_count} Swarm nodes matched${how}, from ${escapeHtml(data.source)}${data.format == 'ui' ? ' (saved workflow, converted)' : ''}.</div>`;
         if (data.new_nodes.length > 0) {
-            html += `<div class="flypatch-diff-new">New: ${escapeHtml(this.countNames(data.new_nodes).join(', '))}</div>`;
+            html += `<div class="flypatch-tone-ok flypatch-tone-text">New: ${escapeHtml(this.countNames(data.new_nodes).join(', '))}</div>`;
         }
         if (data.removed_nodes.length > 0) {
-            html += `<div class="flypatch-diff-removed">Removed: ${escapeHtml(this.countNames(data.removed_nodes).join(', '))}</div>`;
+            html += `<div class="flypatch-tone-error flypatch-tone-text">Removed: ${escapeHtml(this.countNames(data.removed_nodes).join(', '))}</div>`;
         }
         html += '</div>';
         if (data.verify_error) {
-            html += `<div class="flypatch-diff-verify flypatch-error">The generated patch fails: ${escapeHtml(data.verify_error)}</div>`;
+            html += `<div class="flypatch-tone-error flypatch-tone-text">The generated patch fails: ${escapeHtml(data.verify_error)}</div>`;
         }
         else if (data.remaining && data.remaining.length == 0) {
             // All good: keep it short (only problems need explaining). Nothing to say when there's nothing to patch.
             if (data.statements.length > 0) {
-                html += `<div class="flypatch-diff-verify flypatch-ok">✓ Patch verified.</div>`;
+                html += `<div class="flypatch-tone-ok flypatch-tone-text">✓ Patch verified.</div>`;
             }
         }
         else if (data.remaining) {
-            html += `<div class="flypatch-diff-verify flypatch-warn">Checked: ${data.remaining.length}${data.remaining.length >= 20 ? '+' : ''} difference${data.remaining.length == 1 ? '' : 's'} the patch doesn't cover:</div>${this.listHtml(data.remaining)}`;
+            html += `<div class="flypatch-tone-warn flypatch-tone-text">Checked: ${data.remaining.length}${data.remaining.length >= 20 ? '+' : ''} difference${data.remaining.length == 1 ? '' : 's'} the patch doesn't cover:</div>${this.listHtml(data.remaining)}`;
         }
         if (data.notes.length > 0) {
-            html += `<div class="flypatch-diff-notes">Notes:</div>${this.listHtml(data.notes)}`;
+            html += `<div class="flypatch-muted">Notes:</div>${this.listHtml(data.notes)}`;
         }
         if (data.params.length > 0) {
-            html += `<div class="flypatch-diff-params"><div title="These values come from Swarm parameters, so they're left out of the patch and keep following your Generate settings. Tick one to fix it in the patch instead.">Include Swarm parameters in the patch:</div>`;
+            html += `<div class="flypatch-stack"><div class="flypatch-muted" title="These values come from Swarm parameters, so they're left out of the patch and keep following your Generate settings. Tick one to fix it in the patch instead.">Include Swarm parameters in the patch:</div>`;
             for (let i = 0; i < data.params.length; i++) {
                 let p = data.params[i];
-                html += `<label class="flypatch-diff-param-row"><input type="checkbox" class="flypatch-diff-param" data-index="${i}"> <span class="flypatch-diff-param-name">${escapeHtml(p.node)}.${escapeHtml(p.input)}</span> <span class="flypatch-diff-param-from">(${escapeHtml(p.param)})</span> ${escapeHtml(p.from)} → ${escapeHtml(p.to)}</label>`;
+                html += `<div><label><input type="checkbox" class="flypatch-diff-param" data-index="${i}"> <span class="flypatch-mono">${escapeHtml(p.node)}.${escapeHtml(p.input)}</span> <span class="flypatch-muted">(${escapeHtml(p.param)})</span> ${escapeHtml(p.from)} → ${escapeHtml(p.to)}</label></div>`;
             }
             html += '</div>';
         }
-        html += '<pre class="flypatch-diff-code"></pre>';
+        html += '<pre class="flypatch-code flypatch-diff-code"></pre>';
         this.resultElem.innerHTML = html;
         this.renderCode();
     }

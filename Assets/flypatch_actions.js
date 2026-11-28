@@ -292,7 +292,7 @@ class FlyPatchMenu extends FlyPatchPopup {
      * @param host Element to put the menu in.
      */
     constructor(host) {
-        super(createDiv(null, 'flypatch-menu'), host);
+        super(createDiv(null, 'flypatch-panel flypatch-scroll flypatch-menu'), host);
         /** Called with the chosen item's code, and the item itself. */
         this.onPick = null;
         /** Current items. */
@@ -320,15 +320,17 @@ class FlyPatchMenu extends FlyPatchPopup {
         this.anchor = anchor;
         this.items = menu.items;
         this.onPick = onPick;
-        let html = `<div class="flypatch-menu-title">${escapeHtmlNoBr(menu.title)}</div>`;
+        let html = `<div class="flypatch-muted flypatch-bar">${escapeHtmlNoBr(menu.title)}</div>`;
         if (menu.items.length == 0) {
-            html += `<div class="flypatch-menu-empty">No actions.</div>`;
+            html += `<div class="flypatch-empty">No actions.</div>`;
         }
+        // Each entry's edge shows its category: hook blocks, adding nodes, changing them, removing them (helpers like naming have none).
+        let tones = { hook: 'flypatch-tone-hook', add: 'flypatch-tone-ok', change: 'flypatch-tone-warn', remove: 'flypatch-tone-error' };
         for (let i = 0; i < menu.items.length; i++) {
             let item = menu.items[i];
-            let kindClass = item.kind ? ` flypatch-kind-${item.kind}` : '';
-            let detailHtml = item.detail ? `<div class="flypatch-menu-detail">${escapeHtmlNoBr(item.detail)}</div>` : '';
-            html += `<div class="flypatch-menu-item${kindClass}" data-index="${i}"><div class="flypatch-menu-label">${escapeHtmlNoBr(item.label)}</div>${detailHtml}<pre class="flypatch-menu-code">${flyPatchSyntax.toHtml(item.code)}</pre></div>`;
+            let tone = tones[item.kind] ? ` ${tones[item.kind]}` : '';
+            let detailHtml = item.detail ? `<div class="flypatch-muted flypatch-lines">${escapeHtmlNoBr(item.detail)}</div>` : '';
+            html += `<div class="flypatch-menu-item flypatch-box flypatch-edge flypatch-stack${tone}" data-index="${i}"><div>${escapeHtmlNoBr(item.label)}</div>${detailHtml}<pre class="flypatch-code flypatch-lines">${flyPatchSyntax.toHtml(item.code)}</pre></div>`;
         }
         this.elem.innerHTML = html;
         this.elem.style.display = 'block';
@@ -343,10 +345,10 @@ class FlyPatchNodePicker extends FlyPatchPopup {
      * @param snippets The FlyPatchSnippets builder.
      */
     constructor(host, snippets) {
-        super(createDiv(null, 'flypatch-picker'), host);
+        super(createDiv(null, 'flypatch-panel flypatch-stack flypatch-picker'), host);
         /** Snippet builder. */
         this.snippets = snippets;
-        this.elem.innerHTML = `<input type="text" class="auto-input-text flypatch-picker-search" placeholder="Search nodes by name or category..." autocomplete="off"><div class="flypatch-picker-body"><div class="flypatch-picker-results"></div><pre class="flypatch-picker-preview"></pre></div>`;
+        this.elem.innerHTML = `<input type="text" class="auto-input-text flypatch-picker-search" placeholder="Search nodes by name or category..." autocomplete="off"><div class="flypatch-picker-body"><div class="flypatch-grow flypatch-scroll flypatch-picker-results"></div><pre class="flypatch-code flypatch-grow flypatch-picker-preview"></pre></div>`;
         this.search = this.elem.querySelector('.flypatch-picker-search');
         this.resultsElem = this.elem.querySelector('.flypatch-picker-results');
         this.preview = this.elem.querySelector('.flypatch-picker-preview');
@@ -408,11 +410,11 @@ class FlyPatchNodePicker extends FlyPatchPopup {
         this.selected = 0;
         let html = '';
         if (Object.keys(classes).length == 0) {
-            html = this.snippets.editor.nodeInfoPending ? `<div class="flypatch-menu-empty">Loading node info...</div>` : `<div class="flypatch-menu-empty">No node info available yet (is a ComfyUI backend running? It may still be starting - try again in a moment)</div>`;
+            html = this.snippets.editor.nodeInfoPending ? `<div class="flypatch-empty">Loading node info...</div>` : `<div class="flypatch-empty">No node info available yet (is a ComfyUI backend running? It may still be starting - try again in a moment)</div>`;
         }
         for (let i = 0; i < this.results.length; i++) {
             let name = this.results[i];
-            html += `<div class="flypatch-picker-item" data-index="${i}"><span class="flypatch-picker-name">${escapeHtmlNoBr(name)}</span><span class="flypatch-picker-cat">${escapeHtmlNoBr(classes[name].c || '')}</span></div>`;
+            html += `<div class="flypatch-row flypatch-list-item flypatch-picker-item" data-index="${i}"><span class="flypatch-ellipsis">${escapeHtmlNoBr(name)}</span><span class="flypatch-muted flypatch-ellipsis">${escapeHtmlNoBr(classes[name].c || '')}</span></div>`;
         }
         this.resultsElem.innerHTML = html;
         this.renderSelection();
@@ -421,9 +423,9 @@ class FlyPatchNodePicker extends FlyPatchPopup {
     /** Highlights the selected result and shows its snippet preview. */
     renderSelection() {
         for (let item of this.resultsElem.querySelectorAll('.flypatch-picker-item')) {
-            item.classList.toggle('flypatch-picker-selected', parseInt(item.dataset.index) == this.selected);
+            item.classList.toggle('flypatch-selected', parseInt(item.dataset.index) == this.selected);
         }
-        let selectedElem = this.resultsElem.querySelector('.flypatch-picker-selected');
+        let selectedElem = this.resultsElem.querySelector('.flypatch-selected');
         if (selectedElem) {
             selectedElem.scrollIntoView({ block: 'nearest' });
         }

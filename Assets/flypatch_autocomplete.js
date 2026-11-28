@@ -7,7 +7,7 @@ class FlyPatchAutocomplete extends FlyPatchPopup {
      * @param getWorkflowClasses Function returning {class: node count} for the workflow being previewed, or null if there's none yet.
      */
     constructor(textarea, host, getClasses, getWorkflowClasses = () => null) {
-        super(createDiv(null, 'flypatch-ac-popup'), host);
+        super(createDiv(null, 'flypatch-panel flypatch-ac-popup'), host);
         /** The editor textarea. */
         this.textarea = textarea;
         /** Element that holds the popup. */
@@ -17,9 +17,9 @@ class FlyPatchAutocomplete extends FlyPatchPopup {
         /** Returns the classes in the previewed workflow with their node counts, or null. */
         this.getWorkflowClasses = getWorkflowClasses;
         /** The scrolling suggestion list. */
-        this.list = createDiv(null, 'flypatch-ac-list');
+        this.list = createDiv(null, 'flypatch-scroll flypatch-ac-list');
         /** The description of the highlighted suggestion. */
-        this.docElem = createDiv(null, 'flypatch-ac-doc');
+        this.docElem = createDiv(null, 'flypatch-muted flypatch-scroll flypatch-lines flypatch-ac-doc');
         this.elem.appendChild(this.list);
         this.elem.appendChild(this.docElem);
         /** Current suggestions: {label, detail, insert, doc}, where doc is optional text or a function returning text. */
@@ -119,11 +119,11 @@ class FlyPatchAutocomplete extends FlyPatchPopup {
         let html = '';
         for (let i = 0; i < this.items.length; i++) {
             let item = this.items[i];
-            html += `<div class="flypatch-ac-item${i == this.selected ? ' flypatch-ac-selected' : ''}" data-index="${i}"><span class="flypatch-ac-label">${escapeHtmlNoBr(item.label)}</span><span class="flypatch-ac-detail">${escapeHtmlNoBr(item.detail || '')}</span></div>`;
+            html += `<div class="flypatch-row flypatch-list-item flypatch-ac-item${i == this.selected ? ' flypatch-selected' : ''}" data-index="${i}"><span class="flypatch-ellipsis">${escapeHtmlNoBr(item.label)}</span><span class="flypatch-muted flypatch-ellipsis">${escapeHtmlNoBr(item.detail || '')}</span></div>`;
         }
         this.list.innerHTML = html;
         this.elem.style.display = 'block';
-        let selectedElem = this.list.querySelector('.flypatch-ac-selected');
+        let selectedElem = this.list.querySelector('.flypatch-selected');
         if (selectedElem) {
             selectedElem.scrollIntoView({ block: 'nearest' });
         }

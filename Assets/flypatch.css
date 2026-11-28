@@ -1,18 +1,23 @@
-/* ---------- Theme-derived status colors ----------
-   Swarm themes define --green/--yellow/--red, mostly as pure #00ff00/#ffff00/#ff0000 (a few, like Catppuccin, are pastel).
-   FlyPatch keeps each theme's hue but mixes in its soft text color, so status colors (new/changed/removed, errors,
-   snippet categories) stay recognizable without being neon. On light themes --text-soft is dark, so the mix also darkens
-   neon colors enough to stay readable on a light background. */
-.flypatch-modal {
+/* FlyPatch's look is a few shared pieces that the markup (in the JS) combines: boxes, panels, bars, code, buttons and list items, layout
+   helpers, text styles, and tones. The sections after those only hold what the shared pieces can't: sizes, positions, and the editor's
+   and workflow view's own geometry. Prefer adding a shared class to the markup over a new rule here. */
+
+/* ---------- Variables ----------
+   Status colors: Swarm themes define --green/--yellow/--red, mostly as pure #00ff00/#ffff00/#ff0000 (a few, like Catppuccin, are pastel).
+   FlyPatch keeps each theme's hue but mixes in its soft text color, so they stay recognizable without being neon. On light themes
+   --text-soft is dark, so the mix also darkens neon colors enough to stay readable on a light background.
+   Syntax highlight palette: Swarm themes say whether they're dark (Swarm then loads its dark or light Bootstrap, which sets the page's
+   color-scheme), so light-dark() picks a light palette on light themes and a dark one on dark themes. Browsers without light-dark() keep the
+   dark palette declared first. */
+:root {
     --flypatch-green: color-mix(in oklab, var(--green, #98c379) 60%, var(--text-soft, #888));
     --flypatch-yellow: color-mix(in oklab, var(--yellow, #e5c07b) 60%, var(--text-soft, #888));
     --flypatch-red: color-mix(in oklab, var(--red, #e06c75) 60%, var(--text-soft, #888));
-}
-
-/* ---------- Syntax highlight palette ----------
-   Swarm themes say whether they're dark (Swarm then loads its dark or light Bootstrap, which sets the page's color-scheme), so light-dark()
-   picks a light palette on light themes and a dark one on dark themes. Browsers without light-dark() keep the dark palette declared first. */
-.flypatch-modal, .flypatch-menu {
+    /* The theme accent mixed with its text color: keeps the theme's tint, but stays readable on any background (raw --emphasis can be dark). */
+    --flypatch-accent: color-mix(in srgb, var(--emphasis) 40%, var(--text));
+    /* Background of the highlighted entry in lists and menus. */
+    --flypatch-selected: var(--box-selected-background, color-mix(in srgb, var(--emphasis) 30%, transparent));
+    --flypatch-mono: var(--font-monospace), monospace;
     --flypatch-hl-string: #98c379;
     --flypatch-hl-number: #d19a66;
     --flypatch-hl-keyword: #c678dd;
@@ -29,26 +34,253 @@
     --flypatch-hl-slot: light-dark(#e45649, #e06c75);
 }
 
-/* ---------- Syntax highlight overlay ---------- */
-.flypatch-hl-wrap {
-    position: relative;
-    width: 100%;
+/* ---------- Boxes ---------- */
+/* An outlined card: workflow nodes, menu entries, warnings, the Diff steps, and scripts in the group when there are several. */
+.flypatch-box {
+    padding: 0.3rem 0.5rem;
+    border: 1px solid var(--light-border);
+    border-radius: 4px;
 }
-.flypatch-hl-layer {
-    position: absolute;
+/* A floating box: menus, the node picker, autocomplete, dialogs. */
+.flypatch-panel {
+    background: var(--popup-back, var(--background-soft));
+    border: 1px solid var(--light-border);
+    border-radius: 6px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+}
+/* Dims the page behind a dialog and holds the dialog near the top. Above the editor and its menus. */
+.flypatch-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1090;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 4vh 16px;
+    background: rgba(0, 0, 0, 0.45);
+}
+/* A dialog: a header bar, a scrolling body, and optionally a footer bar. */
+.flypatch-dialog {
+    width: 44rem;
+    max-width: 100%;
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+}
+.flypatch-dialog-body {
+    overflow-y: auto;
+    padding: 0.6rem 0.75rem;
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+}
+.flypatch-dialog-body :is(p, ol, ul) {
+    margin-bottom: 0;
+}
+.flypatch-dialog-body :is(ol, ul) {
+    padding-left: 1.25rem;
+}
+.flypatch-dialog-body ol > li + li {
+    margin-top: 0.4rem;
+}
+/* A line of controls with a line under it (toolbars, headers; with flypatch-row), or a title alone. flypatch-bar-footer puts the line above. */
+.flypatch-bar {
+    flex-wrap: wrap;
+    padding: 0.4rem 0.75rem;
+    border-bottom: 1px solid var(--light-border);
+}
+.flypatch-bar-footer {
+    border-bottom: none;
+    border-top: 1px solid var(--light-border);
+}
+/* A block of code: snippet previews, generated patches, logged nodes, commands to copy. */
+.flypatch-code {
     margin: 0;
-    pointer-events: none;
-    overflow: hidden;
+    padding: 3px 6px;
+    border-radius: 4px;
+    background: var(--background);
     color: var(--text);
-    z-index: 0;
-    background: transparent;
+    font-family: var(--flypatch-mono);
+    font-size: 0.75rem;
+    line-height: 1.4;
+    white-space: pre;
+    tab-size: 4;
+    overflow: auto;
 }
+.flypatch-code code,
 .flypatch-hl-layer code {
     font: inherit;
     color: inherit;
     background: none;
     padding: 0;
     white-space: inherit;
+}
+/* A small icon button (wrench, hook, copy, close): plain until hovered. Its icon takes the button's tone, if it has one. */
+.flypatch-icon-button {
+    flex: none;
+    padding: 1px 3px;
+    line-height: 1;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--flypatch-tone, var(--text-soft));
+    cursor: pointer;
+}
+.flypatch-icon-button:hover {
+    border-color: var(--light-border);
+    background: var(--background);
+    color: var(--flypatch-tone, var(--text));
+}
+/* An entry in a pick list (autocomplete, node picker; with flypatch-row): its name, and muted details on the right. */
+.flypatch-list-item {
+    justify-content: space-between;
+    padding: 2px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.flypatch-list-item > .flypatch-muted {
+    max-width: 50%;
+}
+.flypatch-selected,
+.flypatch-menu-item:hover {
+    background: var(--flypatch-selected);
+}
+
+/* ---------- Layout ---------- */
+.flypatch-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+}
+.flypatch-row > .basic-button:not(.flypatch-grow) {
+    flex: none;
+    white-space: nowrap;
+}
+.flypatch-col {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+.flypatch-grow {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+}
+.flypatch-scroll {
+    overflow: auto;
+}
+/* Puts a small gap between its children. Empty ones (eg a script's settings before they're built) take no space. */
+.flypatch-stack > * + * {
+    margin-top: 0.4rem;
+}
+.flypatch-stack > div:empty {
+    display: none;
+}
+/* A later part of a dialog, set apart from the one before it. */
+.flypatch-section {
+    margin-top: 1rem;
+}
+
+/* ---------- Text ---------- */
+.flypatch-soft {
+    color: var(--text-soft);
+}
+/* Secondary text: hints, counts, notes, details, labels. */
+.flypatch-muted {
+    color: var(--text-soft);
+    font-size: 0.8rem;
+}
+.flypatch-mono {
+    font-family: var(--flypatch-mono);
+}
+.flypatch-title {
+    font-weight: 600;
+}
+.flypatch-ellipsis {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* Keeps the text's line breaks and wraps long lines anywhere. */
+.flypatch-lines {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+/* Stands in for content that isn't there (yet): no preview, no actions, no patch. */
+.flypatch-empty {
+    padding: 0.6rem 0.75rem;
+    color: var(--text-soft);
+    font-style: italic;
+}
+.flypatch-link {
+    color: var(--flypatch-accent);
+    text-decoration: none;
+    cursor: pointer;
+}
+.flypatch-link:hover {
+    color: var(--text);
+    text-decoration: underline;
+}
+
+/* ---------- Tones ----------
+   A tone is the color an element is marked with: its edge (flypatch-edge), tint (flypatch-tint), badge, icon, or its text (flypatch-tone-text).
+   It isn't inherited, so a mark only shows on the element that has the tone. */
+@property --flypatch-tone {
+    syntax: '*';
+    inherits: false;
+}
+.flypatch-tone-ok {
+    --flypatch-tone: var(--flypatch-green);
+}
+.flypatch-tone-warn {
+    --flypatch-tone: var(--flypatch-yellow);
+}
+.flypatch-tone-error {
+    --flypatch-tone: var(--flypatch-red);
+}
+.flypatch-tone-soft {
+    --flypatch-tone: var(--text-soft);
+}
+.flypatch-tone-accent {
+    --flypatch-tone: var(--emphasis);
+}
+.flypatch-tone-hook {
+    --flypatch-tone: var(--flypatch-hl-keyword);
+}
+.flypatch-tone-text {
+    color: var(--flypatch-tone);
+}
+.flypatch-tint {
+    background: color-mix(in srgb, var(--flypatch-tone) 15%, transparent);
+}
+/* A colored left edge, in the tone if there is one. */
+.flypatch-edge {
+    border-left: 3px solid var(--flypatch-tone, var(--light-border));
+}
+.flypatch-badge {
+    padding: 0 0.35rem;
+    border-radius: 4px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--flypatch-tone);
+    background: color-mix(in srgb, var(--flypatch-tone) 30%, transparent);
+}
+
+/* ---------- Syntax highlighting ---------- */
+.flypatch-hl-wrap {
+    position: relative;
+    width: 100%;
+}
+.flypatch-hl-layer {
+    position: absolute;
+    z-index: 0;
+    margin: 0;
+    overflow: hidden;
+    pointer-events: none;
+    color: var(--text);
+    background: transparent;
 }
 .flypatch-hl-input {
     position: relative;
@@ -68,54 +300,48 @@
     background: rgba(120, 160, 255, 0.35);
     background: color-mix(in srgb, var(--emphasis) 35%, transparent);
 }
-.flypatch-comment {
+.flypatch-comment,
+.flypatch-punct {
     color: var(--text-soft);
+}
+.flypatch-comment {
     font-style: italic;
 }
 .flypatch-string {
     color: var(--flypatch-hl-string);
 }
-.flypatch-number {
-    color: var(--flypatch-hl-number);
-}
-.flypatch-keyword {
-    color: var(--flypatch-hl-keyword);
-    font-weight: 600;
-}
+.flypatch-number,
 .flypatch-constant {
     color: var(--flypatch-hl-number);
-    font-weight: 600;
 }
+.flypatch-keyword,
+.flypatch-op,
 .flypatch-hook {
     color: var(--flypatch-hl-keyword);
-    text-decoration: underline;
-    text-decoration-color: color-mix(in srgb, var(--flypatch-hl-keyword) 50%, transparent);
 }
 .flypatch-class {
     color: var(--flypatch-hl-class);
 }
-.flypatch-field {
-    color: var(--flypatch-hl-field);
-}
-.flypatch-function {
-    color: var(--flypatch-hl-function);
-}
-.flypatch-builtin {
-    color: var(--flypatch-hl-function);
-    font-weight: 600;
-}
-.flypatch-slot {
-    color: var(--flypatch-hl-slot);
-    font-weight: 600;
-}
+.flypatch-field,
 .flypatch-member {
     color: var(--flypatch-hl-field);
 }
-.flypatch-op {
-    color: var(--flypatch-hl-keyword);
+.flypatch-function,
+.flypatch-builtin {
+    color: var(--flypatch-hl-function);
 }
-.flypatch-punct {
-    color: var(--text-soft);
+.flypatch-slot {
+    color: var(--flypatch-hl-slot);
+}
+.flypatch-keyword,
+.flypatch-constant,
+.flypatch-builtin,
+.flypatch-slot {
+    font-weight: 600;
+}
+.flypatch-hook {
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--flypatch-hl-keyword) 50%, transparent);
 }
 
 /* ---------- The FlyPatch group ---------- */
@@ -124,7 +350,6 @@
 .flypatch-hidden-param {
     display: none !important;
 }
-/* The rest of the group is Swarm's own inputs; these place them, and style each script's description and the notes above Edit Script. */
 /* A full-width item of Swarm's (wrapping, flex) group content, like its wide parameters; min-width 0 so long text wraps instead of
    stretching the group. */
 .flypatch-group {
@@ -132,9 +357,9 @@
     min-width: 0;
     box-sizing: border-box;
 }
-.flypatch-script-desc {
-    font-size: 0.85rem;
-    margin: 0.2rem 0 0.3rem;
+/* The settings are nested in the group's own container, so they don't get the spacing Swarm gives a group's parameters; this adds it back. */
+.flypatch-param-controls > .flypatch-pc-row > .auto-input {
+    padding: 5px 0;
 }
 /* FlyPatch scripts in an image's info (FlyPatch Script and FlyPatch Prompt Scripts): a few lines that scroll, as whole scripts can push the
    image out of view. Swarm marks a value only by its parameter's description, so the titles here are how those start (FlyPatchExtension.cs). */
@@ -153,152 +378,8 @@
 .param_view_block:has(.param_view_name[title^="The FlyPatch script that modifies"]) .param_view br {
     display: none;
 }
-.flypatch-group-info {
-    font-size: 0.8rem;
-    color: var(--text-soft);
-    margin-bottom: 0.3rem;
-}
-/* Missing nodes and models (in the editor's messages and the FlyPatch group): a yellow warning, its name on one line and its small Install or Download button under it. */
-.flypatch-missing-line {
-    margin: 0.25rem 0;
-    padding: 0.15rem 0.4rem;
-    border-left: 2px solid var(--yellow, #e5c07b);
-    border-radius: 2px;
-    background: color-mix(in srgb, var(--yellow, #e5c07b) 10%, transparent);
-    color: color-mix(in oklab, var(--yellow, #e5c07b) 75%, var(--text));
-}
-.flypatch-missing-text {
-    overflow-wrap: anywhere;
-}
-.flypatch-missing-action {
-    margin-top: 0.15rem;
-}
-.flypatch-missing-line .basic-button {
-    padding: 0 0.5rem;
-    font-size: 0.8rem;
-}
-/* The Manual Download popup: how to install a node pack or a model by hand. Above the editor and its small popups. */
-.flypatch-manual-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 1090;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 1rem;
-    background: rgba(0, 0, 0, 0.5);
-}
-.flypatch-manual-dialog {
-    width: 40rem;
-    max-width: 100%;
-    max-height: 100%;
-    overflow-y: auto;
-    padding: 0.75rem 1rem;
-    background: var(--popup-back, var(--background-soft));
-    border: 1px solid var(--light-border);
-    border-radius: 6px;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
-    overflow-wrap: anywhere;
-}
-.flypatch-manual-title {
-    font-weight: 600;
-    margin-bottom: 0.5rem;
-}
-.flypatch-manual-body ol {
-    padding-left: 1.25rem;
-    margin-bottom: 0;
-}
-/* A second way to do it (eg 'By hand' after ComfyUI-Manager): set apart from the one above it. */
-.flypatch-manual-body .flypatch-manual-section {
-    margin-top: 1.5rem;
-}
-.flypatch-manual-body li {
-    margin-bottom: 0.4rem;
-}
-.flypatch-manual-command {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    margin: 0.25rem 0;
-    padding: 0.2rem 0.4rem;
-    border-radius: 3px;
-    background: var(--background);
-}
-.flypatch-manual-command-label {
-    flex: none;
-    min-width: 3rem;
-    color: var(--text-soft);
-    font-size: 0.8rem;
-}
-.flypatch-manual-command code {
-    flex: 1;
-    user-select: all;
-    font-family: var(--font-monospace), monospace;
-}
-.flypatch-manual-command .basic-button {
-    flex: none;
-    padding: 0 0.5rem;
-    font-size: 0.8rem;
-}
-.flypatch-manual-buttons {
-    display: flex;
-    justify-content: flex-end;
-    margin-top: 0.5rem;
-}
-/* The kept prompt-tag scripts line: its small button sits on its own line under the names. */
-.flypatch-prompt-scripts .basic-button {
-    display: block;
-    margin-top: 0.2rem;
-    font-size: 0.8rem;
-}
-/* The only button in the group, so it takes the full width; the gap under it sets the script's settings apart. */
-/* One row per script. With several, each sits in its own outlined box with an accent edge, so it's clear where one ends; a single script stays plain. */
-.flypatch-several .flypatch-script-row {
-    border: 1px solid var(--light-border);
-    border-left: 3px solid var(--emphasis);
-    border-radius: 0.5rem;
-    padding: 0.4rem 0.6rem 0.1rem;
-    margin-bottom: 0.8rem;
-}
-.flypatch-several .flypatch-script-add.basic-button {
-    margin-top: 0;
-}
-/* Edit Script (and Remove, with several scripts) under each script. */
-.flypatch-row-buttons {
-    display: flex;
-    gap: 0.4rem;
-    margin-bottom: 0.9rem;
-}
-.flypatch-row-buttons .flypatch-script-edit.basic-button {
-    flex: 1;
-}
-.flypatch-row-buttons .flypatch-script-remove.basic-button {
-    flex: 0 0 auto;
-}
-/* Tiny up/down buttons for the order the scripts run in; grayed out at the ends. */
-.flypatch-row-buttons .flypatch-script-move.basic-button {
-    flex: 0 0 auto;
-    padding: 0 0.4rem;
-    font-size: 0.7rem;
-}
-.flypatch-row-buttons .flypatch-script-move.basic-button:disabled {
-    opacity: 0.35;
-    cursor: default;
-}
-/* Small and to the side, so it isn't mistaken for a script's Edit Script button. */
-.flypatch-script-add.basic-button {
-    display: inline-block;
-    width: auto;
-    padding: 0.1rem 0.6rem;
-    font-size: 0.8rem;
-    margin: -0.4rem 0 0.9rem;
-}
-/* The settings are nested in the group's own container, so they don't get the spacing Swarm gives a group's parameters; this adds it back. */
-.flypatch-param-controls > .flypatch-pc-row > .auto-input {
-    padding: 5px 0;
-}
 
-/* ---------- Editor modal ---------- */
+/* ---------- Editor ---------- */
 /* Pinned to the window with the same margin on every side (Swarm's site.css makes modals fit-content, so override that too). */
 .flypatch-modal .modal-dialog.flypatch-modal-dialog {
     position: fixed;
@@ -312,68 +393,26 @@
     width: 100%;
     max-width: none;
     height: 100%;
-    display: flex;
-    flex-direction: column;
     overflow: hidden;
 }
-.flypatch-topbar {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.5rem 0.75rem;
-    border-bottom: 1px solid var(--light-border);
-    flex-wrap: wrap;
-}
-.flypatch-title {
-    font-weight: 600;
-    margin-right: 0.5rem;
-}
-.flypatch-file-select {
-    min-width: 14rem;
-    max-width: 24rem;
-}
-.flypatch-name-input {
-    width: 14rem;
-}
-.flypatch-file-status {
-    color: var(--text-soft);
-    font-size: 0.85rem;
-}
-.flypatch-file-status.flypatch-dirty {
-    color: var(--flypatch-yellow);
-}
-.flypatch-spacer {
-    flex: 1;
+.flypatch-file-select,
+.flypatch-name-input,
+.flypatch-wf-filter {
+    width: 13rem;
 }
 .flypatch-panes {
-    flex: 1;
     display: flex;
-    min-height: 0;
 }
 .flypatch-left {
-    flex: 1 1 50%;
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
     border-right: 1px solid var(--light-border);
 }
-.flypatch-right {
-    flex: 1 1 50%;
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-}
 .flypatch-editor-area {
-    flex: 1;
     display: flex;
-    min-height: 0;
-    font-family: var(--font-monospace), monospace;
-    font-size: 13px;
-    line-height: 19px;
+    font: 13px/19px var(--flypatch-mono);
 }
 .flypatch-gutter {
-    width: 3.2rem;
     flex: none;
+    width: 3.2rem;
     overflow: hidden;
     text-align: right;
     color: var(--text-soft);
@@ -384,14 +423,7 @@
 .flypatch-gutter-inner {
     padding: 8px 8px 8px 0;
 }
-.flypatch-gutter-error {
-    color: var(--flypatch-red);
-    font-weight: 700;
-    background: color-mix(in srgb, var(--flypatch-red) 20%, transparent);
-}
 .flypatch-editor-host {
-    flex: 1;
-    min-width: 0;
     position: relative;
 }
 .flypatch-editor-host .flypatch-hl-wrap {
@@ -404,14 +436,12 @@
 .flypatch-editor-textarea {
     width: 100%;
     height: 100%;
-    resize: none;
+    margin: 0;
+    padding: 8px 10px;
     border: none;
     outline: none;
-    padding: 8px 10px;
-    margin: 0;
-    font-family: var(--font-monospace), monospace;
-    font-size: 13px;
-    line-height: 19px;
+    resize: none;
+    font: inherit;
     tab-size: 4;
     white-space: pre;
     overflow: auto;
@@ -421,120 +451,73 @@
 .flypatch-messages {
     flex: none;
     max-height: 30%;
-    overflow: auto;
     border-top: 1px solid var(--light-border);
     font-size: 0.85rem;
 }
 .flypatch-msg {
     padding: 0.25rem 0.75rem;
     border-bottom: 1px solid var(--light-border);
-    white-space: pre-wrap;
     cursor: default;
 }
 .flypatch-msg[data-line]:not([data-line="0"]) {
     cursor: pointer;
 }
-.flypatch-msg-error {
-    color: var(--flypatch-red);
-    background: color-mix(in srgb, var(--flypatch-red) 10%, transparent);
-}
-.flypatch-msg-warning {
-    color: var(--flypatch-yellow);
-}
-.flypatch-msg-ok {
-    color: var(--flypatch-green);
-}
-.flypatch-msg-line {
-    color: var(--text-soft);
-    font-family: var(--font-monospace), monospace;
-    margin-right: 0.4rem;
-}
-.flypatch-msg-dump pre {
-    margin: 0.25rem 0;
+.flypatch-msg .flypatch-code {
     max-height: 20rem;
-    overflow: auto;
-    font-size: 0.8rem;
 }
-
-/* ---------- Autocomplete ---------- */
 .flypatch-ac-popup {
     position: absolute;
     z-index: 20;
     min-width: 24rem;
     max-width: 34rem;
     overflow: hidden;
-    background: var(--popup-back, var(--background-soft));
-    border: 1px solid var(--light-border);
-    border-radius: 4px;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
-    font-family: var(--font-monospace), monospace;
-    font-size: 12.5px;
+    font: 12.5px/1.5 var(--flypatch-mono);
 }
 .flypatch-ac-list {
     max-height: 16rem;
-    overflow-y: auto;
 }
 /* Description of the highlighted suggestion, under the list. */
 .flypatch-ac-doc {
-    border-top: 1px solid var(--light-border);
-    padding: 5px 8px;
-    color: var(--text-soft);
-    font-family: system-ui, "Segoe UI", Roboto, sans-serif;
-    font-size: 12px;
-    line-height: 1.4;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
     max-height: 9rem;
-    overflow-y: auto;
+    padding: 5px 8px;
+    border-top: 1px solid var(--light-border);
+    font-family: system-ui, "Segoe UI", Roboto, sans-serif;
 }
-.flypatch-ac-item {
-    display: flex;
-    justify-content: space-between;
-    gap: 1rem;
-    padding: 2px 8px;
+
+/* ---------- Menus ---------- */
+.flypatch-menu,
+.flypatch-picker {
+    position: fixed;
+    z-index: 1080;
+    max-width: calc(100vw - 16px);
+}
+.flypatch-menu {
+    width: 30rem;
+    max-height: 70vh;
+    padding-bottom: 6px;
+    font-size: 0.85rem;
+}
+.flypatch-menu-item {
+    margin: 6px 6px 0;
     cursor: pointer;
-    white-space: nowrap;
 }
-.flypatch-ac-item.flypatch-ac-selected {
-    background: var(--box-selected-background, color-mix(in srgb, var(--emphasis) 30%, transparent));
+.flypatch-picker {
+    width: 46rem;
+    padding: 6px;
 }
-.flypatch-ac-label {
-    overflow: hidden;
-    text-overflow: ellipsis;
+.flypatch-picker-search {
+    width: 100%;
+    box-sizing: border-box;
 }
-.flypatch-ac-detail {
-    color: var(--text-soft);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 50%;
+.flypatch-picker-body {
+    display: flex;
+    gap: 6px;
+    height: 20rem;
 }
 
 /* ---------- Workflow view ---------- */
-.flypatch-wf-toolbar {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.4rem 0.75rem;
-    border-bottom: 1px solid var(--light-border);
-    flex-wrap: wrap;
-}
-.flypatch-live-label {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    font-size: 0.85rem;
-}
-.flypatch-wf-filter {
-    width: 12rem;
-}
-.flypatch-wf-stats {
-    color: var(--text-soft);
-    font-size: 0.85rem;
-}
-.flypatch-wf-scroll {
-    flex: 1;
-    overflow: auto;
-    min-height: 0;
+.flypatch-line-info:empty {
+    display: none;
 }
 .flypatch-wf-list {
     position: relative;
@@ -545,8 +528,8 @@
     position: absolute;
     left: 0;
     top: 0;
-    pointer-events: none;
     overflow: visible;
+    pointer-events: none;
 }
 .flypatch-wf-arc {
     fill: none;
@@ -559,148 +542,46 @@
 .flypatch-arc-hot {
     stroke-width: 1.8;
 }
+.flypatch-ghosts {
+    transition: opacity 0.15s;
+}
+.flypatch-ghosts-dim {
+    opacity: 0.4;
+}
 .flypatch-wf-type-dot {
     display: inline-block;
     width: 0.55rem;
     height: 0.55rem;
-    border-radius: 50%;
     margin-right: 0.35rem;
+    border-radius: 50%;
     vertical-align: middle;
-}
-.flypatch-ghosts {
-    transition: opacity 0.15s;
-}
-.flypatch-ghosts.flypatch-ghosts-dim {
-    opacity: 0.4;
-}
-.flypatch-wf-empty {
-    padding: 1rem;
-    color: var(--text-soft);
-}
-.flypatch-wf-waiting b {
-    color: var(--text);
 }
 .flypatch-wf-section-title {
     margin: 0.75rem 0 0.25rem;
-    color: var(--text-soft);
-    font-weight: 600;
 }
 .flypatch-wf-node {
-    border: 1px solid var(--light-border);
-    border-left-width: 4px;
-    border-radius: 4px;
     margin-bottom: 3px;
+    padding: 0;
     background: var(--background-soft);
 }
-.flypatch-wf-head {
-    display: flex;
-    align-items: baseline;
-    gap: 0.5rem;
-    padding: 2px 6px;
-    cursor: pointer;
-    white-space: nowrap;
-    overflow: hidden;
-}
-.flypatch-wf-caret {
-    width: 0.8rem;
-    color: var(--text-soft);
-}
-.flypatch-wf-index {
-    color: var(--text-soft);
-    min-width: 1.5rem;
-    text-align: right;
-    font-size: 0.75rem;
-}
-.flypatch-wf-class {
-    font-weight: 600;
-}
-/* The patch script's name for a node, styled like code (same color as names in the editor highlighting). */
-.flypatch-wf-varname {
-    font-family: var(--font-monospace), monospace;
-    font-size: 0.85em;
-    color: var(--text);
-    margin-right: -0.2rem;
-    white-space: nowrap;
-}
-.flypatch-wf-varname-ctx {
-    color: var(--text-soft);
-}
-.flypatch-wf-varname-sep {
-    color: var(--text-soft);
-    margin: 0 0.4em;
-}
-.flypatch-wf-id {
-    color: var(--text-soft);
-    font-family: var(--font-monospace), monospace;
-    font-size: 0.8rem;
-}
-.flypatch-wf-summary {
-    color: var(--text-soft);
-    font-family: var(--font-monospace), monospace;
-    font-size: 0.78rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-.flypatch-wf-badge {
-    font-size: 0.7rem;
-    padding: 0 0.35rem;
-    border-radius: 3px;
-    font-weight: 600;
-}
-.flypatch-badge-created {
-    background: color-mix(in srgb, var(--flypatch-green) 30%, transparent);
-    color: var(--flypatch-green);
-}
-.flypatch-badge-changed {
-    background: color-mix(in srgb, var(--flypatch-yellow) 30%, transparent);
-    color: var(--flypatch-yellow);
-}
-.flypatch-badge-rewired {
-    background: color-mix(in srgb, var(--text-soft) 22%, transparent);
-    color: var(--text-soft);
-}
-.flypatch-badge-removed {
-    background: color-mix(in srgb, var(--flypatch-red) 30%, transparent);
-    color: var(--flypatch-red);
-}
-.flypatch-state-created {
-    border-left-color: var(--flypatch-green);
-}
-.flypatch-state-changed {
-    border-left-color: var(--flypatch-yellow);
-}
-.flypatch-state-rewired {
-    border-left-color: var(--text-soft);
-}
 .flypatch-state-removed {
-    border-left-color: var(--flypatch-red);
     opacity: 0.65;
 }
-.flypatch-state-removed .flypatch-wf-class {
-    text-decoration: line-through;
-}
-.flypatch-wf-node.flypatch-line-affected {
-    background: color-mix(in srgb, var(--emphasis) 26%, var(--background-soft));
-    outline: 2px solid color-mix(in srgb, var(--emphasis) 85%, transparent);
+/* Nodes the line at the cursor works on (solid) or refers to (dashed), and nodes under the mouse in the editor. */
+.flypatch-wf-node:is(.flypatch-line-affected, .flypatch-line-ref, .flypatch-hover) {
+    outline: 2px solid var(--flypatch-mark);
     outline-offset: -1px;
+    background: color-mix(in srgb, var(--flypatch-mark) 20%, var(--background-soft));
+}
+.flypatch-line-affected {
+    --flypatch-mark: var(--emphasis);
 }
 .flypatch-wf-node.flypatch-line-ref {
-    background: color-mix(in srgb, var(--emphasis) 10%, var(--background-soft));
-    outline: 1px dashed color-mix(in srgb, var(--emphasis) 70%, transparent);
-    outline-offset: -1px;
+    --flypatch-mark: color-mix(in srgb, var(--emphasis) 60%, transparent);
+    outline-style: dashed;
 }
-.flypatch-wf-node.flypatch-hover {
-    background: color-mix(in srgb, var(--text) 14%, var(--background-soft));
-    outline: 2px solid color-mix(in srgb, var(--text) 80%, transparent);
-    outline-offset: -1px;
-}
-.flypatch-line-info {
-    color: color-mix(in srgb, var(--emphasis) 40%, var(--text));
-    font-size: 0.85rem;
-    cursor: pointer;
-}
-.flypatch-line-info:empty {
-    display: none;
+.flypatch-hover {
+    --flypatch-mark: var(--text);
 }
 .flypatch-wf-node.flypatch-flashing {
     animation: flypatch-flash 1.2s ease-out;
@@ -709,456 +590,93 @@
     0% { background: color-mix(in srgb, var(--emphasis) 45%, transparent); }
     100% { background: var(--background-soft); }
 }
+.flypatch-wf-head {
+    padding: 2px 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    cursor: pointer;
+}
+.flypatch-wf-caret {
+    width: 0.8rem;
+}
+.flypatch-wf-index {
+    position: relative;
+    min-width: 1.5rem;
+    text-align: right;
+}
 /* Recessed, darker panel so an expanded node's details don't look like another node row. */
 .flypatch-wf-body {
     padding: 2px 8px 6px 2.2rem;
     border-top: 1px solid var(--light-border);
+    border-radius: 0 0 3px 3px;
     background: color-mix(in srgb, var(--background) 80%, black 20%);
     box-shadow: inset 0 3px 6px rgba(0, 0, 0, 0.35);
-    border-radius: 0 0 3px 3px;
 }
 .flypatch-wf-subtitle {
-    color: var(--text-soft);
+    margin-top: 6px;
     font-family: system-ui, "Segoe UI", Roboto, sans-serif;
     font-size: 0.8rem;
     font-weight: 700;
     font-variant: small-caps;
     text-transform: lowercase;
     letter-spacing: 0.12em;
-    margin-top: 6px;
 }
-.flypatch-wf-subtitle.flypatch-subtitle-in {
+.flypatch-subtitle-in {
     color: var(--flypatch-hl-field);
 }
-.flypatch-wf-subtitle.flypatch-subtitle-out {
+.flypatch-subtitle-out {
     color: var(--flypatch-hl-number);
 }
 .flypatch-wf-row {
-    display: flex;
-    gap: 0.75rem;
+    position: relative;
     padding: 1px 4px;
-    border-radius: 3px;
-}
-.flypatch-wf-row.flypatch-input-changed {
-    background: color-mix(in srgb, var(--flypatch-yellow) 18%, transparent);
-}
-.flypatch-wf-row.flypatch-input-rewired {
-    background: color-mix(in srgb, var(--text-soft) 16%, transparent);
+    border-radius: 4px;
 }
 /* A widget the workflow leaves out, shown with its default. */
-.flypatch-wf-row.flypatch-input-unset .flypatch-wf-name,
-.flypatch-wf-row.flypatch-input-unset .flypatch-wf-val {
+.flypatch-input-unset {
     opacity: 0.6;
 }
 .flypatch-wf-name {
     min-width: 9rem;
-    color: var(--text-soft);
-    font-family: var(--font-monospace), monospace;
 }
-.flypatch-wf-val {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
-    font-family: var(--font-monospace), monospace;
-}
-.flypatch-wf-value {
-    white-space: pre-wrap;
-}
-/* ---------- Wrench buttons, action menu, node picker ---------- */
-.flypatch-wf-wrench,
-.flypatch-wf-hookbtn,
-.flypatch-wf-copy {
+/* The hook and wrench buttons, together at the end of a node's header or of an input or output line. */
+.flypatch-wf-tools {
+    display: flex;
     flex: none;
     margin-left: auto;
-    padding: 0 4px;
-    line-height: 1;
-    border: 1px solid transparent;
-    border-radius: 3px;
-    background: transparent;
-    color: var(--text-soft);
-    cursor: pointer;
+}
+/* Shown only while its line is hovered or it has focus. */
+.flypatch-reveal {
     opacity: 0;
     transition: opacity 0.1s;
+}
+:is(.flypatch-wf-head, .flypatch-wf-row):hover .flypatch-reveal,
+.flypatch-reveal:focus-visible {
+    opacity: 1;
 }
 /* Copy buttons sit just left of the name they copy: over the row number on node headers, in the margin on input/output lines. */
 .flypatch-wf-copy {
     position: absolute;
     top: 50%;
-    transform: translateY(-50%);
-    margin-left: 0;
     z-index: 1;
-}
-.flypatch-wf-index {
-    position: relative;
+    transform: translateY(-50%);
 }
 .flypatch-wf-index > .flypatch-wf-copy {
     right: -3px;
 }
-.flypatch-wf-head:hover .flypatch-wf-index-num {
-    visibility: hidden;
-}
-.flypatch-wf-row {
-    position: relative;
-}
 .flypatch-wf-row > .flypatch-wf-copy {
     left: -1.75rem;
 }
-.flypatch-wf-head:hover > .flypatch-wf-wrench,
-.flypatch-wf-row:hover > .flypatch-wf-wrench,
-.flypatch-wf-head:hover .flypatch-wf-copy,
-.flypatch-wf-row:hover > .flypatch-wf-copy,
-.flypatch-wf-wrench:focus-visible,
-.flypatch-wf-copy:focus-visible,
-.flypatch-wf-copy.flypatch-copied {
-    opacity: 1;
-}
-.flypatch-wf-wrench:hover,
-.flypatch-wf-hookbtn:hover,
-.flypatch-wf-copy:hover {
-    color: var(--text);
-    border-color: var(--light-border);
-    background: var(--background);
-}
-/* The hook button is always shown (it marks what a hook's slot holds), in the hook color, and sits just left of the wrench. */
-.flypatch-wf-hookbtn,
-.flypatch-wf-hookbtn:hover {
-    opacity: 1;
-    color: var(--flypatch-hl-keyword);
-}
-/* Cancels the row's flex gap, so the two buttons sit together. */
-.flypatch-wf-head > .flypatch-wf-hookbtn + .flypatch-wf-wrench {
-    margin-left: -0.5rem;
-}
-.flypatch-wf-row > .flypatch-wf-hookbtn + .flypatch-wf-wrench {
-    margin-left: -0.75rem;
-}
-.flypatch-wf-copy.flypatch-copied {
-    color: var(--flypatch-green);
-}
-.flypatch-wf-row {
-    align-items: center;
-}
-.flypatch-wf-footer {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.4rem 0.75rem;
-    border-top: 1px solid var(--light-border);
-}
-.flypatch-wf-footer .basic-button {
-    white-space: nowrap;
-    flex: none;
-}
-.flypatch-wf-hint {
-    color: var(--text-soft);
-    font-size: 0.8rem;
-}
-.flypatch-menu,
-.flypatch-picker {
-    position: fixed;
-    z-index: 1080;
-    background: var(--popup-back, var(--background-soft));
-    border: 1px solid var(--light-border);
-    border-radius: 6px;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
-}
-.flypatch-menu {
-    width: 30rem;
-    max-width: calc(100vw - 16px);
-    max-height: 70vh;
-    overflow-y: auto;
-    padding: 4px 0;
-}
-.flypatch-menu-title {
-    padding: 4px 10px 6px;
-    color: var(--text-soft);
-    font-size: 0.8rem;
-    border-bottom: 1px solid var(--light-border);
-    margin-bottom: 2px;
-}
-.flypatch-menu-empty {
-    padding: 6px 10px;
-    color: var(--text-soft);
-}
-.flypatch-menu-item {
-    position: relative;
-    padding: 4px 10px 4px 16px;
-    cursor: pointer;
-}
-/* Category bar left of each snippet; inset top and bottom, so neighbouring entries show separate bars with a gap between them. */
-.flypatch-menu-item::before {
-    content: "";
-    position: absolute;
-    left: 6px;
-    top: 6px;
-    bottom: 6px;
-    width: 2px;
-    border-radius: 1px;
-    /* Helpers without a category (naming, logging) get the theme's text color (white on dark themes). */
-    background: var(--flypatch-kind-color, var(--text));
-}
-.flypatch-menu-item.flypatch-kind-hook {
-    --flypatch-kind-color: var(--flypatch-hl-keyword);
-}
-.flypatch-menu-item.flypatch-kind-add {
-    --flypatch-kind-color: var(--flypatch-green);
-}
-.flypatch-menu-item.flypatch-kind-change {
-    --flypatch-kind-color: var(--flypatch-yellow);
-}
-.flypatch-menu-item.flypatch-kind-remove {
-    --flypatch-kind-color: var(--flypatch-red);
-}
-.flypatch-menu-item:hover {
-    background: var(--box-selected-background, color-mix(in srgb, var(--emphasis) 25%, transparent));
-}
-.flypatch-menu-label {
-    font-size: 0.85rem;
-}
-.flypatch-menu-detail {
-    color: var(--text-soft);
-    font-size: 0.75rem;
-    white-space: pre-line;
-}
-.flypatch-menu-code,
-.flypatch-picker-preview {
-    margin: 2px 0 0;
-    padding: 3px 6px;
-    border-radius: 3px;
-    background: var(--background);
-    font-family: var(--font-monospace), monospace;
-    font-size: 0.75rem;
-    line-height: 1.35;
-    white-space: pre;
-    tab-size: 4;
-    overflow-x: auto;
-    color: var(--text);
-}
-.flypatch-menu-code {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-}
-.flypatch-picker {
-    width: 46rem;
-    max-width: calc(100vw - 16px);
-    padding: 6px;
-}
-.flypatch-picker-search {
-    width: 100%;
-    box-sizing: border-box;
-    margin-bottom: 6px;
-}
-.flypatch-picker-body {
-    display: flex;
-    gap: 6px;
-    height: 20rem;
-}
-.flypatch-picker-results {
-    flex: 1 1 50%;
-    overflow-y: auto;
-    min-width: 0;
-}
-.flypatch-picker-preview {
-    flex: 1 1 50%;
-    margin: 0;
-    overflow: auto;
-    min-width: 0;
-}
-.flypatch-picker-item {
-    display: flex;
-    justify-content: space-between;
-    gap: 0.75rem;
-    padding: 2px 6px;
-    border-radius: 3px;
-    cursor: pointer;
-    white-space: nowrap;
-}
-.flypatch-picker-item.flypatch-picker-selected {
-    background: var(--box-selected-background, color-mix(in srgb, var(--emphasis) 30%, transparent));
-}
-.flypatch-picker-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-.flypatch-picker-cat {
-    color: var(--text-soft);
-    font-size: 0.75rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-/* Theme accent mixed with the theme's text color: keeps the theme's tint but stays readable on any background (raw --emphasis can be dark, eg purple). */
-.flypatch-wf-link {
-    cursor: pointer;
-    color: color-mix(in srgb, var(--emphasis) 40%, var(--text));
-    text-decoration: none;
-}
-.flypatch-wf-link:hover {
-    color: var(--text);
-    text-decoration: underline;
+.flypatch-wf-head:hover .flypatch-wf-index-num {
+    visibility: hidden;
 }
 
 /* ---------- Diff workflow dialog ---------- */
-.flypatch-diff-overlay {
-    position: absolute;
-    inset: 0;
-    z-index: 1070;
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    padding: 4vh 16px;
-    background: rgba(0, 0, 0, 0.45);
-}
-.flypatch-diff-panel {
-    width: 46rem;
-    max-width: 100%;
-    max-height: 100%;
-    display: flex;
-    flex-direction: column;
-    background: var(--popup-back, var(--background-soft));
-    border: 1px solid var(--light-border);
-    border-radius: 6px;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
-}
-.flypatch-diff-head {
-    display: flex;
-    align-items: center;
-    padding: 0.5rem 0.75rem;
-    border-bottom: 1px solid var(--light-border);
-}
-.flypatch-diff-title {
-    font-weight: 600;
-}
-.flypatch-diff-x {
-    background: none;
-    border: none;
-    color: var(--text-soft);
-    font-size: 1.3rem;
-    line-height: 1;
-    cursor: pointer;
-}
-.flypatch-diff-x:hover {
-    color: var(--text);
-}
-.flypatch-diff-intro {
-    padding: 0.5rem 0.75rem 0;
-    color: var(--text-soft);
-    font-size: 0.85rem;
-}
-/* The three steps: send Swarm's workflow to ComfyUI, change it there, import it back (that step is also the drop zone). */
-.flypatch-diff-steps {
-    margin: 0.6rem 0.75rem;
-    padding-left: 1.4rem;
-    font-size: 0.85rem;
-}
-.flypatch-diff-step {
-    margin-bottom: 0.5rem;
-    padding: 0.4rem 0.5rem;
-    border: 2px solid transparent;
-    border-radius: 6px;
-}
-.flypatch-diff-step > div {
-    margin-bottom: 0.3rem;
-}
-.flypatch-diff-step > .basic-button {
-    margin-right: 0.3rem;
-}
+/* The import step, which is also where a workflow file can be dropped: highlighted once it's the step to do, and while dragging over it. */
 .flypatch-diff-drop {
-    border: 2px dashed var(--light-border);
+    border-style: dashed;
 }
-/* Back from ComfyUI: this is the step to do next. */
-.flypatch-diff-drop.flypatch-step-next {
-    border-color: color-mix(in srgb, var(--emphasis) 70%, transparent);
-}
-.flypatch-diff-drop.flypatch-drag {
+.flypatch-diff-drop:is(.flypatch-step-next, .flypatch-drag) {
     border-color: var(--emphasis);
     background: color-mix(in srgb, var(--emphasis) 10%, transparent);
-}
-.flypatch-diff-result {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    padding: 0 0.75rem;
-    font-size: 0.85rem;
-}
-.flypatch-diff-status {
-    color: var(--text-soft);
-    padding: 0.25rem 0;
-}
-.flypatch-diff-status.flypatch-error,
-.flypatch-diff-verify.flypatch-error {
-    color: var(--flypatch-red);
-}
-.flypatch-diff-summary {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-}
-.flypatch-diff-new {
-    color: var(--flypatch-green);
-}
-.flypatch-diff-removed {
-    color: var(--flypatch-red);
-}
-.flypatch-diff-verify {
-    margin-top: 0.4rem;
-}
-.flypatch-diff-verify.flypatch-ok {
-    color: var(--flypatch-green);
-}
-.flypatch-diff-verify.flypatch-warn {
-    color: var(--flypatch-yellow);
-}
-.flypatch-diff-notes {
-    margin-top: 0.4rem;
-    color: var(--text-soft);
-}
-.flypatch-diff-list {
-    margin: 0.1rem 0 0;
-    padding-left: 1.25rem;
-    color: var(--text-soft);
-}
-.flypatch-diff-more {
-    list-style: none;
-    font-style: italic;
-}
-.flypatch-diff-params {
-    margin-top: 0.5rem;
-    color: var(--text-soft);
-}
-.flypatch-diff-param-row {
-    display: block;
-    margin: 0.15rem 0 0 0.25rem;
-    color: var(--text);
-    overflow-wrap: anywhere;
-    cursor: pointer;
-}
-.flypatch-diff-param-name {
-    font-family: var(--font-monospace), monospace;
-}
-.flypatch-diff-param-from {
-    color: var(--text-soft);
-}
-.flypatch-diff-code {
-    margin: 0.5rem 0 0.25rem;
-    padding: 0.5rem 0.6rem;
-    border-radius: 4px;
-    background: var(--background);
-    font-family: var(--font-monospace), monospace;
-    font-size: 0.8rem;
-    line-height: 1.4;
-    white-space: pre;
-    tab-size: 4;
-    overflow-x: auto;
-    color: var(--text);
-}
-.flypatch-diff-code.flypatch-empty {
-    color: var(--text-soft);
-    font-style: italic;
-}
-.flypatch-diff-actions {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.5rem 0.75rem;
-    border-top: 1px solid var(--light-border);
 }

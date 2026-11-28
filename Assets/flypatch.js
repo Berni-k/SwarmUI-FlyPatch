@@ -27,42 +27,42 @@ class FlyPatchEditor {
         <div class="modal flypatch-modal" tabindex="-1" role="dialog" id="flypatch_editor_modal" data-bs-backdrop="static" data-bs-keyboard="false">
             <div class="modal-dialog flypatch-modal-dialog" role="document">
                 <div class="modal-content flypatch-modal-content">
-                    <div class="flypatch-topbar">
+                    <div class="flypatch-row flypatch-bar">
                         <span class="flypatch-title">FlyPatch Editor</span>
                         <select class="flypatch-file-select" title="Saved scripts. Choose one to load it, or (New script) to start a new one."></select>
                         <input type="text" class="auto-input-text flypatch-name-input" placeholder="New script name..." title="Name for the new script. Use / for subfolders.">
                         <button class="basic-button flypatch-save-button" title="Save to disk (Ctrl+S)">Save</button>
                         <button class="basic-button flypatch-saveas-button" title="Save as a new script">Save As</button>
                         <button class="basic-button flypatch-delete-button" title="Delete this saved script">Delete</button>
-                        <span class="flypatch-file-status"></span>
-                        <span class="flypatch-spacer"></span>
+                        <span class="flypatch-muted flypatch-file-status"></span>
+                        <span class="flypatch-grow"></span>
                         <button class="basic-button flypatch-apply-button" title="Put this script into the FlyPatch Script parameter and close">Apply &amp; Close</button>
                         <button class="basic-button flypatch-close-button" title="Close without changing the parameter">Close</button>
                     </div>
-                    <div class="flypatch-panes">
-                        <div class="flypatch-left">
-                            <div class="flypatch-editor-area">
+                    <div class="flypatch-grow flypatch-panes">
+                        <div class="flypatch-col flypatch-grow flypatch-left">
+                            <div class="flypatch-grow flypatch-editor-area">
                                 <div class="flypatch-gutter"><div class="flypatch-gutter-inner"></div></div>
-                                <div class="flypatch-editor-host"><textarea class="flypatch-editor-textarea" wrap="off" spellcheck="false" autocomplete="off" placeholder="# Type your FlyPatch script here"></textarea></div>
+                                <div class="flypatch-grow flypatch-editor-host"><textarea class="flypatch-editor-textarea" wrap="off" spellcheck="false" autocomplete="off" placeholder="# Type your FlyPatch script here"></textarea></div>
                             </div>
-                            <div class="flypatch-messages"></div>
+                            <div class="flypatch-scroll flypatch-messages"></div>
                         </div>
-                        <div class="flypatch-right">
-                            <div class="flypatch-wf-toolbar">
-                                <label class="flypatch-live-label" title="Show the workflow with the patch applied (untick to see Swarm's original workflow)"><input type="checkbox" class="flypatch-patched-check" checked> Patched</label>
-                                <label class="flypatch-live-label" title="Re-generate the preview shortly after each edit"><input type="checkbox" class="flypatch-live-check" checked> Live</label>
+                        <div class="flypatch-col flypatch-grow">
+                            <div class="flypatch-row flypatch-bar">
+                                <label title="Show the workflow with the patch applied (untick to see Swarm's original workflow)"><input type="checkbox" class="flypatch-patched-check" checked> Patched</label>
+                                <label title="Re-generate the preview shortly after each edit"><input type="checkbox" class="flypatch-live-check" checked> Live</label>
                                 <button class="basic-button flypatch-refresh-button" title="Re-generate the preview (Ctrl+Enter)">Refresh</button>
                                 <input type="text" class="auto-input-text flypatch-wf-filter" placeholder="Filter nodes...">
-                                <span class="flypatch-wf-stats"></span>
-                                <span class="flypatch-line-info" title="Nodes the line at the cursor works on (click to scroll to them)"></span>
+                                <span class="flypatch-muted flypatch-wf-stats"></span>
+                                <span class="flypatch-link flypatch-line-info" title="Nodes the line at the cursor works on (click to scroll to them)"></span>
                             </div>
-                            <div class="flypatch-wf-scroll"></div>
-                            <div class="flypatch-wf-footer">
+                            <div class="flypatch-grow flypatch-scroll flypatch-wf-scroll"></div>
+                            <div class="flypatch-row flypatch-bar flypatch-bar-footer">
                                 <button class="basic-button flypatch-add-node-button" title="Search for a node class and insert a line that creates it">+ Add node</button>
                                 <button class="basic-button flypatch-add-hook-button" title="Insert an 'on hook:' block, which runs at one point in Swarm's build and changes what Swarm builds on through its slots">+ Add hook</button>
                                 <button class="basic-button flypatch-diff-button" title="Compare a workflow you changed in ComfyUI with Swarm's, and get a patch for the differences">Diff workflow</button>
                                 <button class="basic-button flypatch-comfy-button" title="Load the workflow shown here (patched or original) into the Comfy Workflow tab">To ComfyUI</button>
-                                <span class="flypatch-wf-hint">Tip: the wrench on a node, input or output inserts a patch line for it at the cursor. The purple hook marks what a hook's slot holds.</span>
+                                <span class="flypatch-muted">Tip: the wrench on a node, input or output inserts a patch line for it at the cursor. The purple hook marks what a hook's slot holds.</span>
                             </div>
                         </div>
                     </div>
@@ -611,7 +611,7 @@ class FlyPatchEditor {
         let count = this.textarea.value.split('\n').length;
         let html = '';
         for (let i = 1; i <= count; i++) {
-            html += `<div class="${i == this.errorLine ? 'flypatch-gutter-error' : ''}">${i}</div>`;
+            html += `<div class="${i == this.errorLine ? 'flypatch-tone-error flypatch-tone-text flypatch-tint' : ''}">${i}</div>`;
         }
         this.gutterInner.innerHTML = html;
         this.gutterInner.style.transform = `translateY(${-this.textarea.scrollTop}px)`;
@@ -694,7 +694,7 @@ class FlyPatchEditor {
         this.modal.querySelector('.flypatch-saveas-button').style.display = isNew ? 'none' : '';
         let dirty = this.textarea.value != this.fileText;
         this.fileStatus.textContent = isNew ? (this.textarea.value.length > 0 ? 'not saved' : '') : (dirty ? 'unsaved changes' : 'saved');
-        this.fileStatus.classList.toggle('flypatch-dirty', dirty && this.textarea.value.length > 0);
+        this.setFileStatusWarning(dirty && this.textarea.value.length > 0);
     }
 
     /** Loads the script picked in the dropdown. */
@@ -827,9 +827,15 @@ class FlyPatchEditor {
     /** Shows a short status message in the top bar. */
     showStatus(text, isError) {
         this.fileStatus.textContent = text;
-        this.fileStatus.classList.toggle('flypatch-dirty', isError);
+        this.setFileStatusWarning(isError);
         clearTimeout(this.statusTimer);
         this.statusTimer = setTimeout(() => this.updateFileStatus(), 4000);
+    }
+
+    /** Shows the top bar's status text in the warning color (unsaved changes, errors), or plain. */
+    setFileStatusWarning(warn) {
+        this.fileStatus.classList.toggle('flypatch-tone-warn', warn);
+        this.fileStatus.classList.toggle('flypatch-tone-text', warn);
     }
 
     /** Updates the node count / diff summary. */
@@ -927,26 +933,27 @@ class FlyPatchEditor {
         this.errorLine = data.error_line || 0;
         if (data.patch_error) {
             let note = keptOld ? '\n<i>The workflow view still shows the last working version (press Refresh to see this one).</i>' : (data.partial ? '\n<i>The Patched view shows the workflow as it was when the error happened.</i>' : '');
-            html += `<div class="flypatch-msg flypatch-msg-error" data-line="${this.errorLine}">${escapeHtmlNoBr(data.patch_error)}${note}</div>`;
+            html += `<div class="flypatch-msg flypatch-lines flypatch-tone-error flypatch-tone-text flypatch-tint" data-line="${this.errorLine}">${escapeHtmlNoBr(data.patch_error)}${note}</div>`;
         }
         if (data.original_error) {
-            html += `<div class="flypatch-msg flypatch-msg-error">Swarm couldn't build the workflow for the current parameters: ${escapeHtmlNoBr(data.original_error)}</div>`;
+            html += `<div class="flypatch-msg flypatch-lines flypatch-tone-error flypatch-tone-text flypatch-tint">Swarm couldn't build the workflow for the current parameters: ${escapeHtmlNoBr(data.original_error)}</div>`;
         }
         let missingHtml = flyPatchHelper.missingHtml(data.missing_nodes, data.missing_models);
         if (missingHtml) {
-            html += `<div class="flypatch-msg flypatch-msg-warning">${missingHtml}</div>`;
+            html += `<div class="flypatch-msg flypatch-stack">${missingHtml}</div>`;
         }
         for (let msg of data.messages || []) {
-            let line = msg.line ? `<span class="flypatch-msg-line">line ${msg.line}</span>` : '';
+            let line = msg.line ? `<span class="flypatch-muted flypatch-mono">line ${msg.line}</span>` : '';
             if (msg.kind == 'dump') {
-                html += `<details class="flypatch-msg flypatch-msg-dump" data-line="${msg.line}"><summary>${line} log (nodes)</summary><pre>${escapeHtmlNoBr(msg.text)}</pre></details>`;
+                html += `<details class="flypatch-msg" data-line="${msg.line}"><summary>${line} log (nodes)</summary><pre class="flypatch-code">${escapeHtmlNoBr(msg.text)}</pre></details>`;
             }
             else {
-                html += `<div class="flypatch-msg flypatch-msg-${msg.kind}" data-line="${msg.line}">${line} ${escapeHtmlNoBr(msg.text)}</div>`;
+                let tone = msg.kind == 'warning' ? ' flypatch-tone-warn flypatch-tone-text' : '';
+                html += `<div class="flypatch-msg flypatch-lines${tone}" data-line="${msg.line}">${line} ${escapeHtmlNoBr(msg.text)}</div>`;
             }
         }
         if (html == '' && data.patched) {
-            html = `<div class="flypatch-msg flypatch-msg-ok">Patch OK.</div>`;
+            html = `<div class="flypatch-msg flypatch-tone-ok flypatch-tone-text">Patch OK.</div>`;
         }
         this.messages.innerHTML = html;
         // After a model download, preview again (after a node pack install, Swarm's refresh does that).
@@ -983,10 +990,10 @@ class FlyPatchManualDialog {
      */
     show(title, bodyHtml) {
         this.close();
-        let html = `<div class="flypatch-manual-dialog" role="dialog" aria-label="${escapeHtmlNoBr(title)}"><div class="flypatch-manual-title">${escapeHtmlNoBr(title)}</div><div class="flypatch-manual-body">${bodyHtml}</div><div class="flypatch-manual-buttons"><button class="basic-button flypatch-manual-close">Close</button></div></div>`;
-        this.elem = createDiv(null, 'flypatch-manual-overlay', html);
+        let html = `<div class="flypatch-panel flypatch-dialog" role="dialog" aria-label="${escapeHtmlNoBr(title)}">${FlyPatchPopup.dialogHeadHtml(title)}<div class="flypatch-dialog-body flypatch-stack">${bodyHtml}</div></div>`;
+        this.elem = createDiv(null, 'flypatch-overlay', html);
         this.elem.addEventListener('click', e => {
-            if (e.target == this.elem || e.target.closest('.flypatch-manual-close')) {
+            if (e.target == this.elem || e.target.closest('.flypatch-dialog-x')) {
                 this.close();
                 return;
             }
@@ -1018,10 +1025,13 @@ class FlyPatchManualDialog {
         return `<span class="auto-input-qbutton info-popover-button" onclick="doPopover('${id}', arguments[0])">?</span><div class="sui-popover sui-info-popover" id="popover_${id}"><b>${escapeHtmlNoBr(name)}</b>:<br>&emsp;${escapeHtmlNoBr(text)}</div>`;
     }
 
-    /** HTML for a command (or URL) to copy, with a Copy button, and optionally a short label in front of it (eg 'Win:'). */
+    /**
+     * HTML for a command (or URL) to copy, with a Copy button, and optionally a short label in front of it (eg 'Win:'). Labels are padded to
+     * the same width (the line is monospace), so the commands under each other line up.
+     */
     commandHtml(command, label = '') {
-        let labelHtml = label ? `<span class="flypatch-manual-command-label">${escapeHtmlNoBr(label)}</span>` : '';
-        return `<div class="flypatch-manual-command">${labelHtml}<code>${escapeHtmlNoBr(command)}</code><button class="basic-button flypatch-manual-copy" data-text="${escapeHtmlNoBr(command)}" title="Copy">Copy</button></div>`;
+        let labelHtml = label ? `<span class="flypatch-muted">${escapeHtmlNoBr(label.padEnd(6, ' '))}</span>` : '';
+        return `<div class="flypatch-code flypatch-row flypatch-lines">${labelHtml}<code class="flypatch-grow">${escapeHtmlNoBr(command)}</code><button class="basic-button small-button flypatch-manual-copy" data-text="${escapeHtmlNoBr(command)}" title="Copy">Copy</button></div>`;
     }
 
     /** HTML for a link that opens in a new tab. */
@@ -1050,7 +1060,7 @@ class FlyPatchManualDialog {
         html += `<li>In <b>Custom Nodes Manager</b>, search for it. If it isn't listed, use <b>Install via Git URL</b> with:${this.commandHtml(source)}</li>`;
         html += `<li>Restart ComfyUI. Manager installs the requirements itself.</li>`;
         html += '</ol>';
-        html += `<p class="flypatch-manual-section"><b>By hand:</b></p>`;
+        html += `<p class="flypatch-section"><b>By hand:</b></p>`;
         html += '<ol>';
         html += `<li>In ComfyUI's <code>custom_nodes</code> folder${this.helpHtml('flypatch_custom_nodes', 'custom_nodes', `ComfyUI's custom_nodes folder. For the ComfyUI Swarm installed itself, inside the SwarmUI folder: dlbackend/comfy/ComfyUI/custom_nodes on Windows, dlbackend/ComfyUI/custom_nodes on Linux and macOS. For a ComfyUI of your own, its own custom_nodes folder.`)}:${this.commandHtml(`git clone ${source}`)}</li>`;
         html += `<li>If it has a <code>requirements.txt</code>, from inside <code>${escapeHtmlNoBr(folder)}</code>, with ComfyUI's Python${this.helpHtml('flypatch_comfy_python', 'ComfyUI\'s Python', 'The Python that ComfyUI runs with. These commands are for the ComfyUI Swarm installed itself (the Linux one also works on macOS). For a ComfyUI of your own, use the Python it runs with.')}:${this.commandHtml('..\\..\\..\\python_embeded\\python.exe -s -m pip install -r requirements.txt', 'Win:')}${this.commandHtml('../../venv/bin/python -m pip install -r requirements.txt', 'Linux:')}</li>`;
@@ -1167,7 +1177,7 @@ class FlyPatchHelper {
         this.scriptInput = scriptInput;
         this.nameInput = document.getElementById('input_flypatchscriptname');
         let scriptBox = scriptInput.closest('.auto-input') || scriptInput;
-        this.root = createDiv(null, 'flypatch-group');
+        this.root = createDiv(null, 'flypatch-group flypatch-stack');
         scriptBox.before(this.root);
         // A class rather than an inline style: Swarm sets parameter boxes' display itself (eg for feature checks), which would show them again.
         scriptBox.classList.add('flypatch-hidden-param');
@@ -1576,9 +1586,14 @@ class FlyPatchHelper {
      * @param buttonHtml The Install / Download / Manual Download button, or ''.
      */
     missingLineHtml(label, name, details, buttonHtml) {
-        let html = `<div class="flypatch-missing-line"><div class="flypatch-missing-text" title="${escapeHtmlNoBr(details)}">${escapeHtmlNoBr(label)}: <b>${escapeHtmlNoBr(name)}</b></div>`;
+        return this.warningHtml(`${escapeHtmlNoBr(label)}: <b>${escapeHtmlNoBr(name)}</b>`, details, buttonHtml);
+    }
+
+    /** HTML for a warning box: its text (HTML, with an optional tooltip), and a button under it, if any. */
+    warningHtml(textHtml, details = '', buttonHtml = '') {
+        let html = `<div class="flypatch-box flypatch-edge flypatch-tint flypatch-tone-warn flypatch-tone-text flypatch-stack"><div title="${escapeHtmlNoBr(details)}">${textHtml}</div>`;
         if (buttonHtml) {
-            html += `<div class="flypatch-missing-action">${buttonHtml}</div>`;
+            html += `<div>${buttonHtml}</div>`;
         }
         return html + '</div>';
     }
@@ -1605,10 +1620,10 @@ class FlyPatchHelper {
             let button;
             if (model.download && canDownload) {
                 let d = model.download;
-                button = `<button class="basic-button flypatch-download-model" data-url="${escapeHtmlNoBr(d.url)}" data-type="${escapeHtmlNoBr(d.type)}" data-name="${escapeHtmlNoBr(d.name)}">Download</button>`;
+                button = `<button class="basic-button small-button flypatch-download-model" data-url="${escapeHtmlNoBr(d.url)}" data-type="${escapeHtmlNoBr(d.type)}" data-name="${escapeHtmlNoBr(d.name)}">Download</button>`;
             }
             else {
-                button = `<button class="basic-button flypatch-manual-model" data-model="${escapeHtmlNoBr(JSON.stringify(model))}" title="How to download it by hand">Manual Download</button>`;
+                button = `<button class="basic-button small-button flypatch-manual-model" data-model="${escapeHtmlNoBr(JSON.stringify(model))}" title="How to download it by hand">Manual Download</button>`;
             }
             html += this.missingLineHtml('Missing model', names[0] || '', details.join('\n'), button);
         }
@@ -1619,7 +1634,7 @@ class FlyPatchHelper {
     missingHtml(nodes, models, modelClass = null) {
         let html = '';
         if (modelClass) {
-            html += `<div class="flypatch-missing-line"><div class="flypatch-missing-text">${escapeHtmlNoBr(modelClass.charAt(0).toUpperCase() + modelClass.substring(1))}.</div></div>`;
+            html += this.warningHtml(`${escapeHtmlNoBr(modelClass.charAt(0).toUpperCase() + modelClass.substring(1))}.`);
         }
         return html + (nodes && nodes.length > 0 ? this.missingNodesHtml(nodes) : '') + (models && models.length > 0 ? this.missingModelsHtml(models) : '');
     }
@@ -1659,10 +1674,10 @@ class FlyPatchHelper {
             let button;
             if (feature && canInstall) {
                 // Swarm's installer shows its progress in the element around the button, which it finds by ID.
-                button = `<span id="flypatch_install_${this.installButtonCount++}"><button class="basic-button flypatch-install-nodes" data-feature="${escapeHtmlNoBr(feature.id)}" title="Install it with Swarm's installer">Install</button></span>`;
+                button = `<span id="flypatch_install_${this.installButtonCount++}"><button class="basic-button small-button flypatch-install-nodes" data-feature="${escapeHtmlNoBr(feature.id)}" title="Install it with Swarm's installer">Install</button></span>`;
             }
             else {
-                button = `<button class="basic-button flypatch-manual-nodes" data-source="${escapeHtmlNoBr(source)}" data-nodes="${escapeHtmlNoBr(nodes)}" data-trusted="${feature ? 'true' : 'false'}" title="How to install it by hand">Manual Download</button>`;
+                button = `<button class="basic-button small-button flypatch-manual-nodes" data-source="${escapeHtmlNoBr(source)}" data-nodes="${escapeHtmlNoBr(nodes)}" data-trusted="${feature ? 'true' : 'false'}" title="How to install it by hand">Manual Download</button>`;
             }
             html += this.missingLineHtml(label, nodes, `From: ${source}`, button);
         }
@@ -1823,7 +1838,7 @@ class FlyPatchHelper {
     descriptionHtml(entry) {
         let first = entry.text.split('\n').find(l => l.trim().length > 0) || '';
         let description = first.trim().startsWith('#') ? first.trim().replace(/^#+\s*/, '') : '';
-        return description ? `<div class="flypatch-script-desc">${escapeHtmlNoBr(description)}</div>` : '';
+        return description ? `<div>${escapeHtmlNoBr(description)}</div>` : '';
     }
 
     /**
@@ -1859,7 +1874,8 @@ class FlyPatchHelper {
         let description = several ? 'A saved FlyPatch script to apply. The scripts run from top to bottom, each one working on what the ones before it did. Edit Script opens the FlyPatch editor on it.'
             : 'The saved FlyPatch script to apply. Edit Script opens the FlyPatch editor on it (or on a new script).';
         let current = isCustom || isEdited ? FlyPatchHelper.customValue : entry.name;
-        let html = `<div class="flypatch-script-row" data-index="${i}">`;
+        // With several scripts, each sits in its own box with an accent edge, so it's clear where one ends; a single script stays plain.
+        let html = `<div class="flypatch-script-row flypatch-stack${several ? ' flypatch-box flypatch-edge flypatch-tone-accent' : ''}" data-index="${i}">`;
         // Made by Swarm's own parameter builder, as a dropdown parameter would be.
         let control = getHtmlForParam({ id: id, name: label, description: description, type: 'dropdown', values: values, value_names: labels, default: current,
             feature_flag: null, toggleable: false, no_popover: false }, '');
@@ -1872,22 +1888,22 @@ class FlyPatchHelper {
         }
         let notes = hasScript ? this.notes(entry).map(n => n.text) : [];
         if (notes.length > 0) {
-            html += `<div class="flypatch-group-info">${escapeHtmlNoBr(notes.join(' · '))}</div>`;
+            html += `<div class="flypatch-muted">${escapeHtmlNoBr(notes.join(' · '))}</div>`;
         }
         if (hasScript) {
             let needs = this.requirementsFor(entry.text);
             let missingHtml = this.missingHtml(needs.missing, needs.models, needs.modelClass);
             if (missingHtml) {
-                html += `<div class="flypatch-group-info">${missingHtml}</div>`;
+                html += `<div class="flypatch-muted flypatch-stack">${missingHtml}</div>`;
             }
         }
-        html += `<div class="flypatch-row-buttons"><button class="basic-button flypatch-script-edit">Edit Script</button>`;
+        html += `<div class="flypatch-row"><button class="basic-button flypatch-grow flypatch-script-edit">Edit Script</button>`;
         if (several) {
             // Grayed out at the ends, where there's nowhere to move.
             let first = i == 0 ? ' disabled' : '';
             let last = i == this.entries.length - 1 ? ' disabled' : '';
-            html += `<button class="basic-button flypatch-script-move" data-move="-1" title="Move this script up: it runs earlier"${first}>&#x25B2;</button>`;
-            html += `<button class="basic-button flypatch-script-move" data-move="1" title="Move this script down: it runs later"${last}>&#x25BC;</button>`;
+            html += `<button class="basic-button small-button flypatch-script-move" data-move="-1" title="Move this script up: it runs earlier"${first}>&#x25B2;</button>`;
+            html += `<button class="basic-button small-button flypatch-script-move" data-move="1" title="Move this script down: it runs later"${last}>&#x25BC;</button>`;
             html += `<button class="basic-button flypatch-script-remove" title="Remove this script">Remove</button>`;
         }
         html += `</div><div class="flypatch-param-controls"></div></div>`;
@@ -1951,12 +1967,12 @@ class FlyPatchHelper {
         let carried = this.carriedPromptScripts();
         if (carried.length > 0) {
             let labels = carried.map(name => this.savedNames && !this.savedNames.includes(name) ? `${name} (not saved here)` : name);
-            html += `<div class="flypatch-group-info flypatch-prompt-scripts">Prompt tags use the copies kept in these parameters: ${escapeHtmlNoBr(labels.join(', '))}
-                <button class="basic-button flypatch-prompt-scripts-clear" title="Forget the kept copies, so prompt tags use the saved scripts">Use saved scripts</button></div>`;
+            html += `<div class="flypatch-muted flypatch-stack"><div>Prompt tags use the copies kept in these parameters: ${escapeHtmlNoBr(labels.join(', '))}</div>`
+                + `<button class="basic-button small-button flypatch-prompt-scripts-clear" title="Forget the kept copies, so prompt tags use the saved scripts">Use saved scripts</button></div>`;
         }
-        html += `<button class="basic-button flypatch-script-add" title="Add another script, which runs after the ones above">+ Add script</button>`;
+        // Small and to the side, so it isn't mistaken for a script's Edit Script button.
+        html += `<div><button class="basic-button small-button flypatch-script-add" title="Add another script, which runs after the ones above">+ Add script</button></div>`;
         this.root.innerHTML = html;
-        this.root.classList.toggle('flypatch-several', this.entries.length > 1);
         // Swarm's setup for the dropdowns it made (eg sizing them to their text).
         for (let runnable of this.rowRunnables) {
             runnable();
